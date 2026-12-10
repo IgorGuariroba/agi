@@ -1,0 +1,12 @@
+[package]
+name = "agi-daemon"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[dependencies]
+agi-protocolo.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

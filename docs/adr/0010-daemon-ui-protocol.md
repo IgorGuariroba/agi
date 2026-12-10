@@ -1,0 +1,3 @@
+# Daemon e UI falam por socket Unix com JSON Lines e sequência persistida
+
+O daemon expõe um socket Unix privado em `$XDG_RUNTIME_DIR`, com JSON Lines versionado. Cada evento é gravado no SQLite antes de ser publicado e recebe um número de sequência; a UI se inscreve a partir da última sequência que aplicou e recebe histórico e eventos novos em ordem, sem lacuna nem duplicata. Cada decisão de **Aprovação pendente** leva o id da aprovação e um id de comando, e só a primeira decisão vale. Após `--resume` (ADR 0009), uma chamada de ferramenta recriada exige nova decisão, mesmo com argumentos idênticos.

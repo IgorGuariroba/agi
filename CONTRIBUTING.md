@@ -1,0 +1,22 @@
+# Contribuindo
+
+Atualize a base com `git switch master` e `git pull --ff-only`. Crie uma branch com `git switch -c tipo/descricao`, faça os commits e envie com `git push -u origin HEAD`. Abra um PR para master e acompanhe os checks e reviews até o merge. Faça o merge somente com todos os checks verdes.
+
+Ative os hooks em cada clone com `git config core.hooksPath .githooks`. Use o Rust definido em `rust-toolchain.toml` e o Gitleaks 8.30.1 (com mise, instale com `mise install gitleaks@8.30.1`). O commit verifica os arquivos staged e a formatação. O push verifica o destino, roda Clippy e os testes.
+
+Em emergência, prefixe apenas o comando necessário com `AGI_HOOKS_EMERGENCIA=1`. O hook imprime um aviso e pula as verificações locais daquele comando. Registre o motivo no PR.
+
+## Qualidade de código
+
+Lints do workspace (`[workspace.lints]` no `Cargo.toml`): `clippy::pedantic`, `unsafe_code` proibido, `unwrap`/`expect` só em testes. O CI trata todo aviso como erro.
+
+| Verificação | Local (hook) | CI |
+|---|---|---|
+| Formatação (`cargo fmt`) | pre-commit | `rust` |
+| Clippy + pedantic, `-D warnings` | pre-push | `rust` |
+| Testes | pre-push | `rust` |
+| Dependências não usadas (`cargo shear`) | pre-push | `qualidade` |
+| Ortografia em código (`typos`) | pre-push | `qualidade` |
+| Workflows (`actionlint`), docs sem avisos, cobertura | — | `qualidade` |
+| Segredos (`gitleaks`) | pre-commit | `seguranca` |
+| Vulnerabilidades, licenças, banidos (`cargo deny`) | — | `seguranca` |

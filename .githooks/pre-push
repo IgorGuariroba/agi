@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -eu -o pipefail
+source "$(dirname "$0")/common"
+while read -r origem sha destino anterior; do
+    if branch_protegida "$destino" "$1"; then
+        echo "Push direto para $destino bloqueado. Abra um PR para master." >&2
+        exit 1
+    fi
+done
+ativar_mise
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo shear
+typos
+echo 'Abra um PR para master e acompanhe checks e reviews até o merge. Nunca faça merge com checks vermelhos.'
