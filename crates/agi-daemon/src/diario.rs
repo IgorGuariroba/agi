@@ -704,13 +704,20 @@ fn travar_abertura(caminho: &Path) -> io::Result<File> {
 /// arquivo precisa existir para o lock valer contra um daemon antigo que o
 /// criaria. Nunca é gravado nem truncado aqui.
 fn travar_legado(caminho: &Path) -> Result<File, ErroDiario> {
-    let arquivo = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .mode(0o600)
-        .open(caminho)?;
+    // Abre só para leitura quando o arquivo existe: um legado 0400 precisa
+    // travar mesmo assim. A criação com escrita vale só para o arquivo ausente
+    // (que o `.abertura` serializa).
+    let arquivo = match OpenOptions::new().read(true).open(caminho) {
+        Ok(arquivo) => arquivo,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .mode(0o600)
+            .open(caminho)?,
+        Err(e) => return Err(e.into()),
+    };
     arquivo.try_lock().map_err(|e| match e {
         TryLockError::WouldBlock => ErroDiario::EmUso,
         TryLockError::Error(e) => ErroDiario::Io(e),

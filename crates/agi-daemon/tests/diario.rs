@@ -468,6 +468,26 @@ fn jsonl_ausente_e_criado_e_fica_travado() -> R {
     Ok(())
 }
 
+/// Um `diario.jsonl` já existente em modo 0400 (legado somente leitura) não
+/// impede a abertura: o daemon trava o arquivo só para leitura, sem exigir
+/// escrita, e a importação segue normalmente.
+#[test]
+fn jsonl_somente_leitura_nao_impede_a_abertura() -> R {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = DirTemp::novo();
+    let arquivo = dir.caminho("diario.sqlite3");
+    let legado = dir.caminho("diario.jsonl");
+    let antigos = vec![evento(1, CorpoEvento::TurnoIniciado)];
+    escrever_legado(&legado, &antigos, "")?;
+    std::fs::set_permissions(&legado, std::fs::Permissions::from_mode(0o400))?;
+
+    let diario = Diario::abrir_importando(&arquivo, &legado, &guarda(&dir)?)?;
+
+    assert_eq!(diario.desde(Sequencia(0))?, antigos);
+    Ok(())
+}
+
 const VAR_ANTIGO: &str = "AGI_TESTE_DAEMON_ANTIGO";
 
 /// Processo filho que faz o que o daemon antigo (JSON Lines) faz ao abrir e
