@@ -214,13 +214,21 @@ impl Diario {
     /// um evento gravado for ilegível ou estiver fora de sequência.
     pub fn abrir(caminho: &Path) -> Result<Self, ErroDiario> {
         // Cria o arquivo vazio com 0600 antes do SQLite, que usaria 0644; o
-        // SQLite copia essa permissão para o `-wal`.
-        OpenOptions::new()
+        // SQLite copia essa permissão para o `-wal`. Só cria: um arquivo que
+        // já existe é aberto apenas pelo SQLite. Fechar um descritor próprio
+        // dele soltaria os locks POSIX que este processo tem no arquivo (por
+        // exemplo, de um diário já aberto aqui) e deixaria outra instância
+        // abrir o mesmo histórico.
+        match OpenOptions::new()
             .write(true)
-            .create(true)
-            .truncate(false)
+            .create_new(true)
             .mode(0o600)
-            .open(caminho)?;
+            .open(caminho)
+        {
+            Ok(_) => {}
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e.into()),
+        }
         let banco = Connection::open(caminho)?;
         // Sem espera: banco ocupado é outra instância, não contenção passageira.
         banco.busy_timeout(std::time::Duration::ZERO)?;

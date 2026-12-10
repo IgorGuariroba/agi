@@ -264,6 +264,22 @@ fn o_diario_em_disco_e_um_banco_sqlite() -> R {
 }
 
 #[test]
+fn banco_novo_e_wal_ficam_so_com_o_dono() -> R {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = DirTemp::novo();
+    let arquivo = dir.caminho("diario.sqlite3");
+    let mut diario = Diario::abrir(&arquivo)?;
+    diario.anexar(thread(), CorpoEvento::TurnoIniciado)?;
+
+    for nome in ["diario.sqlite3", "diario.sqlite3-wal"] {
+        let modo = std::fs::metadata(dir.caminho(nome))?.permissions().mode() & 0o777;
+        assert_eq!(modo, 0o600, "{nome}");
+    }
+    Ok(())
+}
+
+#[test]
 fn id_de_sessao_da_cli_sobrevive_a_reabertura_e_fica_fora_do_historico() -> R {
     let dir = DirTemp::novo();
     let arquivo = dir.caminho("diario.sqlite3");
@@ -474,6 +490,67 @@ fn segunda_abertura_em_outro_processo_falha_com_em_uso() -> R {
     assert!(
         Diario::abrir(&arquivo).is_ok(),
         "liberado quando o filho sai"
+    );
+    Ok(())
+}
+
+const VAR_FILHO_TENTA: &str = "AGI_TESTE_DIARIO_FILHO_TENTA";
+
+/// Processo filho: só tenta abrir o diário e diz se conseguiu.
+#[test]
+#[ignore = "processo filho do teste de lock entre processos"]
+fn filho_tenta_abrir_o_diario() -> R {
+    use std::io::Write;
+
+    let Some(caminho) = std::env::var_os(VAR_FILHO_TENTA) else {
+        return Ok(());
+    };
+    let resposta = match Diario::abrir(std::path::Path::new(&caminho)) {
+        Ok(_) => "AGI_FILHO_ABRIU".to_owned(),
+        Err(ErroDiario::EmUso) => "AGI_FILHO_EM_USO".to_owned(),
+        Err(e) => format!("AGI_FILHO_ERRO {e}"),
+    };
+    writeln!(std::io::stdout(), "{resposta}")?;
+    Ok(())
+}
+
+/// Resultado de outro processo tentar abrir o diário em `arquivo`.
+fn outro_processo_tenta_abrir(arquivo: &std::path::Path) -> std::io::Result<String> {
+    let saida = std::process::Command::new(std::env::current_exe()?)
+        .args([
+            "--ignored",
+            "--exact",
+            "filho_tenta_abrir_o_diario",
+            "--nocapture",
+        ])
+        .env(VAR_FILHO_TENTA, arquivo)
+        .stderr(std::process::Stdio::null())
+        .output()?;
+    Ok(String::from_utf8_lossy(&saida.stdout)
+        .lines()
+        .find(|l| l.starts_with("AGI_FILHO_"))
+        .unwrap_or("sem resposta do filho")
+        .to_owned())
+}
+
+/// Fechar um descritor do arquivo fora do SQLite solta os locks POSIX do
+/// processo inteiro: a reabertura recusada no mesmo processo não pode
+/// liberar o histórico para outra instância.
+#[test]
+fn reabertura_recusada_no_mesmo_processo_nao_solta_o_lock() -> R {
+    let dir = DirTemp::novo();
+    let arquivo = dir.caminho("diario.sqlite3");
+    let mut primeira = Diario::abrir(&arquivo)?;
+    primeira.anexar(thread(), CorpoEvento::TurnoIniciado)?;
+    assert_eq!(outro_processo_tenta_abrir(&arquivo)?, "AGI_FILHO_EM_USO");
+
+    let segunda = Diario::abrir(&arquivo);
+
+    assert!(matches!(segunda, Err(ErroDiario::EmUso)), "{segunda:?}");
+    assert_eq!(outro_processo_tenta_abrir(&arquivo)?, "AGI_FILHO_EM_USO");
+    assert_eq!(
+        primeira.anexar(thread(), CorpoEvento::TurnoConcluido)?,
+        Sequencia(2)
     );
     Ok(())
 }
