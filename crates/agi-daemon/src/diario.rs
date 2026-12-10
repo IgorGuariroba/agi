@@ -285,6 +285,12 @@ impl Diario {
         self.registrar(thread, corpo)
     }
 
+    /// Sequência do último evento anexado (`Sequencia(0)` se vazio).
+    #[must_use]
+    pub fn ultima(&self) -> Sequencia {
+        Sequencia(self.ultima)
+    }
+
     /// Replay de `Assinar { desde }`: eventos com sequência maior que `seq`, em ordem.
     #[must_use]
     pub fn desde(&self, seq: Sequencia) -> Vec<Evento> {

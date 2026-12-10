@@ -79,6 +79,11 @@ impl Publicador {
         }
     }
 
+    /// Sequência do último evento persistido.
+    pub async fn ultima(&self) -> Sequencia {
+        self.diario.lock().await.ultima()
+    }
+
     fn publicar(&self, diario: &Diario, seq: Sequencia) {
         for ev in diario.desde(Sequencia(seq.0 - 1)) {
             // Sem assinantes, `send` falha; o evento já está no diário.
@@ -104,6 +109,12 @@ pub struct Assinatura {
 }
 
 impl Assinatura {
+    /// Sequência do último evento entregue (ou o `desde` da assinatura).
+    #[must_use]
+    pub fn ultima(&self) -> Sequencia {
+        self.ultima
+    }
+
     /// Próximo evento em ordem; `None` depois que o último publicador saiu e o
     /// restante foi entregue.
     ///

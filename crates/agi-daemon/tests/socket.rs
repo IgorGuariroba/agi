@@ -320,3 +320,44 @@ async fn assinante_lento_alem_do_canal_recebe_tudo_pelo_replay() {
         assert_eq!(ui.receber().await, evento(i + 2, texto(&format!("t{i}"))));
     }
 }
+
+#[tokio::test]
+async fn shutdown_de_escrita_do_cliente_nao_corta_o_replay_em_curso() {
+    // ~5 KB por evento: os 100 (~500 KB) não cabem no buffer do socket, então
+    // o servidor ainda está no meio do replay quando vê o EOF do cliente.
+    let grande = |i: u64| texto(&format!("t{i}-{}", "x".repeat(5000)));
+    let daemon = Daemon::subir((0..100).map(grande).collect()).await;
+    let mut ui = daemon.conectar().await;
+    ui.assinar(0).await;
+    assert_eq!(ui.receber().await, evento(1, grande(0)));
+
+    ui.escrita.shutdown().await.expect("shutdown(Write)");
+
+    let mut recebidos = vec![evento(1, grande(0))];
+    while let Some(linha) = tokio::time::timeout(Duration::from_secs(5), ui.linhas.next_line())
+        .await
+        .expect("dentro do prazo")
+        .expect("ler linha")
+    {
+        recebidos.push(decodificar::<Evento>(&linha).expect("evento válido"));
+    }
+    let esperados: Vec<Evento> = (0..100).map(|i| evento(i + 1, grande(i))).collect();
+    assert_eq!(recebidos.len(), 100, "os 100 e depois EOF");
+    assert_eq!(recebidos, esperados);
+}
+
+#[tokio::test]
+async fn shutdown_depois_de_receber_tudo_recebe_eof_sem_esperar_evento_novo() {
+    let daemon = Daemon::subir(vec![CorpoEvento::TurnoIniciado]).await;
+    let mut ui = daemon.conectar().await;
+    ui.assinar(0).await;
+    assert_eq!(ui.receber().await, evento(1, CorpoEvento::TurnoIniciado));
+
+    ui.escrita.shutdown().await.expect("shutdown(Write)");
+
+    let fim = tokio::time::timeout(Duration::from_secs(5), ui.linhas.next_line())
+        .await
+        .expect("EOF dentro do prazo")
+        .expect("ler");
+    assert_eq!(fim, None);
+}

@@ -2,12 +2,14 @@
 //! `Evento`s do [`Publicador`].
 //!
 //! Linhas inválidas (JSON, versão ou UTF-8) e decisões recusadas vão para o
-//! log e não derrubam a conexão.
+//! log e não derrubam a conexão. Quando o cliente fecha a escrita (EOF), o
+//! que já existia é entregue antes de fechar a escrita do lado do daemon.
 
 use std::io;
 
 use agi_protocolo::{Comando, codificar, decodificar};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::net::unix::OwnedWriteHalf;
 use tokio::net::{UnixListener, UnixStream};
 
 use crate::diario::Resultado;
@@ -48,7 +50,7 @@ async fn atender(conexao: UnixStream, publicador: &Publicador) -> io::Result<()>
         tokio::select! {
             lidos = leitura.read_until(b'\n', &mut linha) => {
                 if lidos? == 0 {
-                    return Ok(());
+                    return encerrar(escrita, assinatura, publicador).await;
                 }
                 if let Some(nova) = tratar(&linha, publicador).await {
                     assinatura = Some(nova);
@@ -66,6 +68,25 @@ async fn atender(conexao: UnixStream, publicador: &Publicador) -> io::Result<()>
             }
         }
     }
+}
+
+/// EOF do cliente (ele fechou a escrita): entrega o que já existia até agora
+/// (replay em curso e eventos já aceitos) e só então fecha a escrita.
+async fn encerrar(
+    mut escrita: OwnedWriteHalf,
+    assinatura: Option<Assinatura>,
+    publicador: &Publicador,
+) -> io::Result<()> {
+    if let Some(mut a) = assinatura {
+        let alvo = publicador.ultima().await;
+        while a.ultima().0 < alvo.0
+            && let Some(ev) = a.proximo().await
+        {
+            let saida = codificar(&ev).map_err(io::Error::other)?;
+            escrita.write_all(saida.as_bytes()).await?;
+        }
+    }
+    escrita.shutdown().await
 }
 
 async fn proximo(assinatura: Option<&mut Assinatura>) -> Option<agi_protocolo::Evento> {
