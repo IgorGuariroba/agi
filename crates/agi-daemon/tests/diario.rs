@@ -363,3 +363,17 @@ fn cancelar_desconhecida_ou_ja_cancelada_e_recusado() -> R {
     assert_eq!(diario.desde(Sequencia(2)), vec![]);
     Ok(())
 }
+
+#[test]
+fn segunda_abertura_do_mesmo_diario_falha_enquanto_a_primeira_vive() -> R {
+    let dir = DirTemp::novo();
+    let arquivo = dir.caminho("diario.jsonl");
+    let primeira = Diario::abrir(&arquivo)?;
+
+    let segunda = Diario::abrir(&arquivo);
+
+    assert!(matches!(segunda, Err(ErroDiario::EmUso)), "{segunda:?}");
+    drop(primeira);
+    assert!(Diario::abrir(&arquivo).is_ok(), "liberado ao fechar");
+    Ok(())
+}

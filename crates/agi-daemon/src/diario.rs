@@ -120,6 +120,8 @@ pub enum ErroDiario {
     PendenciaRepetida,
     /// Uma escrita falhou e não pôde ser desfeita; reabra o diário.
     Inutilizavel,
+    /// Outro processo (outra instância do daemon) já tem o diário aberto.
+    EmUso,
 }
 
 impl fmt::Display for ErroDiario {
@@ -139,6 +141,10 @@ impl fmt::Display for ErroDiario {
                 write!(f, "decisão de aprovação só pode ser registrada por decidir")
             }
             Self::PendenciaRepetida => write!(f, "aprovação pendente já anunciada"),
+            Self::EmUso => write!(
+                f,
+                "o diário já está aberto por outra instância do agi-daemon"
+            ),
             Self::Inutilizavel => write!(
                 f,
                 "diário inutilizável após falha de escrita não desfeita; reabra o daemon"
@@ -211,6 +217,12 @@ impl Diario {
             .create(true)
             .mode(0o600)
             .open(caminho)?;
+        // Lock exclusivo (flock) antes de ler ou gravar, mantido enquanto o
+        // `File` viver: duas instâncias nunca intercalam linhas no mesmo diário.
+        arquivo.try_lock().map_err(|e| match e {
+            std::fs::TryLockError::WouldBlock => ErroDiario::EmUso,
+            std::fs::TryLockError::Error(e) => ErroDiario::Io(e),
+        })?;
         let mut bytes = Vec::new();
         arquivo.read_to_end(&mut bytes)?;
         let completas = bytes.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
