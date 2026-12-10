@@ -8,7 +8,7 @@ use std::sync::Arc;
 use agi_protocolo::{AprovacaoId, ComandoId, CorpoEvento, Decisao, Evento, Sequencia, ThreadId};
 use tokio::sync::{Mutex, broadcast};
 
-use crate::diario::{Diario, ErroDiario, Resultado};
+use crate::diario::{Diario, ErroDiario, Resultado, SessaoCliId};
 
 /// Eventos em trânsito por assinante antes de ele cair para o replay do diário.
 pub const CAPACIDADE_PADRAO: usize = 1024;
@@ -67,8 +67,9 @@ impl Publicador {
         Ok(resultado)
     }
 
-    /// Histórico depois de `desde` seguido dos eventos novos, sem lacuna nem duplicata.
-    pub async fn assinar(&self, desde: Sequencia) -> Assinatura {
+    /// Histórico depois de `desde` (lido do SQLite) seguido dos eventos
+    /// novos, sem lacuna nem duplicata.
+    pub async fn assinar(&self, desde: Sequencia) -> Result<Assinatura, ErroDiario> {
         self.assinar_com_intervalo(desde, async {}).await
     }
 
@@ -79,19 +80,19 @@ impl Publicador {
         &self,
         desde: Sequencia,
         intervalo: impl Future<Output = ()>,
-    ) -> Assinatura {
+    ) -> Result<Assinatura, ErroDiario> {
         let diario = self.diario.lock().await;
-        let historico = diario.desde(desde);
+        let historico = diario.desde(desde)?;
         intervalo.await;
         let novos = self.novos.subscribe();
         drop(diario);
-        Assinatura {
+        Ok(Assinatura {
             diario: Arc::clone(&self.diario),
             novos,
             fila: historico.into(),
             ultima: desde,
             encerrada: false,
-        }
+        })
     }
 
     /// Sequência do último evento persistido.
@@ -99,10 +100,31 @@ impl Publicador {
         self.diario.lock().await.ultima()
     }
 
+    /// Guarda o id de sessão do CLI da Thread, só para o `--resume` (ADR 0008).
+    pub async fn guardar_sessao_cli(
+        &self,
+        thread: &ThreadId,
+        sessao: &SessaoCliId,
+    ) -> Result<(), ErroDiario> {
+        self.diario.lock().await.guardar_sessao_cli(thread, sessao)
+    }
+
+    /// Id de sessão do CLI guardado para a Thread, se houver.
+    pub async fn sessao_cli(&self, thread: &ThreadId) -> Result<Option<SessaoCliId>, ErroDiario> {
+        self.diario.lock().await.sessao_cli(thread)
+    }
+
     fn publicar(&self, diario: &Diario, seq: Sequencia) {
-        for ev in diario.desde(Sequencia(seq.0 - 1)) {
-            // Sem assinantes, `send` falha; o evento já está no diário.
-            let _ = self.novos.send(ev);
+        match diario.desde(Sequencia(seq.0 - 1)) {
+            Ok(eventos) => {
+                for ev in eventos {
+                    // Sem assinantes, `send` falha; o evento já está no diário.
+                    let _ = self.novos.send(ev);
+                }
+            }
+            // O evento já está gravado: quem assina o recebe pelo replay do
+            // diário quando o próximo evento revelar a lacuna, ou ao reassinar.
+            Err(e) => eprintln!("evento {} gravado mas não publicado: {e}", seq.0),
         }
     }
 }
@@ -149,7 +171,17 @@ impl Assinatura {
                 }
                 // Lacuna: repõe tudo depois do último enviado a partir do diário.
                 let repostos = self.diario.lock().await.desde(self.ultima);
-                self.fila = repostos.into();
+                match repostos {
+                    Ok(eventos) => self.fila = eventos.into(),
+                    Err(e) => {
+                        // Sem ler o diário não há como fechar a lacuna: termina
+                        // a assinatura, e a UI reassina a partir de `ultima`.
+                        eprintln!("assinatura encerrada: replay do diário falhou: {e}");
+                        self.fila.clear();
+                        self.encerrada = true;
+                        return None;
+                    }
+                }
                 continue;
             }
             if self.encerrada {
@@ -187,7 +219,7 @@ mod testes {
     /// no meio, o evento não estaria nem no histórico nem no canal.
     #[tokio::test]
     async fn evento_publicado_na_janela_entre_historico_e_inscricao_nao_se_perde() {
-        let publicador = Publicador::new(Diario::new());
+        let publicador = Publicador::new(Diario::em_memoria().expect("diário em memória"));
         publicador
             .anexar(t1(), texto("antes"))
             .await
@@ -201,7 +233,8 @@ mod testes {
                     tokio::task::yield_now().await;
                 }
             })
-            .await;
+            .await
+            .expect("assina");
         publicacao.await.expect("tarefa").expect("anexa");
 
         let mut proximo = async || {

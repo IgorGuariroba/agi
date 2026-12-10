@@ -45,11 +45,11 @@ fn diario_fica_no_xdg_state_home_ou_em_local_state() {
             Some(OsString::from("/home/u"))
         )
         .expect("caminho"),
-        PathBuf::from("/x/state/agi/diario.jsonl")
+        PathBuf::from("/x/state/agi/diario.sqlite3")
     );
     assert_eq!(
         caminho_diario(None, Some(OsString::from("/home/u"))).expect("caminho"),
-        PathBuf::from("/home/u/.local/state/agi/diario.jsonl")
+        PathBuf::from("/home/u/.local/state/agi/diario.sqlite3")
     );
     assert!(caminho_diario(None, None).is_err());
 }

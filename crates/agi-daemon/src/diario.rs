@@ -1,11 +1,14 @@
 //! Diário de eventos do daemon (ADR 0010): cada evento recebe a próxima
 //! [`Sequencia`], e a UI reassina a partir da última que aplicou.
 //!
-//! Persistência: [`Diario::abrir`] grava cada evento como uma linha JSON Lines
-//! (envelope do protocolo) num arquivo só de acréscimo, antes de o evento
-//! existir em memória, e relê o arquivo ao abrir. A linha é entregue ao kernel
-//! (sobrevive à queda do daemon), sem `fsync` por evento; durabilidade contra
-//! queda de energia e o histórico de longo prazo ficam com o SQLite (M1.2, ADR 0008).
+//! Persistência (ADR 0008): o SQLite do daemon é a fonte da verdade do
+//! histórico. Cada evento de **Turno** é gravado numa linha da tabela
+//! `eventos` (envelope do protocolo) antes de existir para quem assina; o
+//! replay ([`Diario::desde`]) lê do banco. O id de sessão de cada CLI fica na
+//! tabela `sessoes_cli`, só para o `--resume` continuar a conversa nele.
+//! Com [`Diario::abrir`], o banco usa WAL com `synchronous=FULL` (evento
+//! gravado sobrevive à queda do daemon e de energia) e lock exclusivo: duas
+//! instâncias do daemon nunca escrevem no mesmo histórico.
 //!
 //! Também guarda o estado de cada **Aprovação pendente**. Regras:
 //! - só a primeira decisão vira evento, e só por [`Diario::decidir`]; anexar
@@ -17,8 +20,8 @@
 
 use std::collections::HashMap;
 use std::fmt;
-use std::fs::{File, OpenOptions};
-use std::io::{self, Read, Write};
+use std::fs::OpenOptions;
+use std::io;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
@@ -26,39 +29,33 @@ use agi_protocolo::{
     AprovacaoId, ComandoId, CorpoEvento, Decisao, ErroProtocolo, Evento, Sequencia, ThreadId,
     codificar, decodificar,
 };
+use rusqlite::{Connection, ErrorCode, OptionalExtension, params};
 
-#[derive(Debug, Default)]
-pub struct Diario {
-    eventos: Vec<Evento>,
-    ultima: u64,
-    aprovacoes: HashMap<AprovacaoId, Aprovacao>,
-    arquivo: Option<Arquivo>,
-}
+/// Versão do esquema do banco (`PRAGMA user_version`).
+const ESQUEMA: i64 = 1;
+
+const CRIAR_ESQUEMA: &str = "
+    CREATE TABLE eventos (
+        seq INTEGER PRIMARY KEY,
+        thread TEXT NOT NULL,
+        -- Envelope JSON do protocolo (`codificar`), sem a quebra de linha.
+        evento TEXT NOT NULL
+    ) STRICT;
+    CREATE TABLE sessoes_cli (
+        thread TEXT PRIMARY KEY,
+        sessao TEXT NOT NULL
+    ) STRICT;
+";
+
+/// Id da sessão que o CLI do **Agente** devolve, usado só no `--resume`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct SessaoCliId(pub String);
 
 #[derive(Debug)]
-struct Arquivo {
-    midia: Box<dyn Midia>,
-    /// Tamanho até a última linha completa, para desfazer escrita parcial.
-    tamanho: u64,
-    /// Escrita falhou e não foi possível desfazê-la: o arquivo pode ter lixo
-    /// no fim, então nada mais é gravado até reabrir (que trunca o resto).
-    inutilizavel: bool,
-}
-
-/// Onde as linhas são gravadas. Costura interna para provocar falha de E/S nos testes.
-trait Midia: fmt::Debug + Send {
-    fn acrescentar(&mut self, bytes: &[u8]) -> io::Result<()>;
-    fn truncar(&mut self, tamanho: u64) -> io::Result<()>;
-}
-
-impl Midia for File {
-    fn acrescentar(&mut self, bytes: &[u8]) -> io::Result<()> {
-        self.write_all(bytes)
-    }
-
-    fn truncar(&mut self, tamanho: u64) -> io::Result<()> {
-        self.set_len(tamanho)
-    }
+pub struct Diario {
+    banco: Connection,
+    ultima: u64,
+    aprovacoes: HashMap<AprovacaoId, Aprovacao>,
 }
 
 #[derive(Debug)]
@@ -106,11 +103,17 @@ pub enum ErroCancelamento {
 #[derive(Debug)]
 pub enum ErroDiario {
     Io(io::Error),
+    Sqlite(rusqlite::Error),
     Protocolo(ErroProtocolo),
-    /// Linha completa do arquivo que não é um evento válido na sequência.
+    /// Linha da tabela `eventos` que não é um evento válido na sequência.
     Corrompido {
-        linha: usize,
+        /// `seq` da linha no banco.
+        linha: u64,
         motivo: String,
+    },
+    /// Banco criado por uma versão do daemon com esquema que esta não conhece.
+    EsquemaDesconhecido {
+        versao: i64,
     },
     Decisao(ErroDecisao),
     Cancelamento(ErroCancelamento),
@@ -118,8 +121,6 @@ pub enum ErroDiario {
     DecisaoSoPorDecidir,
     /// `AprovacaoPendente` com um id que o diário já conhece.
     PendenciaRepetida,
-    /// Uma escrita falhou e não pôde ser desfeita; reabra o diário.
-    Inutilizavel,
     /// Outro processo (outra instância do daemon) já tem o diário aberto.
     EmUso,
 }
@@ -128,10 +129,16 @@ impl fmt::Display for ErroDiario {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Io(e) => write!(f, "E/S do diário: {e}"),
+            Self::Sqlite(e) => write!(f, "SQLite do diário: {e}"),
             Self::Protocolo(e) => write!(f, "{e}"),
             Self::Corrompido { linha, motivo } => {
-                write!(f, "diário corrompido na linha {linha}: {motivo}")
+                write!(f, "diário corrompido no evento {linha}: {motivo}")
             }
+            Self::EsquemaDesconhecido { versao } => write!(
+                f,
+                "esquema {versao} do diário é desconhecido (esperado {ESQUEMA}): \
+                 o banco veio de outra versão do agi-daemon"
+            ),
             Self::Decisao(ErroDecisao::AprovacaoDesconhecida) => {
                 write!(f, "aprovação desconhecida")
             }
@@ -145,10 +152,6 @@ impl fmt::Display for ErroDiario {
                 f,
                 "o diário já está aberto por outra instância do agi-daemon"
             ),
-            Self::Inutilizavel => write!(
-                f,
-                "diário inutilizável após falha de escrita não desfeita; reabra o daemon"
-            ),
         }
     }
 }
@@ -157,6 +160,7 @@ impl std::error::Error for ErroDiario {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Io(e) => Some(e),
+            Self::Sqlite(e) => Some(e),
             Self::Protocolo(e) => Some(e),
             _ => None,
         }
@@ -166,6 +170,16 @@ impl std::error::Error for ErroDiario {
 impl From<io::Error> for ErroDiario {
     fn from(e: io::Error) -> Self {
         Self::Io(e)
+    }
+}
+
+impl From<rusqlite::Error> for ErroDiario {
+    fn from(e: rusqlite::Error) -> Self {
+        // Lock exclusivo de outra conexão: outra instância do daemon.
+        match e.sqlite_error_code() {
+            Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked) => Self::EmUso,
+            _ => Self::Sqlite(e),
+        }
     }
 }
 
@@ -188,79 +202,64 @@ impl From<ErroDecisao> for ErroDiario {
 }
 
 impl Diario {
-    /// Diário só em memória (testes; nada sobrevive ao processo).
-    #[must_use]
-    pub fn new() -> Self {
-        Self::default()
+    /// Diário num SQLite só em memória (testes; nada sobrevive ao processo).
+    pub fn em_memoria() -> Result<Self, ErroDiario> {
+        let banco = Connection::open_in_memory()?;
+        Self::carregar(banco)
     }
 
-    #[cfg(test)]
-    fn com_midia(midia: Box<dyn Midia>) -> Self {
-        Self {
-            arquivo: Some(Arquivo {
-                midia,
-                tamanho: 0,
-                inutilizavel: false,
-            }),
-            ..Self::default()
-        }
-    }
-
-    /// Abre (ou cria, com permissão 0600) o arquivo do diário e reconstrói
-    /// eventos, sequência e estado das aprovações. Uma última linha sem `\n`
-    /// (queda no meio da escrita) é descartada e truncada; uma linha completa
-    /// vazia, inválida ou fora de sequência é [`ErroDiario::Corrompido`].
+    /// Abre (ou cria, com permissão 0600) o banco do diário e reconstrói
+    /// sequência e estado das aprovações. Falha com [`ErroDiario::EmUso`] se
+    /// outra instância já o tem aberto, e com [`ErroDiario::Corrompido`] se
+    /// um evento gravado for ilegível ou estiver fora de sequência.
     pub fn abrir(caminho: &Path) -> Result<Self, ErroDiario> {
-        let mut arquivo = OpenOptions::new()
-            .read(true)
-            .append(true)
+        // Cria o arquivo vazio com 0600 antes do SQLite, que usaria 0644; o
+        // SQLite copia essa permissão para o `-wal`.
+        OpenOptions::new()
+            .write(true)
             .create(true)
+            .truncate(false)
             .mode(0o600)
             .open(caminho)?;
-        // Lock exclusivo (flock) antes de ler ou gravar, mantido enquanto o
-        // `File` viver: duas instâncias nunca intercalam linhas no mesmo diário.
-        arquivo.try_lock().map_err(|e| match e {
-            std::fs::TryLockError::WouldBlock => ErroDiario::EmUso,
-            std::fs::TryLockError::Error(e) => ErroDiario::Io(e),
-        })?;
-        let mut bytes = Vec::new();
-        arquivo.read_to_end(&mut bytes)?;
-        let completas = bytes.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
-        let tamanho = u64::try_from(completas).map_err(io::Error::other)?;
-        if completas < bytes.len() {
-            arquivo.set_len(tamanho)?;
-        }
+        let banco = Connection::open(caminho)?;
+        // Sem espera: banco ocupado é outra instância, não contenção passageira.
+        banco.busy_timeout(std::time::Duration::ZERO)?;
+        // Lock exclusivo mantido até fechar a conexão, tomado no primeiro
+        // acesso de escrita (o `BEGIN EXCLUSIVE` em `carregar`).
+        banco.pragma_update(None, "locking_mode", "EXCLUSIVE")?;
+        banco.pragma_update(None, "journal_mode", "WAL")?;
+        banco.pragma_update(None, "synchronous", "FULL")?;
+        Self::carregar(banco)
+    }
 
-        let mut diario = Self::new();
-        // Cada trecho termina em `\n`; só o resto sem `\n` (já truncado) fica de fora.
-        for (i, trecho) in bytes[..completas]
-            .split_inclusive(|&b| b == b'\n')
-            .enumerate()
-        {
-            let numero = i + 1;
-            let corrompido = |motivo: String| ErroDiario::Corrompido {
-                linha: numero,
-                motivo,
-            };
-            let linha = trecho.strip_suffix(b"\n").unwrap_or(trecho);
-            if linha.is_empty() {
-                return Err(corrompido("linha vazia".into()));
+    /// Cria o esquema se o banco for novo e reaplica os eventos gravados.
+    fn carregar(mut banco: Connection) -> Result<Self, ErroDiario> {
+        let tx = banco.transaction_with_behavior(rusqlite::TransactionBehavior::Exclusive)?;
+        let versao: i64 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        match versao {
+            0 => {
+                tx.execute_batch(CRIAR_ESQUEMA)?;
+                tx.pragma_update(None, "user_version", ESQUEMA)?;
             }
-            let texto = std::str::from_utf8(linha).map_err(|e| corrompido(e.to_string()))?;
-            let evento: Evento = decodificar(texto).map_err(|e| corrompido(e.to_string()))?;
-            if evento.seq.0 != diario.ultima + 1 {
-                return Err(corrompido(format!(
-                    "sequência {} depois de {}",
-                    evento.seq.0, diario.ultima
-                )));
-            }
-            diario.aplicar(evento);
+            ESQUEMA => {}
+            outra => return Err(ErroDiario::EsquemaDesconhecido { versao: outra }),
         }
-        diario.arquivo = Some(Arquivo {
-            midia: Box::new(arquivo),
-            tamanho,
-            inutilizavel: false,
-        });
+        tx.commit()?;
+
+        let mut diario = Self {
+            banco,
+            ultima: 0,
+            aprovacoes: HashMap::new(),
+        };
+        for evento in diario.desde(Sequencia(0))? {
+            if evento.seq.0 != diario.ultima + 1 {
+                return Err(ErroDiario::Corrompido {
+                    linha: evento.seq.0,
+                    motivo: format!("sequência {} depois de {}", evento.seq.0, diario.ultima),
+                });
+            }
+            diario.aplicar(&evento);
+        }
         Ok(diario)
     }
 
@@ -291,14 +290,36 @@ impl Diario {
         Sequencia(self.ultima)
     }
 
-    /// Replay de `Assinar { desde }`: eventos com sequência maior que `seq`, em ordem.
-    #[must_use]
-    pub fn desde(&self, seq: Sequencia) -> Vec<Evento> {
-        self.eventos
-            .iter()
-            .filter(|e| e.seq.0 > seq.0)
-            .cloned()
-            .collect()
+    /// Replay de `Assinar { desde }`: eventos com sequência maior que `seq`,
+    /// em ordem, lidos do SQLite.
+    pub fn desde(&self, seq: Sequencia) -> Result<Vec<Evento>, ErroDiario> {
+        let desde = i64::try_from(seq.0).unwrap_or(i64::MAX);
+        let mut consulta = self
+            .banco
+            .prepare_cached("SELECT seq, evento FROM eventos WHERE seq > ?1 ORDER BY seq")?;
+        let linhas = consulta.query_map([desde], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+        })?;
+        let mut eventos = Vec::new();
+        for linha in linhas {
+            let (seq, texto) = linha?;
+            let seq = u64::try_from(seq).map_err(|_| ErroDiario::Corrompido {
+                linha: 0,
+                motivo: format!("sequência negativa {seq}"),
+            })?;
+            let evento: Evento = decodificar(&texto).map_err(|e| ErroDiario::Corrompido {
+                linha: seq,
+                motivo: e.to_string(),
+            })?;
+            if evento.seq.0 != seq {
+                return Err(ErroDiario::Corrompido {
+                    linha: seq,
+                    motivo: format!("evento diz sequência {}", evento.seq.0),
+                });
+            }
+            eventos.push(evento);
+        }
+        Ok(eventos)
     }
 
     /// Registra a decisão de uma aprovação. Só a primeira vale (ADR 0010):
@@ -331,6 +352,34 @@ impl Diario {
         }
     }
 
+    /// Guarda o id de sessão do CLI que atende a Thread, trocando o anterior.
+    /// Serve só para o `--resume`; o histórico continua nos eventos.
+    pub fn guardar_sessao_cli(
+        &mut self,
+        thread: &ThreadId,
+        sessao: &SessaoCliId,
+    ) -> Result<(), ErroDiario> {
+        self.banco.execute(
+            "INSERT INTO sessoes_cli (thread, sessao) VALUES (?1, ?2)
+             ON CONFLICT (thread) DO UPDATE SET sessao = excluded.sessao",
+            params![thread.0, sessao.0],
+        )?;
+        Ok(())
+    }
+
+    /// Id de sessão do CLI guardado para a Thread, se houver.
+    pub fn sessao_cli(&self, thread: &ThreadId) -> Result<Option<SessaoCliId>, ErroDiario> {
+        let sessao = self
+            .banco
+            .query_row(
+                "SELECT sessao FROM sessoes_cli WHERE thread = ?1",
+                [&thread.0],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(sessao.map(SessaoCliId))
+    }
+
     fn validar_cancelamento(
         &self,
         thread: &ThreadId,
@@ -350,21 +399,25 @@ impl Diario {
         }
     }
 
-    /// Grava (se houver arquivo) e só então aplica: persistido antes de publicado.
+    /// Grava no SQLite e só então aplica: persistido antes de publicado. Se o
+    /// `INSERT` falha, nada muda (nem banco nem memória).
     fn registrar(&mut self, thread: ThreadId, corpo: CorpoEvento) -> Result<Sequencia, ErroDiario> {
         let evento = Evento {
             seq: Sequencia(self.ultima + 1),
             thread,
             corpo,
         };
-        if let Some(a) = self.arquivo.as_mut() {
-            a.gravar(&codificar(&evento)?)?;
-        }
-        Ok(self.aplicar(evento))
+        let linha = codificar(&evento)?;
+        let seq = i64::try_from(evento.seq.0).map_err(io::Error::other)?;
+        self.banco.execute(
+            "INSERT INTO eventos (seq, thread, evento) VALUES (?1, ?2, ?3)",
+            params![seq, evento.thread.0, linha.trim_end_matches('\n')],
+        )?;
+        Ok(self.aplicar(&evento))
     }
 
-    /// Aplica um evento já validado ao estado em memória.
-    fn aplicar(&mut self, evento: Evento) -> Sequencia {
+    /// Aplica um evento já gravado ao estado em memória.
+    fn aplicar(&mut self, evento: &Evento) -> Sequencia {
         match &evento.corpo {
             CorpoEvento::AprovacaoPendente { aprovacao, .. } => {
                 self.aprovacoes.insert(
@@ -384,9 +437,7 @@ impl Diario {
             _ => {}
         }
         self.ultima = evento.seq.0;
-        let seq = evento.seq;
-        self.eventos.push(evento);
-        seq
+        evento.seq
     }
 
     /// Só uma aprovação pendente muda de estado: decidida ou cancelada é final.
@@ -399,97 +450,45 @@ impl Diario {
     }
 }
 
-impl Arquivo {
-    fn gravar(&mut self, linha: &str) -> Result<(), ErroDiario> {
-        if self.inutilizavel {
-            return Err(ErroDiario::Inutilizavel);
-        }
-        match self.midia.acrescentar(linha.as_bytes()) {
-            Ok(()) => {
-                self.tamanho += linha.len() as u64;
-                Ok(())
-            }
-            Err(e) => {
-                // Desfaz a linha parcial para não deixar lixo no meio do arquivo.
-                if self.midia.truncar(self.tamanho).is_err() {
-                    self.inutilizavel = true;
-                }
-                Err(e.into())
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod testes {
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
     use super::*;
-
-    /// Mídia que falha nas primeiras `falhas_escrita` escritas e, se
-    /// `trunca_falha`, também ao desfazer.
-    #[derive(Debug)]
-    struct MidiaFalha {
-        falhas_escrita: usize,
-        trunca_falha: bool,
-        escritas: Arc<AtomicUsize>,
-    }
-
-    impl Midia for MidiaFalha {
-        fn acrescentar(&mut self, _bytes: &[u8]) -> io::Result<()> {
-            let n = self.escritas.fetch_add(1, Ordering::SeqCst);
-            if n < self.falhas_escrita {
-                Err(io::Error::other("disco cheio"))
-            } else {
-                Ok(())
-            }
-        }
-
-        fn truncar(&mut self, _tamanho: u64) -> io::Result<()> {
-            if self.trunca_falha {
-                Err(io::Error::other("sem truncar"))
-            } else {
-                Ok(())
-            }
-        }
-    }
-
-    fn diario(falhas_escrita: usize, trunca_falha: bool) -> (Diario, Arc<AtomicUsize>) {
-        let escritas = Arc::new(AtomicUsize::new(0));
-        let midia = MidiaFalha {
-            falhas_escrita,
-            trunca_falha,
-            escritas: Arc::clone(&escritas),
-        };
-        (Diario::com_midia(Box::new(midia)), escritas)
-    }
 
     fn t1() -> ThreadId {
         ThreadId("t1".into())
     }
 
+    /// Um `INSERT` que falha (aqui, tabela removida por fora) não pode
+    /// avançar a sequência nem registrar a aprovação em memória.
     #[test]
-    fn escrita_e_recuperacao_falhando_tornam_o_diario_inutilizavel() {
-        let (mut d, escritas) = diario(1, true);
+    fn gravacao_que_falha_nao_muda_o_estado_em_memoria() -> Result<(), ErroDiario> {
+        let mut d = Diario::em_memoria()?;
+        d.anexar(t1(), CorpoEvento::TurnoIniciado)?;
+        d.banco
+            .execute_batch("ALTER TABLE eventos RENAME TO fora")?;
 
-        let primeira = d.anexar(t1(), CorpoEvento::TurnoIniciado);
-        let segunda = d.anexar(t1(), CorpoEvento::TurnoConcluido);
+        let r = d.anexar(
+            t1(),
+            CorpoEvento::AprovacaoPendente {
+                aprovacao: AprovacaoId("a1".into()),
+                ferramenta: "Write".into(),
+                entrada: serde_json::Value::Null,
+            },
+        );
 
-        assert!(matches!(primeira, Err(ErroDiario::Io(_))));
-        assert!(matches!(segunda, Err(ErroDiario::Inutilizavel)));
-        assert_eq!(escritas.load(Ordering::SeqCst), 1, "nada mais é gravado");
-        assert_eq!(d.desde(Sequencia(0)), vec![]);
-    }
-
-    #[test]
-    fn escrita_que_falha_mas_e_desfeita_deixa_o_diario_utilizavel() {
-        let (mut d, _) = diario(1, false);
-
-        let primeira = d.anexar(t1(), CorpoEvento::TurnoIniciado);
-        let segunda = d.anexar(t1(), CorpoEvento::TurnoConcluido);
-
-        assert!(matches!(primeira, Err(ErroDiario::Io(_))));
-        assert!(matches!(segunda, Ok(Sequencia(1))));
+        assert!(matches!(r, Err(ErroDiario::Sqlite(_))), "{r:?}");
+        assert_eq!(d.ultima(), Sequencia(1));
+        assert!(matches!(
+            d.decidir(
+                ComandoId("c1".into()),
+                &AprovacaoId("a1".into()),
+                Decisao::Aprovar
+            ),
+            Err(ErroDiario::Decisao(ErroDecisao::AprovacaoDesconhecida))
+        ));
+        d.banco
+            .execute_batch("ALTER TABLE fora RENAME TO eventos")?;
+        assert_eq!(d.anexar(t1(), CorpoEvento::TurnoConcluido)?, Sequencia(2));
+        Ok(())
     }
 }

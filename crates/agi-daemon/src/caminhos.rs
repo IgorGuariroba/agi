@@ -21,7 +21,7 @@ pub fn caminho_socket(xdg_runtime_dir: Option<OsString>) -> io::Result<PathBuf> 
     Ok(base.join("agi").join("daemon.sock"))
 }
 
-/// `$XDG_STATE_HOME/agi/diario.jsonl`, ou `$HOME/.local/state/agi/diario.jsonl`.
+/// `$XDG_STATE_HOME/agi/diario.sqlite3`, ou `$HOME/.local/state/agi/diario.sqlite3`.
 pub fn caminho_diario(
     xdg_state_home: Option<OsString>,
     home: Option<OsString>,
@@ -34,7 +34,7 @@ pub fn caminho_diario(
                 "nem XDG_STATE_HOME nem HOME definidos: não sei onde gravar o diário",
             )
         })?;
-    Ok(base.join("agi").join("diario.jsonl"))
+    Ok(base.join("agi").join("diario.sqlite3"))
 }
 
 fn absoluto(valor: Option<OsString>) -> Option<PathBuf> {

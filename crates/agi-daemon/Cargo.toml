@@ -6,6 +6,7 @@ publish.workspace = true
 
 [dependencies]
 agi-protocolo.workspace = true
+rusqlite.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]

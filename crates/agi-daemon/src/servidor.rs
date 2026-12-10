@@ -110,7 +110,10 @@ async fn tratar(bytes: &[u8], publicador: &Publicador) -> Option<Assinatura> {
         }
     };
     match comando {
-        Comando::Assinar { desde } => return Some(publicador.assinar(desde).await),
+        Comando::Assinar { desde } => match publicador.assinar(desde).await {
+            Ok(assinatura) => return Some(assinatura),
+            Err(e) => eprintln!("assinatura desde {} recusada: {e}", desde.0),
+        },
         Comando::Decidir {
             comando,
             aprovacao,

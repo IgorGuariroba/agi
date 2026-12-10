@@ -34,12 +34,13 @@ async fn proximo(a: &mut Assinatura) -> Option<Evento> {
 
 #[tokio::test]
 async fn sem_publicador_a_assinatura_entrega_historico_e_canal_estourado_e_termina() {
-    let publicador = Publicador::com_capacidade(Diario::new(), 1);
+    let publicador =
+        Publicador::com_capacidade(Diario::em_memoria().expect("diário em memória"), 1);
     publicador
         .anexar(thread(), texto("histórico"))
         .await
         .expect("anexa");
-    let mut assinatura = publicador.assinar(Sequencia(0)).await;
+    let mut assinatura = publicador.assinar(Sequencia(0)).await.expect("assina");
     // Três eventos num canal de 1: dois são descartados (Lagged).
     for t in ["a", "b", "c"] {
         publicador.anexar(thread(), texto(t)).await.expect("anexa");
@@ -64,8 +65,9 @@ async fn sem_publicador_a_assinatura_entrega_historico_e_canal_estourado_e_termi
 
 #[tokio::test]
 async fn lagged_com_publicador_vivo_repoe_e_continua_assinando() {
-    let publicador = Publicador::com_capacidade(Diario::new(), 1);
-    let mut assinatura = publicador.assinar(Sequencia(0)).await;
+    let publicador =
+        Publicador::com_capacidade(Diario::em_memoria().expect("diário em memória"), 1);
+    let mut assinatura = publicador.assinar(Sequencia(0)).await.expect("assina");
     for t in ["a", "b", "c", "d", "e"] {
         publicador.anexar(thread(), texto(t)).await.expect("anexa");
     }
@@ -86,8 +88,9 @@ async fn lagged_com_publicador_vivo_repoe_e_continua_assinando() {
 
 #[tokio::test]
 async fn canal_estourado_e_publicador_descartado_ainda_entregam_tudo_e_terminam() {
-    let publicador = Publicador::com_capacidade(Diario::new(), 1);
-    let mut assinatura = publicador.assinar(Sequencia(0)).await;
+    let publicador =
+        Publicador::com_capacidade(Diario::em_memoria().expect("diário em memória"), 1);
+    let mut assinatura = publicador.assinar(Sequencia(0)).await.expect("assina");
     publicador
         .anexar(thread(), texto("um"))
         .await
