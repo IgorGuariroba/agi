@@ -26,6 +26,20 @@ pub fn caminho_diario(
     xdg_state_home: Option<OsString>,
     home: Option<OsString>,
 ) -> io::Result<PathBuf> {
+    Ok(dir_estado(xdg_state_home, home)?.join("diario.sqlite3"))
+}
+
+/// Diário JSON Lines das versões anteriores, ao lado do banco
+/// (`.../agi/diario.jsonl`). Importado na primeira abertura do banco.
+pub fn caminho_diario_legado(
+    xdg_state_home: Option<OsString>,
+    home: Option<OsString>,
+) -> io::Result<PathBuf> {
+    Ok(dir_estado(xdg_state_home, home)?.join("diario.jsonl"))
+}
+
+/// `$XDG_STATE_HOME/agi`, ou `$HOME/.local/state/agi`.
+fn dir_estado(xdg_state_home: Option<OsString>, home: Option<OsString>) -> io::Result<PathBuf> {
     let base = absoluto(xdg_state_home)
         .or_else(|| absoluto(home).map(|h| h.join(".local").join("state")))
         .ok_or_else(|| {
@@ -34,7 +48,7 @@ pub fn caminho_diario(
                 "nem XDG_STATE_HOME nem HOME definidos: não sei onde gravar o diário",
             )
         })?;
-    Ok(base.join("agi").join("diario.sqlite3"))
+    Ok(base.join("agi"))
 }
 
 fn absoluto(valor: Option<OsString>) -> Option<PathBuf> {

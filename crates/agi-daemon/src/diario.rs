@@ -10,6 +10,10 @@
 //! gravado sobrevive à queda do daemon e de energia) e lock exclusivo: duas
 //! instâncias do daemon nunca escrevem no mesmo histórico.
 //!
+//! Instalações anteriores gravavam o diário em JSON Lines (`diario.jsonl`):
+//! [`Diario::abrir_importando`] o copia para o banco, com as mesmas
+//! sequências, na primeira abertura (banco sem eventos).
+//!
 //! Gravação com resultado indeterminado: se o SQLite devolve erro ao gravar
 //! um evento (ex.: `fsync` do WAL falhou depois de os quadros irem para o
 //! disco), o evento pode reaparecer após uma queda. O diário então não o
@@ -29,8 +33,8 @@
 
 use std::collections::HashMap;
 use std::fmt;
-use std::fs::OpenOptions;
-use std::io;
+use std::fs::{File, OpenOptions, TryLockError};
+use std::io::{self, Read};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
@@ -139,6 +143,13 @@ pub enum ErroDiario {
     PendenciaRepetida,
     /// Outro processo (outra instância do daemon) já tem o diário aberto.
     EmUso,
+    /// Linha completa do diário JSON Lines antigo que não é um evento válido
+    /// na sequência; nada foi importado.
+    LegadoCorrompido {
+        /// Número da linha no arquivo, a partir de 1.
+        linha: usize,
+        motivo: String,
+    },
     /// A gravação do evento `seq` falhou depois de começar (ex.: `fsync` do
     /// WAL): ele pode ou não estar no disco. O diário recusa novas gravações
     /// com este mesmo erro (sem `causa`) até ser reaberto; a reabertura
@@ -175,6 +186,11 @@ impl fmt::Display for ErroDiario {
             Self::EmUso => write!(
                 f,
                 "o diário já está aberto por outra instância do agi-daemon"
+            ),
+            Self::LegadoCorrompido { linha, motivo } => write!(
+                f,
+                "diário JSON Lines antigo corrompido na linha {linha}: {motivo}; \
+                 nada foi importado"
             ),
             Self::Indeterminado { seq, causa } => {
                 write!(f, "não se sabe se o evento {} foi gravado", seq.0)?;
@@ -237,7 +253,7 @@ impl Diario {
     /// Diário num SQLite só em memória (testes; nada sobrevive ao processo).
     pub fn em_memoria() -> Result<Self, ErroDiario> {
         let banco = Connection::open_in_memory()?;
-        Self::carregar(banco)
+        Self::carregar(banco, None)
     }
 
     /// Abre (ou cria, com permissão 0600) o banco do diário e reconstrói
@@ -245,6 +261,22 @@ impl Diario {
     /// outra instância já o tem aberto, e com [`ErroDiario::Corrompido`] se
     /// um evento gravado for ilegível ou estiver fora de sequência.
     pub fn abrir(caminho: &Path) -> Result<Self, ErroDiario> {
+        Self::abrir_com(caminho, None)
+    }
+
+    /// Como [`Diario::abrir`], importando antes o diário JSON Lines das
+    /// versões anteriores (`legado`), se ele existir e o banco ainda não
+    /// tiver eventos. A importação preserva as sequências e roda na mesma
+    /// transação exclusiva da carga: ou entra inteira, ou nada entra. Com
+    /// eventos no banco, o arquivo antigo não é lido de novo (nem apagado).
+    /// Falha com [`ErroDiario::LegadoCorrompido`] se uma linha completa for
+    /// inválida, e com [`ErroDiario::EmUso`] se um daemon antigo ainda segura
+    /// o arquivo.
+    pub fn abrir_importando(caminho: &Path, legado: &Path) -> Result<Self, ErroDiario> {
+        Self::abrir_com(caminho, Some(legado))
+    }
+
+    fn abrir_com(caminho: &Path, legado: Option<&Path>) -> Result<Self, ErroDiario> {
         // Cria o arquivo vazio com 0600 antes do SQLite, que usaria 0644; o
         // SQLite copia essa permissão para o `-wal`. Só cria: um arquivo que
         // já existe é aberto apenas pelo SQLite. Fechar um descritor próprio
@@ -269,11 +301,12 @@ impl Diario {
         banco.pragma_update(None, "locking_mode", "EXCLUSIVE")?;
         banco.pragma_update(None, "journal_mode", "WAL")?;
         banco.pragma_update(None, "synchronous", "FULL")?;
-        Self::carregar(banco)
+        Self::carregar(banco, legado)
     }
 
-    /// Cria o esquema se o banco for novo e reaplica os eventos gravados.
-    fn carregar(mut banco: Connection) -> Result<Self, ErroDiario> {
+    /// Cria o esquema se o banco for novo, importa o diário antigo se o banco
+    /// estiver vazio e reaplica os eventos gravados.
+    fn carregar(mut banco: Connection, legado: Option<&Path>) -> Result<Self, ErroDiario> {
         let tx = banco.transaction_with_behavior(rusqlite::TransactionBehavior::Exclusive)?;
         let versao: i64 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
         match versao {
@@ -283,6 +316,15 @@ impl Diario {
             }
             ESQUEMA => {}
             outra => return Err(ErroDiario::EsquemaDesconhecido { versao: outra }),
+        }
+        if let Some(legado) = legado {
+            let vazio: bool =
+                tx.query_row("SELECT NOT EXISTS (SELECT 1 FROM eventos)", [], |r| {
+                    r.get(0)
+                })?;
+            if vazio {
+                importar_legado(&tx, legado)?;
+            }
         }
         tx.commit()?;
 
@@ -523,6 +565,59 @@ impl Diario {
             a.estado = novo;
         }
     }
+}
+
+/// Copia os eventos do diário JSON Lines antigo para `eventos`, na
+/// transação de quem chama. Uma última linha sem `\n` (queda no meio da
+/// escrita, nunca confirmada) é ignorada; uma linha completa vazia, inválida
+/// ou fora de sequência é [`ErroDiario::LegadoCorrompido`].
+fn importar_legado(tx: &rusqlite::Transaction<'_>, legado: &Path) -> Result<(), ErroDiario> {
+    let mut arquivo = match File::open(legado) {
+        Ok(a) => a,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e.into()),
+    };
+    // O daemon antigo segura um flock exclusivo enquanto grava.
+    arquivo.try_lock_shared().map_err(|e| match e {
+        TryLockError::WouldBlock => ErroDiario::EmUso,
+        TryLockError::Error(e) => ErroDiario::Io(e),
+    })?;
+    let mut bytes = Vec::new();
+    arquivo.read_to_end(&mut bytes)?;
+    let completas = bytes.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
+    let mut insert = tx.prepare("INSERT INTO eventos (seq, thread, evento) VALUES (?1, ?2, ?3)")?;
+    let mut ultima = 0;
+    for (i, trecho) in bytes[..completas]
+        .split_inclusive(|&b| b == b'\n')
+        .enumerate()
+    {
+        let corrompido = |motivo: String| ErroDiario::LegadoCorrompido {
+            linha: i + 1,
+            motivo,
+        };
+        let linha = trecho.strip_suffix(b"\n").unwrap_or(trecho);
+        if linha.is_empty() {
+            return Err(corrompido("linha vazia".into()));
+        }
+        let texto = std::str::from_utf8(linha).map_err(|e| corrompido(e.to_string()))?;
+        let evento: Evento = decodificar(texto).map_err(|e| corrompido(e.to_string()))?;
+        if evento.seq.0 != ultima + 1 {
+            return Err(corrompido(format!(
+                "sequência {} depois de {ultima}",
+                evento.seq.0
+            )));
+        }
+        ultima = evento.seq.0;
+        let seq = i64::try_from(evento.seq.0).map_err(|e| corrompido(e.to_string()))?;
+        // Regravado na forma canônica, que o decodificador já leu de volta.
+        let envelope = codificar(&evento)?;
+        insert.execute(params![
+            seq,
+            evento.thread.0,
+            envelope.trim_end_matches('\n')
+        ])?;
+    }
+    Ok(())
 }
 
 /// Erro que o SQLite devolve quando o `fsync` do WAL falha.

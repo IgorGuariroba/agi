@@ -6,7 +6,7 @@ use std::env;
 use std::os::unix::fs::DirBuilderExt;
 use std::process::ExitCode;
 
-use agi_daemon::caminhos::{caminho_diario, caminho_socket};
+use agi_daemon::caminhos::{caminho_diario, caminho_diario_legado, caminho_socket};
 use agi_daemon::diario::Diario;
 use agi_daemon::ouvinte;
 use agi_daemon::publicador::Publicador;
@@ -27,13 +27,15 @@ async fn main() -> ExitCode {
 async fn rodar() -> Result<(), Box<dyn std::error::Error>> {
     let sock = caminho_socket(env::var_os("XDG_RUNTIME_DIR"))?;
     let arquivo = caminho_diario(env::var_os("XDG_STATE_HOME"), env::var_os("HOME"))?;
+    let legado = caminho_diario_legado(env::var_os("XDG_STATE_HOME"), env::var_os("HOME"))?;
     if let Some(dir) = arquivo.parent() {
         std::fs::DirBuilder::new()
             .recursive(true)
             .mode(0o700)
             .create(dir)?;
     }
-    let publicador = Publicador::new(Diario::abrir(&arquivo)?);
+    // Importa o diário JSON Lines de versões anteriores antes de aceitar conexões.
+    let publicador = Publicador::new(Diario::abrir_importando(&arquivo, &legado)?);
     // A guarda remove o socket quando `rodar` termina.
     let (ouvinte, _guarda) = ouvinte::abrir(&sock).await?;
     eprintln!(

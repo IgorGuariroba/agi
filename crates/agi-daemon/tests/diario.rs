@@ -279,6 +279,98 @@ fn banco_novo_e_wal_ficam_so_com_o_dono() -> R {
     Ok(())
 }
 
+/// Diário JSON Lines das versões anteriores com estes eventos (uma linha
+/// cada) e, no fim, `resto` sem `\n` (queda no meio de uma escrita).
+fn escrever_legado(caminho: &std::path::Path, eventos: &[Evento], resto: &str) -> R {
+    let mut texto = String::new();
+    for ev in eventos {
+        texto.push_str(&agi_protocolo::codificar(ev)?);
+    }
+    texto.push_str(resto);
+    std::fs::write(caminho, texto)?;
+    Ok(())
+}
+
+#[test]
+fn primeira_abertura_importa_o_diario_jsonl_preservando_sequencias() -> R {
+    let dir = DirTemp::novo();
+    let arquivo = dir.caminho("diario.sqlite3");
+    let legado = dir.caminho("diario.jsonl");
+    let antigos = vec![
+        evento(1, CorpoEvento::TurnoIniciado),
+        evento(2, pendente("a1")),
+        evento(3, decidida("a1", "c1", Decisao::Aprovar)),
+        evento(4, pendente("a2")),
+    ];
+    escrever_legado(&legado, &antigos, r#"{"v":1,"dados":{"seq":5"#)?;
+    {
+        let mut diario = Diario::abrir_importando(&arquivo, &legado)?;
+
+        assert_eq!(diario.desde(Sequencia(0))?, antigos);
+        assert_eq!(
+            diario.decidir(cmd("c2"), &apr("a1"), Decisao::Recusar)?,
+            Resultado::Repetida
+        );
+        assert_eq!(
+            diario.decidir(cmd("c3"), &apr("a2"), Decisao::Aprovar)?,
+            Resultado::Registrada(Sequencia(5))
+        );
+    }
+
+    // Já importado: o banco tem eventos, então não importa de novo.
+    let diario = Diario::abrir_importando(&arquivo, &legado)?;
+
+    assert_eq!(diario.ultima(), Sequencia(5));
+    assert_eq!(diario.desde(Sequencia(0))?.len(), 5);
+    Ok(())
+}
+
+#[test]
+fn diario_jsonl_corrompido_nao_importa_nada() -> R {
+    let dir = DirTemp::novo();
+    let arquivo = dir.caminho("diario.sqlite3");
+    let legado = dir.caminho("diario.jsonl");
+    escrever_legado(
+        &legado,
+        &[evento(1, CorpoEvento::TurnoIniciado)],
+        "isto não é json\n",
+    )?;
+
+    let r = Diario::abrir_importando(&arquivo, &legado);
+
+    assert!(
+        matches!(r, Err(ErroDiario::LegadoCorrompido { linha: 2, .. })),
+        "{r:?}"
+    );
+    assert_eq!(Diario::abrir(&arquivo)?.ultima(), Sequencia(0));
+    Ok(())
+}
+
+#[test]
+fn diario_jsonl_preso_por_daemon_antigo_e_em_uso() -> R {
+    let dir = DirTemp::novo();
+    let legado = dir.caminho("diario.jsonl");
+    escrever_legado(&legado, &[evento(1, CorpoEvento::TurnoIniciado)], "")?;
+    let antigo = std::fs::File::open(&legado)?;
+    antigo.lock()?;
+
+    let r = Diario::abrir_importando(&dir.caminho("diario.sqlite3"), &legado);
+
+    assert!(matches!(r, Err(ErroDiario::EmUso)), "{r:?}");
+    Ok(())
+}
+
+#[test]
+fn sem_diario_jsonl_abre_vazio() -> R {
+    let dir = DirTemp::novo();
+
+    let diario =
+        Diario::abrir_importando(&dir.caminho("diario.sqlite3"), &dir.caminho("diario.jsonl"))?;
+
+    assert_eq!(diario.ultima(), Sequencia(0));
+    Ok(())
+}
+
 #[test]
 fn id_de_sessao_da_cli_sobrevive_a_reabertura_e_fica_fora_do_historico() -> R {
     let dir = DirTemp::novo();

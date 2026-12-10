@@ -7,7 +7,7 @@ use std::io::ErrorKind;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
-use agi_daemon::caminhos::{caminho_diario, caminho_socket};
+use agi_daemon::caminhos::{caminho_diario, caminho_diario_legado, caminho_socket};
 use agi_daemon::ouvinte;
 use comum::DirTemp;
 
@@ -52,6 +52,19 @@ fn diario_fica_no_xdg_state_home_ou_em_local_state() {
         PathBuf::from("/home/u/.local/state/agi/diario.sqlite3")
     );
     assert!(caminho_diario(None, None).is_err());
+}
+
+#[test]
+fn diario_jsonl_das_versoes_anteriores_fica_ao_lado_do_banco() {
+    assert_eq!(
+        caminho_diario_legado(Some(OsString::from("/x/state")), None).expect("caminho"),
+        PathBuf::from("/x/state/agi/diario.jsonl")
+    );
+    assert_eq!(
+        caminho_diario_legado(None, Some(OsString::from("/home/u"))).expect("caminho"),
+        PathBuf::from("/home/u/.local/state/agi/diario.jsonl")
+    );
+    assert!(caminho_diario_legado(None, None).is_err());
 }
 
 #[tokio::test]
