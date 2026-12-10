@@ -1,0 +1,19 @@
+if [[ ${AGI_HOOKS_EMERGENCIA:-} == 1 ]]; then
+    echo "EMERGÊNCIA: verificações de ${0##*/} desativadas." >&2
+    exit 0
+fi
+
+branch_protegida() {
+    local padrao
+    padrao=$(git symbolic-ref -q "refs/remotes/$2/HEAD") || padrao=
+    [[ $1 == refs/heads/master || $1 == refs/heads/main ||
+       ( -n $padrao && $1 == "refs/heads/${padrao#refs/remotes/"$2"/}" ) ]]
+}
+
+ativar_mise() {
+    if command -v mise >/dev/null; then
+        local ambiente
+        ambiente=$(mise env -s bash)
+        eval "$ambiente"
+    fi
+}

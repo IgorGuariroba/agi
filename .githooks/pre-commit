@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -eu -o pipefail
+source "$(dirname "$0")/common"
+branch=$(git symbolic-ref -q HEAD || true)
+if branch_protegida "$branch" origin; then
+    echo 'Commit bloqueado. Crie uma branch a partir da master com git switch -c tipo/descricao.' >&2
+    exit 1
+fi
+git diff --cached --name-only --diff-filter=ACMRT -z |
+    while IFS= read -r -d '' arquivo; do
+        case ${arquivo##*/} in
+            .env|*.pem|credentials.json|settings.local.json)
+                printf 'Arquivo de segredo bloqueado: %q\n' "$arquivo" >&2
+                exit 1 ;;
+        esac
+    done
+ativar_mise
+if command -v mise >/dev/null; then
+    mise x gitleaks@8.30.1 -- gitleaks git --staged --redact
+else
+    gitleaks git --staged --redact
+fi
+cargo fmt --check
