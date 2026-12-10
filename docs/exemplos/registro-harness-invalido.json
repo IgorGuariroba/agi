@@ -1,0 +1,13 @@
+{
+  "problema_id": "contexto-sem-criterios",
+  "descricao": "O resumo do contexto perde critérios de aceite do Projeto.",
+  "edicao_proposta": "Copiar os critérios de aceite para o fim do resumo.",
+  "justificativa": "Manter os critérios visíveis pode reduzir omissões no Turno seguinte.",
+  "resultado_previsto": "Reduzir de três para uma as omissões em dez tarefas.",
+  "resultado_observado": "Quatro das dez tarefas omitiram um critério.",
+  "decisao": "rejeitada",
+  "conjunto": "tarefas-de-resumo-v1",
+  "split": "ambos",
+  "modelo": "modelo-de-exemplo-v1",
+  "timestamp": "2026-12-10T12:30:00Z"
+}
