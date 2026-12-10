@@ -69,11 +69,26 @@ impl Publicador {
 
     /// Histórico depois de `desde` seguido dos eventos novos, sem lacuna nem duplicata.
     pub async fn assinar(&self, desde: Sequencia) -> Assinatura {
+        self.assinar_com_intervalo(desde, async {}).await
+    }
+
+    /// Copia o histórico e se inscreve no canal com o lock do diário seguro
+    /// nas duas etapas. `intervalo` roda entre elas: costura para o teste
+    /// forçar uma publicação concorrente exatamente nessa janela.
+    async fn assinar_com_intervalo(
+        &self,
+        desde: Sequencia,
+        intervalo: impl Future<Output = ()>,
+    ) -> Assinatura {
         let diario = self.diario.lock().await;
+        let historico = diario.desde(desde);
+        intervalo.await;
+        let novos = self.novos.subscribe();
+        drop(diario);
         Assinatura {
             diario: Arc::clone(&self.diario),
-            novos: self.novos.subscribe(),
-            fila: diario.desde(desde).into(),
+            novos,
+            fila: historico.into(),
             ultima: desde,
             encerrada: false,
         }
@@ -149,5 +164,58 @@ impl Assinatura {
                 Err(broadcast::error::RecvError::Closed) => self.encerrada = true,
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod testes {
+    use std::time::Duration;
+
+    use super::*;
+
+    fn t1() -> ThreadId {
+        ThreadId("t1".into())
+    }
+
+    fn texto(t: &str) -> CorpoEvento {
+        CorpoEvento::TextoParcial { texto: t.into() }
+    }
+
+    /// Força a janela: enquanto a assinatura está entre copiar o histórico e
+    /// se inscrever, outra tarefa tenta publicar. Com o lock seguro nas duas
+    /// etapas, a publicação espera e chega pelo canal; se o lock fosse solto
+    /// no meio, o evento não estaria nem no histórico nem no canal.
+    #[tokio::test]
+    async fn evento_publicado_na_janela_entre_historico_e_inscricao_nao_se_perde() {
+        let publicador = Publicador::new(Diario::new());
+        publicador
+            .anexar(t1(), texto("antes"))
+            .await
+            .expect("anexa");
+        let outro = publicador.clone();
+        let publicacao = tokio::spawn(async move { outro.anexar(t1(), texto("na janela")).await });
+
+        let mut assinatura = publicador
+            .assinar_com_intervalo(Sequencia(0), async {
+                for _ in 0..20 {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await;
+        publicacao.await.expect("tarefa").expect("anexa");
+
+        let mut proximo = async || {
+            tokio::time::timeout(Duration::from_secs(2), assinatura.proximo())
+                .await
+                .expect("o evento da janela não pode se perder")
+        };
+        assert_eq!(
+            proximo().await.map(|e| (e.seq, e.corpo)),
+            Some((Sequencia(1), texto("antes")))
+        );
+        assert_eq!(
+            proximo().await.map(|e| (e.seq, e.corpo)),
+            Some((Sequencia(2), texto("na janela")))
+        );
     }
 }
