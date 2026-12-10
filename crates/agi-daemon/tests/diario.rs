@@ -340,6 +340,31 @@ fn primeira_abertura_importa_o_diario_jsonl_preservando_sequencias() -> R {
     Ok(())
 }
 
+/// A importação acontece uma vez, mesmo sem linhas completas: reiniciar
+/// antes do primeiro evento novo não relê o arquivo antigo.
+#[test]
+fn importacao_sem_linhas_completas_nao_se_repete() -> R {
+    for resto in ["", r#"{"v":1,"dados":{"seq":1"#] {
+        let dir = DirTemp::novo();
+        let arquivo = dir.caminho("diario.sqlite3");
+        let legado = dir.caminho("diario.jsonl");
+        escrever_legado(&legado, &[], resto)?;
+        let primeira = Diario::abrir_importando(&arquivo, &legado, &guarda(&dir)?)?;
+        assert_eq!(primeira.ultima(), Sequencia(0));
+        drop(primeira);
+        escrever_legado(&legado, &[evento(1, CorpoEvento::TurnoIniciado)], "")?;
+
+        let reaberto = Diario::abrir_importando(&arquivo, &legado, &guarda(&dir)?)?;
+
+        assert_eq!(
+            reaberto.ultima(),
+            Sequencia(0),
+            "reimportou com resto {resto:?}"
+        );
+    }
+    Ok(())
+}
+
 #[test]
 fn diario_jsonl_corrompido_nao_importa_nada() -> R {
     let dir = DirTemp::novo();

@@ -18,8 +18,8 @@
 //!
 //! Instalações anteriores gravavam o diário em JSON Lines (`diario.jsonl`):
 //! [`Diario::abrir_importando`] o copia para o banco, com as mesmas
-//! sequências, na primeira abertura (banco sem eventos), sob a guarda de
-//! instância que as duas versões tomam (ver `inicio::iniciar`).
+//! sequências, uma vez, na primeira abertura (banco sem eventos), sob a
+//! guarda de instância que as duas versões tomam (ver `inicio::iniciar`).
 //!
 //! Gravação com resultado indeterminado: se o SQLite devolve erro ao gravar
 //! um evento (ex.: `fsync` do WAL falhou depois de os quadros irem para o
@@ -75,7 +75,15 @@ const CRIAR_ESQUEMA: &str = "
         sessao TEXT NOT NULL,
         PRIMARY KEY (thread, provedor)
     ) STRICT;
+    -- Importações concluídas (ex.: o diário JSON Lines antigo): cada uma roda
+    -- uma vez, mesmo que não traga nenhuma linha.
+    CREATE TABLE importacoes (
+        origem TEXT PRIMARY KEY
+    ) STRICT;
 ";
+
+/// Origem, em `importacoes`, do diário JSON Lines das versões anteriores.
+const ORIGEM_LEGADO: &str = "diario.jsonl";
 
 /// Id da sessão que o CLI do **Agente** devolve, usado só no `--resume`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -292,8 +300,10 @@ impl Diario {
     /// Como [`Diario::abrir`], importando antes o diário JSON Lines das
     /// versões anteriores (`legado`), se ele existir e o banco ainda não
     /// tiver eventos. A importação preserva as sequências e roda na mesma
-    /// transação exclusiva da carga: ou entra inteira, ou nada entra. Com
-    /// eventos no banco, o arquivo antigo não é lido de novo (nem apagado).
+    /// transação exclusiva da carga: ou entra inteira, ou nada entra. Sua
+    /// conclusão fica registrada nessa transação, mesmo sem linhas
+    /// importadas (arquivo ausente, vazio ou só com cauda incompleta): depois
+    /// dela, o arquivo antigo não é lido de novo (nem apagado).
     /// Falha com [`ErroDiario::LegadoCorrompido`] se uma linha completa for
     /// inválida, e com [`ErroDiario::EmUso`] se um daemon antigo ainda segura
     /// o arquivo.
@@ -360,12 +370,23 @@ impl Diario {
             tx.pragma_update(None, "user_version", ESQUEMA)?;
         }
         if let Some(legado) = legado {
-            let vazio: bool =
-                tx.query_row("SELECT NOT EXISTS (SELECT 1 FROM eventos)", [], |r| {
-                    r.get(0)
-                })?;
-            if vazio {
-                importar_legado(&tx, legado)?;
+            let (feita, vazio): (bool, bool) = tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM importacoes WHERE origem = ?1),
+                        NOT EXISTS (SELECT 1 FROM eventos)",
+                [ORIGEM_LEGADO],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?;
+            if !feita {
+                if vazio {
+                    importar_legado(&tx, legado)?;
+                }
+                // Na mesma transação: a conclusão vale mesmo sem linhas
+                // importadas (arquivo ausente, vazio ou só com cauda
+                // incompleta), e o arquivo não é relido no próximo início.
+                tx.execute(
+                    "INSERT INTO importacoes (origem) VALUES (?1)",
+                    [ORIGEM_LEGADO],
+                )?;
             }
         }
         tx.commit()?;
