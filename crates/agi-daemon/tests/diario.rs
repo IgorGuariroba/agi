@@ -7,7 +7,7 @@ mod comum;
 use comum::DirTemp;
 
 use agi_daemon::diario::{
-    Diario, ErroCancelamento, ErroDecisao, ErroDiario, Resultado, SessaoCliId,
+    Diario, ErroCancelamento, ErroDecisao, ErroDiario, ProvedorId, Resultado, SessaoCliId,
 };
 use agi_protocolo::{AprovacaoId, ComandoId, CorpoEvento, Decisao, Evento, Sequencia, ThreadId};
 
@@ -41,6 +41,14 @@ fn decidida(aprovacao: &str, comando: &str, decisao: Decisao) -> CorpoEvento {
         comando: ComandoId(comando.into()),
         decisao,
     }
+}
+
+fn claude() -> ProvedorId {
+    ProvedorId("claude".into())
+}
+
+fn codex() -> ProvedorId {
+    ProvedorId("codex".into())
 }
 
 fn cmd(id: &str) -> ComandoId {
@@ -378,22 +386,46 @@ fn id_de_sessao_da_cli_sobrevive_a_reabertura_e_fica_fora_do_historico() -> R {
     {
         let mut diario = Diario::abrir(&arquivo)?;
         diario.anexar(thread(), CorpoEvento::TurnoIniciado)?;
-        diario.guardar_sessao_cli(&thread(), &SessaoCliId("s-velha".into()))?;
+        diario.guardar_sessao_cli(&thread(), &claude(), &SessaoCliId("s-velha".into()))?;
         // O CLI devolve outro id ao retomar: o novo substitui o anterior.
-        diario.guardar_sessao_cli(&thread(), &SessaoCliId("s-nova".into()))?;
+        diario.guardar_sessao_cli(&thread(), &claude(), &SessaoCliId("s-nova".into()))?;
     }
 
     let diario = Diario::abrir(&arquivo)?;
 
     assert_eq!(
-        diario.sessao_cli(&thread())?,
+        diario.sessao_cli(&thread(), &claude())?,
         Some(SessaoCliId("s-nova".into()))
     );
-    assert_eq!(diario.sessao_cli(&ThreadId("t2".into()))?, None);
+    assert_eq!(diario.sessao_cli(&ThreadId("t2".into()), &claude())?, None);
     assert_eq!(
         diario.desde(Sequencia(0))?,
         vec![evento(1, CorpoEvento::TurnoIniciado)],
         "a sessão não é evento de Turno"
+    );
+    Ok(())
+}
+
+/// A Thread troca de Agente (ADR 0008): o id do novo CLI não apaga o do
+/// anterior, que continua valendo para um `--resume` nele.
+#[test]
+fn ids_de_sessao_de_provedores_diferentes_convivem_na_mesma_thread() -> R {
+    let mut diario = Diario::em_memoria()?;
+
+    diario.guardar_sessao_cli(&thread(), &claude(), &SessaoCliId("s-claude".into()))?;
+    diario.guardar_sessao_cli(&thread(), &codex(), &SessaoCliId("s-codex".into()))?;
+
+    assert_eq!(
+        diario.sessao_cli(&thread(), &claude())?,
+        Some(SessaoCliId("s-claude".into()))
+    );
+    assert_eq!(
+        diario.sessao_cli(&thread(), &codex())?,
+        Some(SessaoCliId("s-codex".into()))
+    );
+    assert_eq!(
+        diario.sessao_cli(&thread(), &ProvedorId("gemini".into()))?,
+        None
     );
     Ok(())
 }
@@ -565,7 +597,7 @@ fn filho_grava_e_segura_o_diario() -> R {
     let mut diario = Diario::abrir(std::path::Path::new(&caminho))?;
     diario.anexar(thread(), CorpoEvento::TurnoIniciado)?;
     diario.anexar(thread(), texto("antes da queda"))?;
-    diario.guardar_sessao_cli(&thread(), &SessaoCliId("s1".into()))?;
+    diario.guardar_sessao_cli(&thread(), &claude(), &SessaoCliId("s1".into()))?;
     let mut saida = std::io::stdout();
     writeln!(saida, "AGI_FILHO_PRONTO")?;
     saida.flush()?;
@@ -706,7 +738,7 @@ fn historico_e_sessao_sobrevivem_a_queda_abrupta_do_daemon() -> R {
         ]
     );
     assert_eq!(
-        diario.sessao_cli(&thread())?,
+        diario.sessao_cli(&thread(), &claude())?,
         Some(SessaoCliId("s1".into()))
     );
     assert_eq!(

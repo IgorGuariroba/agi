@@ -8,7 +8,7 @@ use std::sync::Arc;
 use agi_protocolo::{AprovacaoId, ComandoId, CorpoEvento, Decisao, Evento, Sequencia, ThreadId};
 use tokio::sync::{Mutex, broadcast};
 
-use crate::diario::{Diario, ErroDiario, Resultado, SessaoCliId};
+use crate::diario::{Diario, ErroDiario, ProvedorId, Resultado, SessaoCliId};
 
 /// Eventos em trânsito por assinante antes de ele cair para o replay do diário.
 pub const CAPACIDADE_PADRAO: usize = 1024;
@@ -107,18 +107,27 @@ impl Publicador {
         self.diario.lock().await.ultima()
     }
 
-    /// Guarda o id de sessão do CLI da Thread, só para o `--resume` (ADR 0008).
+    /// Guarda o id de sessão do CLI do Provedor na Thread, só para o
+    /// `--resume` (ADR 0008).
     pub async fn guardar_sessao_cli(
         &self,
         thread: &ThreadId,
+        provedor: &ProvedorId,
         sessao: &SessaoCliId,
     ) -> Result<(), ErroDiario> {
-        self.diario.lock().await.guardar_sessao_cli(thread, sessao)
+        self.diario
+            .lock()
+            .await
+            .guardar_sessao_cli(thread, provedor, sessao)
     }
 
-    /// Id de sessão do CLI guardado para a Thread, se houver.
-    pub async fn sessao_cli(&self, thread: &ThreadId) -> Result<Option<SessaoCliId>, ErroDiario> {
-        self.diario.lock().await.sessao_cli(thread)
+    /// Id de sessão do CLI do Provedor guardado para a Thread, se houver.
+    pub async fn sessao_cli(
+        &self,
+        thread: &ThreadId,
+        provedor: &ProvedorId,
+    ) -> Result<Option<SessaoCliId>, ErroDiario> {
+        self.diario.lock().await.sessao_cli(thread, provedor)
     }
 
     /// Diário compartilhado, para os testes do crate ligarem as costuras.

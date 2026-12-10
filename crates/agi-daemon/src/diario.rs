@@ -5,7 +5,8 @@
 //! histórico. Cada evento de **Turno** é gravado numa linha da tabela
 //! `eventos` (envelope do protocolo) antes de existir para quem assina; o
 //! replay ([`Diario::desde`]) lê do banco. O id de sessão de cada CLI fica na
-//! tabela `sessoes_cli`, só para o `--resume` continuar a conversa nele.
+//! tabela `sessoes_cli`, um por Thread e **Provedor**, fora dos eventos, só
+//! para o `--resume` continuar a conversa nele.
 //! Com [`Diario::abrir`], o banco usa WAL com `synchronous=FULL` (evento
 //! gravado sobrevive à queda do daemon e de energia) e lock exclusivo: duas
 //! instâncias do daemon nunca escrevem no mesmo histórico.
@@ -54,15 +55,23 @@ const CRIAR_ESQUEMA: &str = "
         -- Envelope JSON do protocolo (`codificar`), sem a quebra de linha.
         evento TEXT NOT NULL
     ) STRICT;
+    -- Um id por Provedor: a Thread que troca de Agente mantém o do anterior.
     CREATE TABLE sessoes_cli (
-        thread TEXT PRIMARY KEY,
-        sessao TEXT NOT NULL
+        thread TEXT NOT NULL,
+        provedor TEXT NOT NULL,
+        sessao TEXT NOT NULL,
+        PRIMARY KEY (thread, provedor)
     ) STRICT;
 ";
 
 /// Id da sessão que o CLI do **Agente** devolve, usado só no `--resume`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct SessaoCliId(pub String);
+
+/// **Provedor** cujo CLI devolveu o id de sessão (ex.: `"claude"`, `"codex"`).
+/// Uma Thread que troca de **Agente** guarda um id por Provedor.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ProvedorId(pub String);
 
 #[derive(Debug)]
 pub struct Diario {
@@ -472,28 +481,34 @@ impl Diario {
         }
     }
 
-    /// Guarda o id de sessão do CLI que atende a Thread, trocando o anterior.
-    /// Serve só para o `--resume`; o histórico continua nos eventos.
+    /// Guarda o id de sessão do CLI do Provedor na Thread, trocando o
+    /// anterior desse mesmo Provedor. Serve só para o `--resume`; o histórico
+    /// continua nos eventos.
     pub fn guardar_sessao_cli(
         &mut self,
         thread: &ThreadId,
+        provedor: &ProvedorId,
         sessao: &SessaoCliId,
     ) -> Result<(), ErroDiario> {
         self.banco.execute(
-            "INSERT INTO sessoes_cli (thread, sessao) VALUES (?1, ?2)
-             ON CONFLICT (thread) DO UPDATE SET sessao = excluded.sessao",
-            params![thread.0, sessao.0],
+            "INSERT INTO sessoes_cli (thread, provedor, sessao) VALUES (?1, ?2, ?3)
+             ON CONFLICT (thread, provedor) DO UPDATE SET sessao = excluded.sessao",
+            params![thread.0, provedor.0, sessao.0],
         )?;
         Ok(())
     }
 
-    /// Id de sessão do CLI guardado para a Thread, se houver.
-    pub fn sessao_cli(&self, thread: &ThreadId) -> Result<Option<SessaoCliId>, ErroDiario> {
+    /// Id de sessão do CLI do Provedor guardado para a Thread, se houver.
+    pub fn sessao_cli(
+        &self,
+        thread: &ThreadId,
+        provedor: &ProvedorId,
+    ) -> Result<Option<SessaoCliId>, ErroDiario> {
         let sessao = self
             .banco
             .query_row(
-                "SELECT sessao FROM sessoes_cli WHERE thread = ?1",
-                [&thread.0],
+                "SELECT sessao FROM sessoes_cli WHERE thread = ?1 AND provedor = ?2",
+                params![thread.0, provedor.0],
                 |r| r.get(0),
             )
             .optional()?;
