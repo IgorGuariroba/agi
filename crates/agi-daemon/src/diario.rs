@@ -76,6 +76,9 @@ pub struct Diario {
     /// erro, como um `fsync` que falha depois de os quadros irem para o WAL.
     #[cfg(test)]
     falhar_apos_gravar: bool,
+    /// Costura de teste: toda leitura de eventos do banco falha.
+    #[cfg(test)]
+    pub(crate) falhar_leitura: bool,
 }
 
 #[derive(Debug)]
@@ -335,6 +338,8 @@ impl Diario {
             indeterminado: None,
             #[cfg(test)]
             falhar_apos_gravar: false,
+            #[cfg(test)]
+            falhar_leitura: false,
         };
         for evento in diario.desde(Sequencia(0))? {
             if evento.seq.0 != diario.ultima + 1 {
@@ -354,6 +359,16 @@ impl Diario {
         thread: ThreadId,
         corpo: CorpoEvento,
     ) -> Result<Sequencia, ErroDiario> {
+        self.anexar_confirmado(thread, corpo).map(|e| e.seq)
+    }
+
+    /// Como [`Diario::anexar`], devolvendo o evento como foi gravado, para
+    /// publicar sem ler o banco de novo.
+    pub(crate) fn anexar_confirmado(
+        &mut self,
+        thread: ThreadId,
+        corpo: CorpoEvento,
+    ) -> Result<Evento, ErroDiario> {
         match &corpo {
             CorpoEvento::AprovacaoDecidida { .. } => return Err(ErroDiario::DecisaoSoPorDecidir),
             CorpoEvento::AprovacaoPendente { aprovacao, .. }
@@ -378,6 +393,10 @@ impl Diario {
     /// Replay de `Assinar { desde }`: eventos com sequência maior que `seq`,
     /// em ordem, lidos do SQLite.
     pub fn desde(&self, seq: Sequencia) -> Result<Vec<Evento>, ErroDiario> {
+        #[cfg(test)]
+        if self.falhar_leitura {
+            return Err(io::Error::other("leitura simulada falhou").into());
+        }
         let desde = i64::try_from(seq.0).unwrap_or(i64::MAX);
         let mut consulta = self
             .banco
@@ -415,16 +434,32 @@ impl Diario {
         aprovacao: &AprovacaoId,
         decisao: Decisao,
     ) -> Result<Resultado, ErroDiario> {
+        Ok(
+            match self.decidir_confirmado(comando, aprovacao, decisao)? {
+                Some(evento) => Resultado::Registrada(evento.seq),
+                None => Resultado::Repetida,
+            },
+        )
+    }
+
+    /// Como [`Diario::decidir`], devolvendo o evento gravado (`None` se a
+    /// decisão é repetida), para publicar sem ler o banco de novo.
+    pub(crate) fn decidir_confirmado(
+        &mut self,
+        comando: ComandoId,
+        aprovacao: &AprovacaoId,
+        decisao: Decisao,
+    ) -> Result<Option<Evento>, ErroDiario> {
         let estado = self
             .aprovacoes
             .get(aprovacao)
             .ok_or(ErroDecisao::AprovacaoDesconhecida)?;
         match estado.estado {
-            EstadoAprovacao::Decidida => Ok(Resultado::Repetida),
+            EstadoAprovacao::Decidida => Ok(None),
             EstadoAprovacao::Cancelada => Err(ErroDecisao::AprovacaoCancelada.into()),
             EstadoAprovacao::Pendente => {
                 let thread = estado.thread.clone();
-                let seq = self.registrar(
+                let evento = self.registrar(
                     thread,
                     CorpoEvento::AprovacaoDecidida {
                         aprovacao: aprovacao.clone(),
@@ -432,7 +467,7 @@ impl Diario {
                         decisao,
                     },
                 )?;
-                Ok(Resultado::Registrada(seq))
+                Ok(Some(evento))
             }
         }
     }
@@ -494,7 +529,7 @@ impl Diario {
     /// memória nem publicado, e o diário fica travado em
     /// [`ErroDiario::Indeterminado`] até ser reaberto, para não reaproveitar a
     /// sequência de um evento que pode existir.
-    fn registrar(&mut self, thread: ThreadId, corpo: CorpoEvento) -> Result<Sequencia, ErroDiario> {
+    fn registrar(&mut self, thread: ThreadId, corpo: CorpoEvento) -> Result<Evento, ErroDiario> {
         if let Some(seq) = self.indeterminado {
             return Err(ErroDiario::Indeterminado { seq, causa: None });
         }
@@ -530,11 +565,12 @@ impl Diario {
                 causa: Some(causa),
             });
         }
-        Ok(self.aplicar(&evento))
+        self.aplicar(&evento);
+        Ok(evento)
     }
 
     /// Aplica um evento já gravado ao estado em memória.
-    fn aplicar(&mut self, evento: &Evento) -> Sequencia {
+    fn aplicar(&mut self, evento: &Evento) {
         match &evento.corpo {
             CorpoEvento::AprovacaoPendente { aprovacao, .. } => {
                 self.aprovacoes.insert(
@@ -554,7 +590,6 @@ impl Diario {
             _ => {}
         }
         self.ultima = evento.seq.0;
-        evento.seq
     }
 
     /// Só uma aprovação pendente muda de estado: decidida ou cancelada é final.

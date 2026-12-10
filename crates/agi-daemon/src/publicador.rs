@@ -47,8 +47,10 @@ impl Publicador {
         corpo: CorpoEvento,
     ) -> Result<Sequencia, ErroDiario> {
         let mut diario = self.diario.lock().await;
-        let seq = diario.anexar(thread, corpo)?;
-        self.publicar(&diario, seq);
+        let evento = diario.anexar_confirmado(thread, corpo)?;
+        let seq = evento.seq;
+        self.publicar(evento);
+        drop(diario);
         Ok(seq)
     }
 
@@ -60,10 +62,15 @@ impl Publicador {
         decisao: Decisao,
     ) -> Result<Resultado, ErroDiario> {
         let mut diario = self.diario.lock().await;
-        let resultado = diario.decidir(comando, aprovacao, decisao)?;
-        if let Resultado::Registrada(seq) = resultado {
-            self.publicar(&diario, seq);
-        }
+        let resultado = match diario.decidir_confirmado(comando, aprovacao, decisao)? {
+            Some(evento) => {
+                let seq = evento.seq;
+                self.publicar(evento);
+                Resultado::Registrada(seq)
+            }
+            None => Resultado::Repetida,
+        };
+        drop(diario);
         Ok(resultado)
     }
 
@@ -114,18 +121,11 @@ impl Publicador {
         self.diario.lock().await.sessao_cli(thread)
     }
 
-    fn publicar(&self, diario: &Diario, seq: Sequencia) {
-        match diario.desde(Sequencia(seq.0 - 1)) {
-            Ok(eventos) => {
-                for ev in eventos {
-                    // Sem assinantes, `send` falha; o evento já está no diário.
-                    let _ = self.novos.send(ev);
-                }
-            }
-            // O evento já está gravado: quem assina o recebe pelo replay do
-            // diário quando o próximo evento revelar a lacuna, ou ao reassinar.
-            Err(e) => eprintln!("evento {} gravado mas não publicado: {e}", seq.0),
-        }
+    /// Envia ao canal o evento que o diário acabou de confirmar. Quem chama
+    /// ainda segura o lock do diário, então a ordem do canal é a da sequência.
+    fn publicar(&self, evento: Evento) {
+        // Sem assinantes, `send` falha; o evento já está no diário.
+        let _ = self.novos.send(evento);
     }
 }
 
@@ -211,6 +211,27 @@ mod testes {
 
     fn texto(t: &str) -> CorpoEvento {
         CorpoEvento::TextoParcial { texto: t.into() }
+    }
+
+    /// Depois do commit, o evento vai ao canal sem nova leitura do banco: uma
+    /// leitura que falha não pode deixar o assinante esperando por um evento
+    /// que anexar já confirmou.
+    #[tokio::test]
+    async fn evento_confirmado_chega_ao_assinante_mesmo_se_a_leitura_falha() {
+        let publicador = Publicador::new(Diario::em_memoria().expect("diário em memória"));
+        let mut assinatura = publicador.assinar(Sequencia(0)).await.expect("assina");
+        publicador.diario.lock().await.falhar_leitura = true;
+
+        let seq = publicador.anexar(t1(), texto("confirmado")).await;
+
+        assert_eq!(seq.expect("anexa"), Sequencia(1));
+        let ev = tokio::time::timeout(Duration::from_secs(2), assinatura.proximo())
+            .await
+            .expect("o evento confirmado tem que chegar");
+        assert_eq!(
+            ev.map(|e| (e.seq, e.corpo)),
+            Some((Sequencia(1), texto("confirmado")))
+        );
     }
 
     /// Força a janela: enquanto a assinatura está entre copiar o histórico e
