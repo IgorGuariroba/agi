@@ -31,7 +31,7 @@
       "titulo": "Marco 1: um Turno completo no Claude Code",
       "refs": ["docs/plans/marco-1.md"],
       "itens": [
-        { "id": "M1.1", "titulo": "Protocolo daemon↔UI: socket Unix, JSON Lines, sequência persistida", "status": "em_andamento", "refs": ["ADR 0010"] },
+        { "id": "M1.1", "titulo": "Protocolo daemon↔UI: socket Unix, JSON Lines, sequência persistida", "status": "feito", "refs": ["ADR 0010", "PR #10"] },
         { "id": "M1.2", "titulo": "SQLite no daemon como fonte da verdade do histórico", "status": "a_fazer", "refs": ["ADR 0008"] },
         { "id": "M1.3", "titulo": "Interface comum de Provedor", "status": "a_fazer", "refs": ["ADR 0006"] },
         { "id": "M1.4", "titulo": "provedor::claude (stream-json + --permission-prompt-tool stdio)", "status": "a_fazer", "depende_de": ["M1.3"] },
