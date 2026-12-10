@@ -60,13 +60,13 @@ jobs:
           sudo apt-get install -y pkg-config libwayland-dev libxkbcommon-dev libvulkan-dev
       - uses: taiki-e/install-action@v2
         with:
-          tool: cargo-shear@1.14.1,typos-cli@1.53.0,actionlint@1.7.12,cargo-llvm-cov@0.6.21
+          tool: cargo-shear@1.14.1,typos-cli@1.53.0,cargo-llvm-cov@0.6.21
       - name: Dependências não usadas (cargo-shear)
         run: cargo shear
       - name: Ortografia em código e configuração (typos)
         run: typos
       - name: Workflows do GitHub (actionlint)
-        run: actionlint
+        run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -color
       - name: Documentação sem avisos
         env:
           RUSTDOCFLAGS: -D warnings
