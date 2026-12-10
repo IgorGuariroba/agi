@@ -1,0 +1,86 @@
+{
+  "$schema": "./docs/roadmap.schema.json",
+  "projeto": "agi",
+  "atualizado_em": "2026-12-10",
+  "legenda": {
+    "feito": "Concluído e mergeado na master",
+    "em_andamento": "Alguém está trabalhando nisso agora",
+    "a_fazer": "Planejado, ainda não começou",
+    "bloqueado": "Depende de algo externo ou de outro item",
+    "adiado": "Fora do MVP; volta depois"
+  },
+  "fases": [
+    {
+      "id": "F0",
+      "titulo": "Fundação",
+      "itens": [
+        { "id": "F0.1", "titulo": "Glossário do domínio (GLOSSARY.md)", "status": "feito", "refs": ["PR #1"] },
+        { "id": "F0.2", "titulo": "ADRs 0001–0010 com as decisões de design", "status": "feito", "refs": ["docs/adr", "PR #1"] },
+        { "id": "F0.3", "titulo": "Spike de aprovação bidirecional no Claude Code (stream-json)", "status": "feito", "refs": ["spikes/claude_approval.py", "docs/plans/marco-1.md"] },
+        { "id": "F0.4", "titulo": "Spike de aprovação bidirecional no Codex (app-server)", "status": "feito", "refs": ["spikes/codex_approval.py", "docs/plans/marco-1.md"] },
+        { "id": "F0.5", "titulo": "Workspace Cargo: agi-protocolo, agi-daemon, agi-ui", "status": "feito", "refs": ["PR #1"] },
+        { "id": "F0.6", "titulo": "Hooks git (bloqueio da master, fmt, gitleaks, clippy, testes, shear, typos)", "status": "feito", "refs": [".githooks", "PR #1"] },
+        { "id": "F0.7", "titulo": "CI (rust, seguranca, qualidade) e release em tags v*", "status": "feito", "refs": ["PR #1"] },
+        { "id": "F0.8", "titulo": "Endurecer CI/CD: release só com CI verde, atestado, SHAs, zizmor, taplo, markdownlint, lychee, Dependabot", "status": "em_andamento", "refs": ["PR #2"] },
+        { "id": "F0.9", "titulo": "Proteção da master no GitHub exigindo rust, seguranca e qualidade", "status": "bloqueado", "bloqueio": "Ação manual do dono do repositório (gh sem token válido aqui)" },
+        { "id": "F0.10", "titulo": "Roadmap de acompanhamento (este arquivo)", "status": "em_andamento", "refs": ["ROADMAP.json", "PR #3"] }
+      ]
+    },
+    {
+      "id": "M1",
+      "titulo": "Marco 1: um Turno completo no Claude Code",
+      "refs": ["docs/plans/marco-1.md"],
+      "itens": [
+        { "id": "M1.1", "titulo": "Protocolo daemon↔UI: socket Unix, JSON Lines, sequência persistida", "status": "a_fazer", "refs": ["ADR 0010"] },
+        { "id": "M1.2", "titulo": "SQLite no daemon como fonte da verdade do histórico", "status": "a_fazer", "refs": ["ADR 0008"] },
+        { "id": "M1.3", "titulo": "Interface comum de Provedor", "status": "a_fazer", "refs": ["ADR 0006"] },
+        { "id": "M1.4", "titulo": "provedor::claude (stream-json + --permission-prompt-tool stdio)", "status": "a_fazer", "depende_de": ["M1.3"] },
+        { "id": "M1.5", "titulo": "Tela de Thread: streaming, envio, interromper, aprovar e recusar", "status": "a_fazer", "depende_de": ["M1.1", "M1.4"] },
+        { "id": "M1.6", "titulo": "Reconexão da UI sem perda nem duplicata; aprovação pendente única", "status": "a_fazer", "depende_de": ["M1.1", "M1.2"] },
+        { "id": "M1.7", "titulo": "Notificação desktop para aprovação pendente com UI fechada", "status": "a_fazer" },
+        { "id": "M1.8", "titulo": "Queda do daemon com aprovação pendente + --resume (critério 5)", "status": "a_fazer", "refs": ["ADR 0009"], "depende_de": ["M1.4", "M1.2"] },
+        { "id": "M1.9", "titulo": "Unidade systemd de usuário instalável", "status": "a_fazer", "refs": ["ADR 0005", "packaging/agi-daemon.service"] }
+      ]
+    },
+    {
+      "id": "M2",
+      "titulo": "Marco 2: uso diário",
+      "itens": [
+        { "id": "M2.1", "titulo": "Barra lateral esquerda: Projetos, Threads, busca, estados", "status": "a_fazer" },
+        { "id": "M2.2", "titulo": "provedor::codex (app-server)", "status": "a_fazer", "depende_de": ["M1.3"] },
+        { "id": "M2.3", "titulo": "Seletor de Modelo e Esforço", "status": "a_fazer" },
+        { "id": "M2.4", "titulo": "Diff do Turno e Mudanças no Projeto", "status": "a_fazer" },
+        { "id": "M2.5", "titulo": "Fila visível e editável por Thread", "status": "a_fazer" },
+        { "id": "M2.6", "titulo": "Barra lateral direita: Ambiente, branch, uso, contexto", "status": "a_fazer" },
+        { "id": "M2.7", "titulo": "Atalhos de teclado configuráveis", "status": "a_fazer" },
+        { "id": "M2.8", "titulo": "Chat paralelo com Thread isolada (worktree opcional)", "status": "a_fazer" },
+        { "id": "M2.9", "titulo": "Troca de Agente na Thread (resumo; fallback do SQLite)", "status": "a_fazer", "refs": ["ADR 0008"] }
+      ]
+    },
+    {
+      "id": "D",
+      "titulo": "Depois do MVP",
+      "itens": [
+        { "id": "D.1", "titulo": "Terminal embutido (PTY)", "status": "adiado" },
+        { "id": "D.2", "titulo": "Provedor Gemini CLI", "status": "adiado" },
+        { "id": "D.3", "titulo": "Subagentes", "status": "adiado" },
+        { "id": "D.4", "titulo": "Pull request na UI", "status": "adiado" },
+        { "id": "D.5", "titulo": "Tarefas agendadas", "status": "adiado" },
+        { "id": "D.6", "titulo": "Canais + Caixa de entrada (WhatsApp primeiro, via CLI Go/whatsmeow)", "status": "adiado", "refs": ["ADR 0004", "ADR 0007"] },
+        { "id": "D.7", "titulo": "Acesso remoto (celular e outra máquina)", "status": "adiado" }
+      ]
+    },
+    {
+      "id": "Q",
+      "titulo": "Qualidade quando houver mais código",
+      "itens": [
+        { "id": "Q.1", "titulo": "cargo-nextest (mantendo cargo test --doc)", "status": "a_fazer" },
+        { "id": "Q.2", "titulo": "Cobertura com nota mínima", "status": "a_fazer", "depende_de": ["M1.1"] },
+        { "id": "Q.3", "titulo": "cargo-mutants semanal em módulos críticos", "status": "a_fazer" },
+        { "id": "Q.4", "titulo": "cargo-fuzz no parser do protocolo", "status": "a_fazer", "depende_de": ["M1.1"] },
+        { "id": "Q.5", "titulo": "Testes de UI com egui_kittest", "status": "a_fazer", "depende_de": ["M1.5"] },
+        { "id": "Q.6", "titulo": "SBOM e cargo-auditable no release", "status": "a_fazer" }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+name: Roadmap
+on:
+  pull_request:
+    paths: ['ROADMAP.json', 'docs/roadmap.schema.json', 'scripts/verificar_roadmap.py']
+  push:
+    branches: [master]
+    paths: ['ROADMAP.json', 'docs/roadmap.schema.json', 'scripts/verificar_roadmap.py']
+permissions:
+  contents: read
+jobs:
+  roadmap:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Formato (schema)
+        run: pipx run check-jsonschema==0.33.0 --schemafile docs/roadmap.schema.json ROADMAP.json
+      - name: Integridade (ids e dependências)
+        run: python3 scripts/verificar_roadmap.py
