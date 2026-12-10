@@ -3,7 +3,7 @@
 //! assinantes (ADR 0010: sempre persistido antes de publicado).
 
 use std::collections::VecDeque;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use agi_protocolo::{AprovacaoId, ComandoId, CorpoEvento, Decisao, Evento, Sequencia, ThreadId};
 use tokio::sync::{Mutex, broadcast};
@@ -77,7 +77,7 @@ impl Publicador {
     pub async fn assinar(&self, desde: Sequencia) -> Assinatura {
         let diario = self.estado.diario.lock().await;
         Assinatura {
-            estado: Arc::clone(&self.estado),
+            estado: Arc::downgrade(&self.estado),
             novos: self.estado.novos.subscribe(),
             fila: diario.desde(desde).into(),
             ultima: desde,
@@ -93,16 +93,20 @@ impl Publicador {
 }
 
 /// Fluxo de eventos de uma assinatura.
+///
+/// Guarda só uma referência fraca ao estado: quando o último [`Publicador`]
+/// sai, o canal fecha, a assinatura entrega o que restou e termina.
 #[derive(Debug)]
 pub struct Assinatura {
-    estado: Arc<Estado>,
+    estado: Weak<Estado>,
     novos: broadcast::Receiver<Evento>,
     fila: VecDeque<Evento>,
     ultima: Sequencia,
 }
 
 impl Assinatura {
-    /// Próximo evento em ordem; `None` quando o publicador deixou de existir.
+    /// Próximo evento em ordem; `None` depois que o último publicador saiu e o
+    /// restante foi entregue.
     ///
     /// Seguro para `tokio::select!`: um evento só sai da fila quando é
     /// devolvido, e uma lacuna (assinante lento, `Lagged`) é detectada pela
@@ -119,7 +123,9 @@ impl Assinatura {
                     return self.fila.pop_front();
                 }
                 // Lacuna: repõe tudo depois do último enviado a partir do diário.
-                let repostos = self.estado.diario.lock().await.desde(self.ultima);
+                // Sem publicador não há diário para repor: a assinatura termina.
+                let estado = self.estado.upgrade()?;
+                let repostos = estado.diario.lock().await.desde(self.ultima);
                 self.fila = repostos.into();
                 continue;
             }
