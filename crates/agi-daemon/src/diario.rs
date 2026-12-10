@@ -10,7 +10,8 @@
 //! Também guarda o estado de cada **Aprovação pendente**. Regras:
 //! - só a primeira decisão vira evento, e só por [`Diario::decidir`]; anexar
 //!   `AprovacaoDecidida` direto é recusado, para a regra não ser contornada;
-//! - aprovação cancelada não aceita decisão;
+//! - aprovação cancelada não aceita decisão; cancelar só vale para aprovação
+//!   pendente e na Thread dela;
 //! - reanunciar um id de aprovação já visto é recusado: não reabre nem
 //!   republica a pendência (uma chamada recriada no `--resume` tem id novo).
 
@@ -72,6 +73,17 @@ pub enum ErroDecisao {
     AprovacaoCancelada,
 }
 
+/// Cancelamento que não pode ser aplicado (nada é gravado nem publicado).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ErroCancelamento {
+    AprovacaoDesconhecida,
+    /// Decidida é final: cancelar depois não muda nada.
+    JaDecidida,
+    JaCancelada,
+    /// O cancelamento veio de outra Thread que não a da aprovação.
+    ThreadErrada,
+}
+
 #[derive(Debug)]
 pub enum ErroDiario {
     Io(io::Error),
@@ -82,6 +94,7 @@ pub enum ErroDiario {
         motivo: String,
     },
     Decisao(ErroDecisao),
+    Cancelamento(ErroCancelamento),
     /// `AprovacaoDecidida` só entra pelo [`Diario::decidir`].
     DecisaoSoPorDecidir,
     /// `AprovacaoPendente` com um id que o diário já conhece.
@@ -100,6 +113,7 @@ impl fmt::Display for ErroDiario {
                 write!(f, "aprovação desconhecida")
             }
             Self::Decisao(ErroDecisao::AprovacaoCancelada) => write!(f, "aprovação cancelada"),
+            Self::Cancelamento(e) => write!(f, "cancelamento recusado: {e:?}"),
             Self::DecisaoSoPorDecidir => {
                 write!(f, "decisão de aprovação só pode ser registrada por decidir")
             }
@@ -127,6 +141,12 @@ impl From<io::Error> for ErroDiario {
 impl From<ErroProtocolo> for ErroDiario {
     fn from(e: ErroProtocolo) -> Self {
         Self::Protocolo(e)
+    }
+}
+
+impl From<ErroCancelamento> for ErroDiario {
+    fn from(e: ErroCancelamento) -> Self {
+        Self::Cancelamento(e)
     }
 }
 
@@ -204,6 +224,9 @@ impl Diario {
             {
                 return Err(ErroDiario::PendenciaRepetida);
             }
+            CorpoEvento::AprovacaoCancelada { aprovacao } => {
+                self.validar_cancelamento(&thread, aprovacao)?;
+            }
             _ => {}
         }
         self.registrar(thread, corpo)
@@ -246,6 +269,25 @@ impl Diario {
                 )?;
                 Ok(Resultado::Registrada(seq))
             }
+        }
+    }
+
+    fn validar_cancelamento(
+        &self,
+        thread: &ThreadId,
+        aprovacao: &AprovacaoId,
+    ) -> Result<(), ErroCancelamento> {
+        let a = self
+            .aprovacoes
+            .get(aprovacao)
+            .ok_or(ErroCancelamento::AprovacaoDesconhecida)?;
+        if &a.thread != thread {
+            return Err(ErroCancelamento::ThreadErrada);
+        }
+        match a.estado {
+            EstadoAprovacao::Pendente => Ok(()),
+            EstadoAprovacao::Decidida => Err(ErroCancelamento::JaDecidida),
+            EstadoAprovacao::Cancelada => Err(ErroCancelamento::JaCancelada),
         }
     }
 

@@ -5,7 +5,7 @@ mod comum;
 
 use comum::DirTemp;
 
-use agi_daemon::diario::{Diario, ErroDecisao, ErroDiario, Resultado};
+use agi_daemon::diario::{Diario, ErroCancelamento, ErroDecisao, ErroDiario, Resultado};
 use agi_protocolo::{AprovacaoId, ComandoId, CorpoEvento, Decisao, Evento, Sequencia, ThreadId};
 
 type R = Result<(), ErroDiario>;
@@ -303,5 +303,63 @@ fn linha_vazia_completa_no_meio_e_corrompida() -> R {
     let r = Diario::abrir(&arquivo);
 
     assert!(matches!(r, Err(ErroDiario::Corrompido { linha: 2, .. })));
+    Ok(())
+}
+
+#[test]
+fn cancelar_aprovacao_ja_decidida_e_recusado_sem_evento() -> R {
+    let mut diario = Diario::new();
+    diario.anexar(thread(), pendente("a1"))?;
+    diario.decidir(cmd("c1"), &apr("a1"), Decisao::Aprovar)?;
+
+    let r = diario.anexar(thread(), cancelada("a1"));
+
+    assert!(matches!(
+        r,
+        Err(ErroDiario::Cancelamento(ErroCancelamento::JaDecidida))
+    ));
+    assert_eq!(diario.desde(Sequencia(2)), vec![]);
+    Ok(())
+}
+
+#[test]
+fn cancelar_em_outra_thread_e_recusado_e_a_aprovacao_segue_pendente() -> R {
+    let mut diario = Diario::new();
+    diario.anexar(thread(), pendente("a1"))?;
+
+    let r = diario.anexar(ThreadId("t2".into()), cancelada("a1"));
+
+    assert!(matches!(
+        r,
+        Err(ErroDiario::Cancelamento(ErroCancelamento::ThreadErrada))
+    ));
+    assert_eq!(diario.desde(Sequencia(1)), vec![]);
+    assert_eq!(
+        diario.decidir(cmd("c1"), &apr("a1"), Decisao::Aprovar)?,
+        Resultado::Registrada(Sequencia(2))
+    );
+    Ok(())
+}
+
+#[test]
+fn cancelar_desconhecida_ou_ja_cancelada_e_recusado() -> R {
+    let mut diario = Diario::new();
+    diario.anexar(thread(), pendente("a1"))?;
+    diario.anexar(thread(), cancelada("a1"))?;
+
+    let de_novo = diario.anexar(thread(), cancelada("a1"));
+    let desconhecida = diario.anexar(thread(), cancelada("nunca-vista"));
+
+    assert!(matches!(
+        de_novo,
+        Err(ErroDiario::Cancelamento(ErroCancelamento::JaCancelada))
+    ));
+    assert!(matches!(
+        desconhecida,
+        Err(ErroDiario::Cancelamento(
+            ErroCancelamento::AprovacaoDesconhecida
+        ))
+    ));
+    assert_eq!(diario.desde(Sequencia(2)), vec![]);
     Ok(())
 }
