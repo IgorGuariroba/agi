@@ -20,6 +20,14 @@
 //! [`Diario::abrir_importando`] o copia para o banco, com as mesmas
 //! sequências, uma vez, na primeira abertura (banco sem eventos), sob a
 //! guarda de instância que as duas versões tomam (ver `inicio::iniciar`).
+//! Essa guarda só vale para o mesmo socket; por isso o diário também segura
+//! um flock exclusivo no próprio `diario.jsonl` (criado se faltar) enquanto
+//! viver. O daemon antigo toma esse mesmo flock, sem esperar, antes de ler
+//! ou gravar o arquivo, e encerra com erro se não consegue: com outro
+//! `XDG_RUNTIME_DIR` e o mesmo `XDG_STATE_HOME`, ele não grava nada depois
+//! da importação. Limite: a garantia depende desse flock do daemon antigo
+//! (presente na master desde 0f35a28); um processo que grave no arquivo sem
+//! tomá-lo, ou um sistema de arquivos sem flock, fica fora dela.
 //!
 //! Gravação com resultado indeterminado: se o SQLite devolve erro ao gravar
 //! um evento (ex.: `fsync` do WAL falhou depois de os quadros irem para o
@@ -102,6 +110,9 @@ pub struct Diario {
     /// Sequência cuja gravação teve resultado indeterminado: nada mais é
     /// gravado até reabrir.
     indeterminado: Option<Sequencia>,
+    /// `diario.jsonl` antigo com flock exclusivo, mantido enquanto o diário
+    /// viver (só em [`Diario::abrir_importando`]).
+    _legado: Option<File>,
     /// Costura de teste: a próxima gravação persiste e mesmo assim devolve
     /// erro, como um `fsync` que falha depois de os quadros irem para o WAL.
     #[cfg(test)]
@@ -305,11 +316,14 @@ impl Diario {
     /// importadas (arquivo ausente, vazio ou só com cauda incompleta): depois
     /// dela, o arquivo antigo não é lido de novo (nem apagado).
     /// Falha com [`ErroDiario::LegadoCorrompido`] se uma linha completa for
-    /// inválida, e com [`ErroDiario::EmUso`] se um daemon antigo ainda segura
-    /// o arquivo.
+    /// inválida, e com [`ErroDiario::EmUso`] se outro processo (um daemon
+    /// antigo) segura o arquivo, mesmo com a importação já concluída.
     ///
-    /// Exige a guarda de instância, que quem chama mantém até encerrar: sem
-    /// ela, um daemon antigo poderia gravar no arquivo depois da importação.
+    /// O arquivo (criado com 0600 se faltar) fica com flock exclusivo até o
+    /// diário cair, antes da importação e do registro da conclusão: o daemon
+    /// antigo toma esse flock antes de gravar e, sem ele, encerra sem gravar.
+    /// Exige também a guarda de instância, que quem chama mantém até
+    /// encerrar.
     pub fn abrir_importando(
         caminho: &Path,
         legado: &Path,
@@ -325,6 +339,8 @@ impl Diario {
         // descritor da criação abaixo ainda existe, e fechá-lo soltaria os
         // locks POSIX do processo no arquivo.
         let _abertura = travar_abertura(caminho)?;
+        // Antes do banco: nada é importado nem marcado sem o arquivo travado.
+        let legado = legado.map(travar_legado).transpose()?;
         // Cria o arquivo vazio com 0600 antes do SQLite, que usaria 0644; o
         // SQLite copia essa permissão para o `-wal`. Só cria: um arquivo que
         // já existe é aberto apenas pelo SQLite. Fechar um descritor próprio
@@ -363,13 +379,13 @@ impl Diario {
 
     /// Cria o esquema se o banco for novo, importa o diário antigo se o banco
     /// estiver vazio e reaplica os eventos gravados.
-    fn carregar(mut banco: Connection, legado: Option<&Path>) -> Result<Self, ErroDiario> {
+    fn carregar(mut banco: Connection, mut legado: Option<File>) -> Result<Self, ErroDiario> {
         let tx = banco.transaction_with_behavior(rusqlite::TransactionBehavior::Exclusive)?;
         if conferir_esquema(tx.pragma_query_value(None, "user_version", |r| r.get(0))?)? {
             tx.execute_batch(CRIAR_ESQUEMA)?;
             tx.pragma_update(None, "user_version", ESQUEMA)?;
         }
-        if let Some(legado) = legado {
+        if let Some(legado) = legado.as_mut() {
             let (feita, vazio): (bool, bool) = tx.query_row(
                 "SELECT EXISTS (SELECT 1 FROM importacoes WHERE origem = ?1),
                         NOT EXISTS (SELECT 1 FROM eventos)",
@@ -396,6 +412,7 @@ impl Diario {
             ultima: 0,
             aprovacoes: HashMap::new(),
             indeterminado: None,
+            _legado: legado,
             #[cfg(test)]
             falhar_apos_gravar: false,
             #[cfg(test)]
@@ -676,6 +693,26 @@ fn travar_abertura(caminho: &Path) -> io::Result<File> {
     Ok(arquivo)
 }
 
+/// Abre o `diario.jsonl` antigo (criando-o vazio, com 0600, se faltar) e
+/// toma o flock exclusivo sem esperar, que o daemon antigo também toma antes
+/// de ler ou gravar: preso por outro processo é [`ErroDiario::EmUso`]. O
+/// arquivo precisa existir para o lock valer contra um daemon antigo que o
+/// criaria. Nunca é gravado nem truncado aqui.
+fn travar_legado(caminho: &Path) -> Result<File, ErroDiario> {
+    let arquivo = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(caminho)?;
+    arquivo.try_lock().map_err(|e| match e {
+        TryLockError::WouldBlock => ErroDiario::EmUso,
+        TryLockError::Error(e) => ErroDiario::Io(e),
+    })?;
+    Ok(arquivo)
+}
+
 /// `true` se o banco é novo (`user_version` 0) e precisa do esquema;
 /// [`ErroDiario::EsquemaDesconhecido`] se veio de outra versão.
 fn conferir_esquema(versao: i64) -> Result<bool, ErroDiario> {
@@ -735,18 +772,9 @@ fn ler_linha(seq: i64, valor: ValueRef<'_>) -> Result<Evento, ErroDiario> {
 /// Copia os eventos do diário JSON Lines antigo para `eventos`, na
 /// transação de quem chama. Uma última linha sem `\n` (queda no meio da
 /// escrita, nunca confirmada) é ignorada; uma linha completa vazia, inválida
-/// ou fora de sequência é [`ErroDiario::LegadoCorrompido`].
-fn importar_legado(tx: &rusqlite::Transaction<'_>, legado: &Path) -> Result<(), ErroDiario> {
-    let mut arquivo = match File::open(legado) {
-        Ok(a) => a,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Err(e) => return Err(e.into()),
-    };
-    // O daemon antigo segura um flock exclusivo enquanto grava.
-    arquivo.try_lock_shared().map_err(|e| match e {
-        TryLockError::WouldBlock => ErroDiario::EmUso,
-        TryLockError::Error(e) => ErroDiario::Io(e),
-    })?;
+/// ou fora de sequência é [`ErroDiario::LegadoCorrompido`]. `arquivo` vem
+/// de [`travar_legado`], recém-aberto e travado.
+fn importar_legado(tx: &rusqlite::Transaction<'_>, arquivo: &mut File) -> Result<(), ErroDiario> {
     let mut bytes = Vec::new();
     arquivo.read_to_end(&mut bytes)?;
     let completas = bytes.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);

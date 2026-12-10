@@ -400,6 +400,139 @@ fn diario_jsonl_preso_por_daemon_antigo_e_em_uso() -> R {
     Ok(())
 }
 
+/// Mesmo com a importação já registrada no banco, um `diario.jsonl` preso por
+/// outro processo (daemon antigo vivo, com outro socket) impede a abertura:
+/// senão os dois rodariam, e o que o antigo gravasse nunca chegaria ao banco.
+#[test]
+fn jsonl_preso_depois_da_importacao_ainda_e_em_uso() -> R {
+    let dir = DirTemp::novo();
+    let arquivo = dir.caminho("diario.sqlite3");
+    let legado = dir.caminho("diario.jsonl");
+    escrever_legado(&legado, &[evento(1, CorpoEvento::TurnoIniciado)], "")?;
+    drop(Diario::abrir_importando(&arquivo, &legado, &guarda(&dir)?)?);
+    let antigo = std::fs::File::open(&legado)?;
+    antigo.lock()?;
+
+    let r = Diario::abrir_importando(&arquivo, &legado, &guarda(&dir)?);
+
+    assert!(matches!(r, Err(ErroDiario::EmUso)), "{r:?}");
+    Ok(())
+}
+
+/// Com o `diario.jsonl` preso, nada é importado nem a importação é marcada
+/// como concluída: solto o arquivo, a próxima abertura importa tudo o que ele
+/// tiver, inclusive o que o dono gravou nesse meio-tempo.
+#[test]
+fn jsonl_preso_nao_marca_a_importacao() -> R {
+    let dir = DirTemp::novo();
+    let arquivo = dir.caminho("diario.sqlite3");
+    let legado = dir.caminho("diario.jsonl");
+    let antigos = vec![
+        evento(1, CorpoEvento::TurnoIniciado),
+        evento(2, CorpoEvento::TurnoConcluido),
+    ];
+    escrever_legado(&legado, &antigos[..1], "")?;
+    let antigo = std::fs::File::open(&legado)?;
+    antigo.lock()?;
+
+    let r = Diario::abrir_importando(&arquivo, &legado, &guarda(&dir)?);
+
+    assert!(matches!(r, Err(ErroDiario::EmUso)), "{r:?}");
+    escrever_legado(&legado, &antigos, "")?;
+    drop(antigo);
+    let diario = Diario::abrir_importando(&arquivo, &legado, &guarda(&dir)?)?;
+    assert_eq!(diario.desde(Sequencia(0))?, antigos);
+    Ok(())
+}
+
+/// Sem `diario.jsonl`, o daemon o cria (0600) e o mantém travado enquanto o
+/// diário viver: um daemon antigo que suba depois não encontra arquivo livre
+/// para criar e gravar.
+#[test]
+fn jsonl_ausente_e_criado_e_fica_travado() -> R {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = DirTemp::novo();
+    let legado = dir.caminho("diario.jsonl");
+
+    let diario = Diario::abrir_importando(&dir.caminho("diario.sqlite3"), &legado, &guarda(&dir)?)?;
+
+    let modo = std::fs::metadata(&legado)?.permissions().mode() & 0o777;
+    assert_eq!(modo, 0o600);
+    assert!(matches!(
+        std::fs::File::open(&legado)?.try_lock_shared(),
+        Err(std::fs::TryLockError::WouldBlock)
+    ));
+    drop(diario);
+    assert!(std::fs::File::open(&legado)?.try_lock().is_ok());
+    Ok(())
+}
+
+const VAR_ANTIGO: &str = "AGI_TESTE_DAEMON_ANTIGO";
+
+/// Processo filho que faz o que o daemon antigo (JSON Lines) faz ao abrir e
+/// gravar: abre com `append`, toma o flock exclusivo sem esperar e só então
+/// acrescenta uma linha.
+#[test]
+#[ignore = "processo filho: simula o daemon antigo"]
+fn filho_daemon_antigo_grava_no_jsonl() -> R {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+
+    let Some(caminho) = std::env::var_os(VAR_ANTIGO) else {
+        return Ok(());
+    };
+    let mut arquivo = std::fs::OpenOptions::new()
+        .read(true)
+        .append(true)
+        .create(true)
+        .mode(0o600)
+        .open(&caminho)?;
+    let resposta = match arquivo.try_lock() {
+        Ok(()) => {
+            let linha = agi_protocolo::codificar(&evento(99, CorpoEvento::TurnoIniciado))?;
+            arquivo.write_all(linha.as_bytes())?;
+            "AGI_ANTIGO_GRAVOU"
+        }
+        Err(std::fs::TryLockError::WouldBlock) => "AGI_ANTIGO_EM_USO",
+        Err(std::fs::TryLockError::Error(e)) => return Err(e.into()),
+    };
+    writeln!(std::io::stdout(), "{resposta}")?;
+    Ok(())
+}
+
+/// Depois da importação, um daemon antigo que suba com outro socket (outro
+/// `XDG_RUNTIME_DIR`, mesmo `XDG_STATE_HOME`) falha ao travar o
+/// `diario.jsonl` e não grava nada nele enquanto o diário novo viver.
+#[test]
+fn daemon_antigo_nao_grava_no_jsonl_depois_da_importacao() -> R {
+    let dir = DirTemp::novo();
+    let legado = dir.caminho("diario.jsonl");
+    escrever_legado(&legado, &[evento(1, CorpoEvento::TurnoIniciado)], "")?;
+    let antes = std::fs::read(&legado)?;
+    let diario = Diario::abrir_importando(&dir.caminho("diario.sqlite3"), &legado, &guarda(&dir)?)?;
+
+    let saida = std::process::Command::new(std::env::current_exe()?)
+        .args([
+            "--ignored",
+            "--exact",
+            "filho_daemon_antigo_grava_no_jsonl",
+            "--nocapture",
+        ])
+        .env(VAR_ANTIGO, &legado)
+        .stderr(std::process::Stdio::null())
+        .output()?;
+
+    let resposta = String::from_utf8_lossy(&saida.stdout)
+        .lines()
+        .find(|l| l.starts_with("AGI_ANTIGO_"))
+        .map(str::to_owned);
+    assert_eq!(resposta.as_deref(), Some("AGI_ANTIGO_EM_USO"));
+    assert_eq!(std::fs::read(&legado)?, antes, "o daemon antigo gravou");
+    assert_eq!(diario.ultima(), Sequencia(1));
+    Ok(())
+}
+
 #[test]
 fn sem_diario_jsonl_abre_vazio() -> R {
     let dir = DirTemp::novo();

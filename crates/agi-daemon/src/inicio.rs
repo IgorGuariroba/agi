@@ -25,6 +25,9 @@ pub struct Iniciado {
 /// A guarda vem antes da importação e vive até o encerramento (dentro da
 /// [`GuardaSocket`]): um daemon antigo que a segura poderia gravar no JSON
 /// Lines depois da importação, e esses eventos nunca chegariam ao banco.
+/// Ela só cobre o mesmo socket: contra um daemon antigo com outro
+/// `XDG_RUNTIME_DIR`, o diário segura o flock do próprio `legado` enquanto
+/// vive (ver [`Diario::abrir_importando`]).
 pub async fn iniciar(
     sock: &Path,
     arquivo: &Path,
