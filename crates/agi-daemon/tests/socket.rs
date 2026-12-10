@@ -103,14 +103,18 @@ impl Cliente {
 async fn assinar_desde_zero_recebe_historico_em_ordem() {
     let dir = DirTemp::novo("replay");
     let mut diario = Diario::new();
-    diario.anexar(thread(), CorpoEvento::TurnoIniciado);
-    diario.anexar(
-        thread(),
-        CorpoEvento::TextoParcial {
-            texto: "olá".into(),
-        },
-    );
-    diario.anexar(thread(), pendente("a1"));
+    diario
+        .anexar(thread(), CorpoEvento::TurnoIniciado)
+        .expect("anexa");
+    diario
+        .anexar(
+            thread(),
+            CorpoEvento::TextoParcial {
+                texto: "olá".into(),
+            },
+        )
+        .expect("anexa");
+    diario.anexar(thread(), pendente("a1")).expect("anexa");
     let mut ui = Cliente::conectar(diario, &dir).await;
 
     // Uma linha inválida antes não derruba a conexão nem o daemon.
@@ -156,8 +160,8 @@ fn decidida(seq: u64, aprovacao: &str, comando: &str, decisao: Decisao) -> Event
 async fn decidir_duas_vezes_publica_uma_unica_decisao() {
     let dir = DirTemp::novo("decidir");
     let mut diario = Diario::new();
-    diario.anexar(thread(), pendente("a1"));
-    diario.anexar(thread(), pendente("a2"));
+    diario.anexar(thread(), pendente("a1")).expect("anexa");
+    diario.anexar(thread(), pendente("a2")).expect("anexa");
     let mut ui = Cliente::conectar(diario, &dir).await;
     ui.enviar(&Comando::Assinar {
         desde: Sequencia(2),
