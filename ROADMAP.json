@@ -21,7 +21,7 @@
         { "id": "F0.5", "titulo": "Workspace Cargo: agi-protocolo, agi-daemon, agi-ui", "status": "feito", "refs": ["PR #1"] },
         { "id": "F0.6", "titulo": "Hooks git (bloqueio da master, fmt, gitleaks, clippy, testes, shear, typos)", "status": "feito", "refs": [".githooks", "PR #1"] },
         { "id": "F0.7", "titulo": "CI (rust, seguranca, qualidade) e release em tags v*", "status": "feito", "refs": ["PR #1"] },
-        { "id": "F0.8", "titulo": "Endurecer CI/CD: release só com CI verde, atestado, SHAs, zizmor, taplo, markdownlint, lychee, Dependabot", "status": "em_andamento", "refs": ["PR #2"] },
+        { "id": "F0.8", "titulo": "Endurecer CI/CD: release só com CI verde, atestado, SHAs, zizmor, taplo, markdownlint, lychee, Dependabot", "status": "feito", "refs": ["PR #2"] },
         { "id": "F0.9", "titulo": "Proteção da master no GitHub exigindo rust, seguranca e qualidade", "status": "bloqueado", "bloqueio": "Ação manual do dono do repositório (gh sem token válido aqui)" },
         { "id": "F0.10", "titulo": "Roadmap de acompanhamento (este arquivo)", "status": "em_andamento", "refs": ["ROADMAP.json", "PR #3"] }
       ]
