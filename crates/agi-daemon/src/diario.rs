@@ -10,6 +10,15 @@
 //! gravado sobrevive à queda do daemon e de energia) e lock exclusivo: duas
 //! instâncias do daemon nunca escrevem no mesmo histórico.
 //!
+//! Gravação com resultado indeterminado: se o SQLite devolve erro ao gravar
+//! um evento (ex.: `fsync` do WAL falhou depois de os quadros irem para o
+//! disco), o evento pode reaparecer após uma queda. O diário então não o
+//! aplica nem publica, e recusa toda gravação com
+//! [`ErroDiario::Indeterminado`] até ser reaberto; ao reabrir, o estado vem
+//! só do banco. Como nada foi aceito depois, o produtor identifica a
+//! repetição pela sequência: se `ultima() >= seq` após reabrir, o evento
+//! entrou e não deve ser reenviado.
+//!
 //! Também guarda o estado de cada **Aprovação pendente**. Regras:
 //! - só a primeira decisão vira evento, e só por [`Diario::decidir`]; anexar
 //!   `AprovacaoDecidida` direto é recusado, para a regra não ser contornada;
@@ -56,6 +65,13 @@ pub struct Diario {
     banco: Connection,
     ultima: u64,
     aprovacoes: HashMap<AprovacaoId, Aprovacao>,
+    /// Sequência cuja gravação teve resultado indeterminado: nada mais é
+    /// gravado até reabrir.
+    indeterminado: Option<Sequencia>,
+    /// Costura de teste: a próxima gravação persiste e mesmo assim devolve
+    /// erro, como um `fsync` que falha depois de os quadros irem para o WAL.
+    #[cfg(test)]
+    falhar_apos_gravar: bool,
 }
 
 #[derive(Debug)]
@@ -123,6 +139,14 @@ pub enum ErroDiario {
     PendenciaRepetida,
     /// Outro processo (outra instância do daemon) já tem o diário aberto.
     EmUso,
+    /// A gravação do evento `seq` falhou depois de começar (ex.: `fsync` do
+    /// WAL): ele pode ou não estar no disco. O diário recusa novas gravações
+    /// com este mesmo erro (sem `causa`) até ser reaberto; a reabertura
+    /// reconcilia pelo banco, e `ultima() >= seq` diz que o evento entrou.
+    Indeterminado {
+        seq: Sequencia,
+        causa: Option<rusqlite::Error>,
+    },
 }
 
 impl fmt::Display for ErroDiario {
@@ -152,6 +176,13 @@ impl fmt::Display for ErroDiario {
                 f,
                 "o diário já está aberto por outra instância do agi-daemon"
             ),
+            Self::Indeterminado { seq, causa } => {
+                write!(f, "não se sabe se o evento {} foi gravado", seq.0)?;
+                if let Some(c) = causa {
+                    write!(f, " ({c})")?;
+                }
+                write!(f, "; o diário não aceita gravações até ser reaberto")
+            }
         }
     }
 }
@@ -162,6 +193,7 @@ impl std::error::Error for ErroDiario {
             Self::Io(e) => Some(e),
             Self::Sqlite(e) => Some(e),
             Self::Protocolo(e) => Some(e),
+            Self::Indeterminado { causa: Some(c), .. } => Some(c),
             _ => None,
         }
     }
@@ -258,6 +290,9 @@ impl Diario {
             banco,
             ultima: 0,
             aprovacoes: HashMap::new(),
+            indeterminado: None,
+            #[cfg(test)]
+            falhar_apos_gravar: false,
         };
         for evento in diario.desde(Sequencia(0))? {
             if evento.seq.0 != diario.ultima + 1 {
@@ -407,9 +442,20 @@ impl Diario {
         }
     }
 
-    /// Grava no SQLite e só então aplica: persistido antes de publicado. Se o
-    /// `INSERT` falha, nada muda (nem banco nem memória).
+    /// Grava no SQLite e só então aplica: persistido antes de publicado.
+    ///
+    /// Qualquer falha do SQLite ao gravar é tratada como resultado
+    /// indeterminado: o `INSERT` em autocommit inclui o commit e o `fsync`, e
+    /// o SQLite pode ter posto o evento no WAL antes de o `fsync` falhar (ele
+    /// reaparece depois de uma queda). Separar as falhas seguras (ex.: tabela
+    /// ausente) pelo código de erro seria frágil. O evento não é aplicado em
+    /// memória nem publicado, e o diário fica travado em
+    /// [`ErroDiario::Indeterminado`] até ser reaberto, para não reaproveitar a
+    /// sequência de um evento que pode existir.
     fn registrar(&mut self, thread: ThreadId, corpo: CorpoEvento) -> Result<Sequencia, ErroDiario> {
+        if let Some(seq) = self.indeterminado {
+            return Err(ErroDiario::Indeterminado { seq, causa: None });
+        }
         let evento = Evento {
             seq: Sequencia(self.ultima + 1),
             thread,
@@ -417,10 +463,27 @@ impl Diario {
         };
         let linha = codificar(&evento)?;
         let seq = i64::try_from(evento.seq.0).map_err(io::Error::other)?;
-        self.banco.execute(
-            "INSERT INTO eventos (seq, thread, evento) VALUES (?1, ?2, ?3)",
-            params![seq, evento.thread.0, linha.trim_end_matches('\n')],
-        )?;
+        let gravacao = self
+            .banco
+            .prepare_cached("INSERT INTO eventos (seq, thread, evento) VALUES (?1, ?2, ?3)")
+            .and_then(|mut insert| {
+                insert.execute(params![seq, evento.thread.0, linha.trim_end_matches('\n')])
+            });
+        #[cfg(test)]
+        let gravacao = gravacao.and_then(|n| {
+            if std::mem::take(&mut self.falhar_apos_gravar) {
+                Err(fsync_falhou())
+            } else {
+                Ok(n)
+            }
+        });
+        if let Err(causa) = gravacao {
+            self.indeterminado = Some(evento.seq);
+            return Err(ErroDiario::Indeterminado {
+                seq: evento.seq,
+                causa: Some(causa),
+            });
+        }
         Ok(self.aplicar(&evento))
     }
 
@@ -458,16 +521,111 @@ impl Diario {
     }
 }
 
+/// Erro que o SQLite devolve quando o `fsync` do WAL falha.
+#[cfg(test)]
+fn fsync_falhou() -> rusqlite::Error {
+    rusqlite::Error::SqliteFailure(
+        rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_IOERR_FSYNC),
+        Some("fsync simulado".into()),
+    )
+}
+
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    /// Diretório temporário do teste, apagado ao sair.
+    struct DirTemp(std::path::PathBuf);
+
+    impl DirTemp {
+        fn novo(nome: &str) -> Self {
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.subsec_nanos());
+            let dir = std::env::temp_dir()
+                .join(format!("agi-unid-{nome}-{}-{nanos}", std::process::id()));
+            std::fs::create_dir(&dir).expect("diretório temporário novo");
+            Self(dir)
+        }
+
+        fn arquivo(&self) -> std::path::PathBuf {
+            self.0.join("diario.sqlite3")
+        }
+    }
+
+    impl Drop for DirTemp {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// Falha de sincronização depois de o evento ir para o disco: o
+    /// resultado é indeterminado. O diário não aceita mais gravações (nem
+    /// reaproveita a sequência) até ser reaberto, e a reabertura reconcilia
+    /// pelo que o banco tem.
+    #[test]
+    fn gravacao_indeterminada_trava_o_diario_ate_reabrir() -> Result<(), ErroDiario> {
+        let dir = DirTemp::novo("indeterminada");
+        {
+            let mut d = Diario::abrir(&dir.arquivo())?;
+            d.anexar(t1(), CorpoEvento::TurnoIniciado)?;
+            d.falhar_apos_gravar = true;
+
+            let r = d.anexar(
+                t1(),
+                CorpoEvento::TextoParcial {
+                    texto: "talvez".into(),
+                },
+            );
+
+            assert!(
+                matches!(
+                    r,
+                    Err(ErroDiario::Indeterminado {
+                        seq: Sequencia(2),
+                        ..
+                    })
+                ),
+                "{r:?}"
+            );
+            let depois = d.anexar(t1(), CorpoEvento::TurnoConcluido);
+            assert!(
+                matches!(
+                    depois,
+                    Err(ErroDiario::Indeterminado {
+                        seq: Sequencia(2),
+                        ..
+                    })
+                ),
+                "{depois:?}"
+            );
+        }
+
+        let mut d = Diario::abrir(&dir.arquivo())?;
+
+        // A repetição é identificável pela sequência: nada foi aceito depois
+        // da gravação indeterminada, então a seq 2, se existe, é ela.
+        assert_eq!(d.ultima(), Sequencia(2));
+        assert_eq!(
+            d.desde(Sequencia(1))?
+                .into_iter()
+                .map(|e| e.corpo)
+                .collect::<Vec<_>>(),
+            vec![CorpoEvento::TextoParcial {
+                texto: "talvez".into()
+            }]
+        );
+        assert_eq!(d.anexar(t1(), CorpoEvento::TurnoConcluido)?, Sequencia(3));
+        Ok(())
+    }
 
     fn t1() -> ThreadId {
         ThreadId("t1".into())
     }
 
     /// Um `INSERT` que falha (aqui, tabela removida por fora) não pode
-    /// avançar a sequência nem registrar a aprovação em memória.
+    /// avançar a sequência nem registrar a aprovação em memória, e trava o
+    /// diário: mesmo com a tabela de volta, nada é gravado até reabrir.
     #[test]
     fn gravacao_que_falha_nao_muda_o_estado_em_memoria() -> Result<(), ErroDiario> {
         let mut d = Diario::em_memoria()?;
@@ -484,7 +642,16 @@ mod testes {
             },
         );
 
-        assert!(matches!(r, Err(ErroDiario::Sqlite(_))), "{r:?}");
+        assert!(
+            matches!(
+                r,
+                Err(ErroDiario::Indeterminado {
+                    seq: Sequencia(2),
+                    ..
+                })
+            ),
+            "{r:?}"
+        );
         assert_eq!(d.ultima(), Sequencia(1));
         assert!(matches!(
             d.decidir(
@@ -496,7 +663,14 @@ mod testes {
         ));
         d.banco
             .execute_batch("ALTER TABLE fora RENAME TO eventos")?;
-        assert_eq!(d.anexar(t1(), CorpoEvento::TurnoConcluido)?, Sequencia(2));
+        assert!(matches!(
+            d.anexar(t1(), CorpoEvento::TurnoConcluido),
+            Err(ErroDiario::Indeterminado {
+                seq: Sequencia(2),
+                ..
+            })
+        ));
+        assert_eq!(d.desde(Sequencia(0))?.len(), 1);
         Ok(())
     }
 }
