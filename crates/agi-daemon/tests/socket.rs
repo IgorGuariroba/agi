@@ -8,7 +8,7 @@ mod comum;
 
 use std::time::Duration;
 
-use agi_daemon::diario::Diario;
+use agi_daemon::diario::{Diario, ErroDiario};
 use agi_daemon::publicador::Publicador;
 use agi_daemon::servidor::Servidor;
 use agi_protocolo::{
@@ -185,4 +185,111 @@ async fn evento_publicado_depois_de_conectar_chega_a_ui_inscrita() {
         .expect("anexa");
 
     assert_eq!(ui.receber().await, evento(2, texto("novo")));
+}
+
+#[tokio::test]
+async fn ui_que_reconecta_apos_a_decisao_nao_recebe_pendencia_reanunciada() {
+    let daemon = Daemon::subir(vec![pendente("a1")]).await;
+    let mut ui = daemon.conectar().await;
+    ui.assinar(1).await;
+    ui.enviar(&decidir("c1", "a1", Decisao::Aprovar)).await;
+    assert_eq!(
+        ui.receber().await,
+        decidida(2, "a1", "c1", Decisao::Aprovar)
+    );
+
+    // O Provedor reanuncia a mesma aprovação (ex.: reenvio do CLI).
+    let reanuncio = daemon.publicador.anexar(thread(), pendente("a1")).await;
+    assert!(matches!(reanuncio, Err(ErroDiario::PendenciaRepetida)));
+    daemon
+        .publicador
+        .anexar(thread(), texto("marcador"))
+        .await
+        .expect("anexa");
+
+    let mut reaberta = daemon.conectar().await;
+    reaberta.assinar(2).await;
+
+    assert_eq!(reaberta.receber().await, evento(3, texto("marcador")));
+}
+
+#[tokio::test]
+async fn linha_com_utf8_invalido_e_descartada_sem_fechar_a_conexao() {
+    let daemon = Daemon::subir(vec![CorpoEvento::TurnoIniciado]).await;
+    let mut ui = daemon.conectar().await;
+
+    ui.enviar_bruto(b"\xff\xfe\x00{\"v\":1}\n").await;
+    ui.assinar(0).await;
+
+    assert_eq!(ui.receber().await, evento(1, CorpoEvento::TurnoIniciado));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn replay_concorrente_com_decisoes_de_outra_conexao_nao_tem_lacuna_nem_duplicata() {
+    let pendentes = (0..100).map(|i| pendente(&format!("a{i}"))).collect();
+    let daemon = Daemon::subir(pendentes).await;
+    let mut decisora = daemon.conectar().await;
+    let mut leitora = daemon.conectar().await;
+
+    let decidir_tudo = async {
+        for i in 0..100 {
+            decisora
+                .enviar(&decidir(
+                    &format!("c{i}"),
+                    &format!("a{i}"),
+                    Decisao::Aprovar,
+                ))
+                .await;
+        }
+    };
+    let ler_tudo = async {
+        leitora.assinar(0).await;
+        let mut recebidos = Vec::new();
+        for _ in 0..200 {
+            recebidos.push(leitora.receber().await);
+        }
+        recebidos
+    };
+    let ((), recebidos) = tokio::join!(decidir_tudo, ler_tudo);
+
+    let seqs: Vec<u64> = recebidos.iter().map(|e| e.seq.0).collect();
+    assert_eq!(seqs, (1..=200).collect::<Vec<u64>>());
+    assert_eq!(recebidos[99], evento(100, pendente("a99")));
+    // As decisões podem chegar em qualquer ordem entre si, mas cada uma uma vez só.
+    let mut decididas: Vec<String> = recebidos[100..]
+        .iter()
+        .map(|e| match &e.corpo {
+            CorpoEvento::AprovacaoDecidida { aprovacao, .. } => aprovacao.0.clone(),
+            outro => panic!("esperava decisão, veio {outro:?}"),
+        })
+        .collect();
+    decididas.sort();
+    let mut esperadas: Vec<String> = (0..100).map(|i| format!("a{i}")).collect();
+    esperadas.sort();
+    assert_eq!(decididas, esperadas);
+}
+
+#[tokio::test]
+async fn assinante_lento_alem_do_canal_recebe_tudo_pelo_replay() {
+    let daemon = Daemon::subir_com(
+        Publicador::com_capacidade(Diario::new(), 2),
+        vec![CorpoEvento::TurnoIniciado],
+    )
+    .await;
+    let mut ui = daemon.conectar().await;
+    ui.assinar(0).await;
+    assert_eq!(ui.receber().await, evento(1, CorpoEvento::TurnoIniciado));
+
+    // Sem ceder a vez (runtime de uma thread), 50 eventos estouram o canal de 2.
+    for i in 0..50 {
+        daemon
+            .publicador
+            .anexar(thread(), texto(&format!("t{i}")))
+            .await
+            .expect("anexa");
+    }
+
+    for i in 0..50 {
+        assert_eq!(ui.receber().await, evento(i + 2, texto(&format!("t{i}"))));
+    }
 }
