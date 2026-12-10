@@ -790,7 +790,10 @@ fn historico_e_sessao_sobrevivem_a_queda_abrupta_do_daemon() -> R {
     let arquivo = dir.caminho("diario.sqlite3");
     let (mut filho, _linhas) = subir_filho(&arquivo)?;
 
-    // SIGKILL: sem destrutores, sem fechar o banco.
+    // SIGKILL: sem destrutores, sem fechar o banco. Só cobre a queda do
+    // processo: o WAL fica no cache do kernel, então `synchronous=NORMAL`
+    // também passaria. A durabilidade contra queda de energia (`FULL`) não
+    // é verificada aqui.
     filho.kill()?;
     filho.wait()?;
     let mut diario = Diario::abrir(&arquivo)?;

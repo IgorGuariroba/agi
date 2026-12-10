@@ -7,9 +7,13 @@
 //! replay ([`Diario::desde`]) lê do banco. O id de sessão de cada CLI fica na
 //! tabela `sessoes_cli`, um por Thread e **Provedor**, fora dos eventos, só
 //! para o `--resume` continuar a conversa nele.
-//! Com [`Diario::abrir`], o banco usa WAL com `synchronous=FULL` (evento
-//! gravado sobrevive à queda do daemon e de energia) e lock exclusivo: duas
-//! instâncias do daemon nunca escrevem no mesmo histórico.
+//! Com [`Diario::abrir`], o banco usa WAL com `synchronous=FULL` e lock
+//! exclusivo: duas instâncias do daemon nunca escrevem no mesmo histórico.
+//! `FULL` faz `fsync` do WAL a cada commit, para o evento confirmado
+//! sobreviver também a queda de energia; com `NORMAL`, o último commit pode
+//! se perder nesse caso. Os testes só cobrem a queda do processo (SIGKILL),
+//! que `NORMAL` também sobrevive, porque o dado já está no cache de páginas
+//! do kernel: a escolha de `FULL` não é verificada por teste.
 //!
 //! Instalações anteriores gravavam o diário em JSON Lines (`diario.jsonl`):
 //! [`Diario::abrir_importando`] o copia para o banco, com as mesmas
@@ -317,6 +321,7 @@ impl Diario {
         // exclusivo em `carregar`.
         conferir_esquema(banco.pragma_query_value(None, "user_version", |r| r.get(0))?)?;
         banco.pragma_update(None, "journal_mode", "WAL")?;
+        // Não verificado por teste: ver o comentário do módulo.
         banco.pragma_update(None, "synchronous", "FULL")?;
         Self::carregar(banco, legado)
     }
