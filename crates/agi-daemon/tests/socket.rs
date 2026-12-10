@@ -77,7 +77,7 @@ impl Cliente {
 
     async fn enviar(&mut self, cmd: &Comando) {
         self.escrita
-            .write_all(codificar(cmd).as_bytes())
+            .write_all(codificar(cmd).expect("codifica").as_bytes())
             .await
             .expect("enviar");
     }

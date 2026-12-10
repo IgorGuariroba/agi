@@ -157,7 +157,8 @@ async fn enviar_novos(
 ) -> io::Result<()> {
     for ev in eventos {
         if ev.seq.0 > assinatura.ultima.0 {
-            escrita.write_all(codificar(&ev).as_bytes()).await?;
+            let linha = codificar(&ev).map_err(io::Error::other)?;
+            escrita.write_all(linha.as_bytes()).await?;
             assinatura.ultima = ev.seq;
         }
     }

@@ -10,9 +10,7 @@ use serde::{Deserialize, Serialize};
 pub const VERSAO: u32 = 1;
 
 /// Tipo que trafega no socket: [`Comando`] (UI → daemon) ou [`Evento`] (daemon → UI).
-///
-/// Selado: só os tipos do protocolo, cuja serialização nunca falha (chaves de
-/// mapa são sempre texto), podem ser codificados.
+/// Selado: só os tipos do protocolo podem ser codificados.
 pub trait Mensagem: Serialize + DeserializeOwned + selado::Selado {}
 
 impl Mensagem for Comando {}
@@ -41,19 +39,17 @@ struct EnvelopeEntrada<T> {
 }
 
 /// Codifica uma mensagem como uma linha JSON Lines, terminada em `\n`.
-#[must_use]
-pub fn codificar<T: Mensagem>(mensagem: &T) -> String {
+///
+/// Devolve `Result` porque o serde não prova em tipo que a serialização é
+/// infalível; quem chama decide o que fazer em vez de o protocolo entrar em pânico.
+pub fn codificar<T: Mensagem>(mensagem: &T) -> Result<String, ErroProtocolo> {
     let envelope = EnvelopeSaida {
         v: VERSAO,
         dados: mensagem,
     };
-    #[expect(
-        clippy::expect_used,
-        reason = "Mensagem é selado: Comando e Evento só têm chaves de texto, então serializar não falha"
-    )]
-    let mut linha = serde_json::to_string(&envelope).expect("mensagem do protocolo serializável");
+    let mut linha = serde_json::to_string(&envelope)?;
     linha.push('\n');
-    linha
+    Ok(linha)
 }
 
 /// Decodifica uma linha. A versão é conferida antes do conteúdo, então uma
@@ -69,7 +65,7 @@ pub fn decodificar<T: Mensagem>(linha: &str) -> Result<T, ErroProtocolo> {
 
 #[derive(Debug)]
 pub enum ErroProtocolo {
-    /// Linha que não é JSON ou não tem o formato esperado.
+    /// Linha que não é JSON, não tem o formato esperado ou não pôde ser serializada.
     Json(serde_json::Error),
     /// Envelope com versão diferente de [`VERSAO`].
     VersaoIncompativel { recebida: u32 },
@@ -78,7 +74,7 @@ pub enum ErroProtocolo {
 impl fmt::Display for ErroProtocolo {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Json(e) => write!(f, "linha inválida do protocolo: {e}"),
+            Self::Json(e) => write!(f, "JSON do protocolo: {e}"),
             Self::VersaoIncompativel { recebida } => write!(
                 f,
                 "versão do protocolo incompatível: recebida {recebida}, esperada {VERSAO}"

@@ -15,7 +15,7 @@ fn decisao_codifica_com_envelope_versionado_em_uma_linha() {
 
     // Valor literal: a fonte de verdade é o contrato, não o próprio serializador.
     assert_eq!(
-        codificar(&cmd),
+        codificar(&cmd).expect("codifica"),
         "{\"v\":1,\"dados\":{\"tipo\":\"decidir\",\"comando\":\"c1\",\"aprovacao\":\"a1\",\"decisao\":\"aprovar\"}}\n"
     );
 }
@@ -25,7 +25,7 @@ fn ida_e_volta_preserva_o_comando() {
     let cmd = Comando::Assinar {
         desde: Sequencia(5),
     };
-    let linha = codificar(&cmd);
+    let linha = codificar(&cmd).expect("codifica");
 
     let volta: Comando = decodificar(&linha).expect("linha válida");
 
@@ -46,7 +46,7 @@ fn evento_ida_e_volta_com_sequencia() {
             texto: "olá".into(),
         },
     };
-    let linha = codificar(&ev);
+    let linha = codificar(&ev).expect("codifica");
     assert_eq!(linha.matches('\n').count(), 1, "uma quebra, no fim");
 
     let volta: Evento = decodificar(&linha).expect("linha válida");
