@@ -186,6 +186,36 @@ mod testes {
             .unwrap_or(None)
     }
 
+    /// O `INSERT` do evento 2 persistiu, mas anexar devolveu `Indeterminado`:
+    /// até reabrir, nada além da última sequência confirmada em memória sai
+    /// pelo socket, nem no replay de uma assinatura nova.
+    #[tokio::test]
+    async fn assinatura_nova_nao_recebe_evento_de_gravacao_indeterminada() {
+        let publicador = Publicador::new(Diario::em_memoria().expect("diário em memória"));
+        publicador
+            .anexar(t1(), CorpoEvento::TurnoIniciado)
+            .await
+            .expect("anexa");
+        publicador.diario().lock().await.falhar_apos_gravar = true;
+        let r = publicador.anexar(t1(), CorpoEvento::TurnoConcluido).await;
+        assert!(
+            matches!(
+                r,
+                Err(ErroDiario::Indeterminado {
+                    seq: Sequencia(2),
+                    ..
+                })
+            ),
+            "{r:?}"
+        );
+        let (mut linhas, mut escrita, _tarefa) = conectar(&publicador);
+
+        assinar(&mut escrita, 1).await;
+
+        let nada = tokio::time::timeout(Duration::from_millis(500), linhas.next_line()).await;
+        assert!(nada.is_err(), "evento não confirmado entregue: {nada:?}");
+    }
+
     #[tokio::test]
     async fn replay_que_falha_no_assinar_fecha_a_conexao() {
         let publicador = Publicador::new(Diario::em_memoria().expect("diário em memória"));

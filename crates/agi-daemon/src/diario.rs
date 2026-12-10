@@ -24,9 +24,13 @@
 //! disco), o evento pode reaparecer após uma queda. O diário então não o
 //! aplica nem publica, e recusa toda gravação com
 //! [`ErroDiario::Indeterminado`] até ser reaberto; ao reabrir, o estado vem
-//! só do banco. Como nada foi aceito depois, o produtor identifica a
-//! repetição pela sequência: se `ultima() >= seq` após reabrir, o evento
-//! entrou e não deve ser reenviado.
+//! só do banco. Até lá, o replay ([`Diario::desde`], inclusive o que repõe um
+//! assinante lento) só entrega até a última sequência confirmada em memória,
+//! mesmo que a linha esteja no banco. Como nada foi aceito depois, o produtor
+//! identifica a repetição pela sequência: só reenvia depois de reabrir e
+//! consultar [`Diario::ultima`]; se `ultima() >= seq`, o evento entrou e não
+//! deve ser reenviado. Um reenvio feito sem essa consulta (ex.: depois de uma
+//! queda) pode duplicar o evento com outra sequência: fica fora da garantia.
 //!
 //! Também guarda o estado de cada **Aprovação pendente**. Regras:
 //! - só a primeira decisão vira evento, e só por [`Diario::decidir`]; anexar
@@ -89,7 +93,7 @@ pub struct Diario {
     /// Costura de teste: a próxima gravação persiste e mesmo assim devolve
     /// erro, como um `fsync` que falha depois de os quadros irem para o WAL.
     #[cfg(test)]
-    falhar_apos_gravar: bool,
+    pub(crate) falhar_apos_gravar: bool,
     /// Costura de teste: toda leitura de eventos do banco falha.
     #[cfg(test)]
     pub(crate) falhar_leitura: bool,
@@ -356,7 +360,7 @@ impl Diario {
             falhar_leitura: false,
         };
         // Todas as linhas, inclusive `seq <= 0`, que o replay nunca lê.
-        for evento in ler_eventos(&diario.banco, i64::MIN)? {
+        for evento in ler_eventos(&diario.banco, i64::MIN, i64::MAX)? {
             if evento.seq.0 != diario.ultima + 1 {
                 return Err(ErroDiario::Corrompido {
                     linha: evento.seq.0,
@@ -406,13 +410,17 @@ impl Diario {
     }
 
     /// Replay de `Assinar { desde }`: eventos com sequência maior que `seq`,
-    /// em ordem, lidos do SQLite.
+    /// em ordem, lidos do SQLite, até a última sequência confirmada em
+    /// memória ([`Diario::ultima`]). Uma linha que o `INSERT` persistiu mas
+    /// que a gravação devolveu como [`ErroDiario::Indeterminado`] fica de fora
+    /// até a reabertura reconciliar pelo banco.
     pub fn desde(&self, seq: Sequencia) -> Result<Vec<Evento>, ErroDiario> {
         #[cfg(test)]
         if self.falhar_leitura {
             return Err(io::Error::other("leitura simulada falhou").into());
         }
-        ler_eventos(&self.banco, i64::try_from(seq.0).unwrap_or(i64::MAX))
+        let ate = i64::try_from(self.ultima).map_err(io::Error::other)?;
+        ler_eventos(&self.banco, i64::try_from(seq.0).unwrap_or(i64::MAX), ate)
     }
 
     /// Registra a decisão de uma aprovação. Só a primeira vale (ADR 0010):
@@ -607,14 +615,15 @@ fn conferir_esquema(versao: i64) -> Result<bool, ErroDiario> {
     }
 }
 
-/// Eventos com `seq > depois`, em ordem de sequência. Conteúdo inválido de
-/// uma linha (sequência fora do intervalo, UTF-8, JSON, envelope, sequência
-/// do evento diferente da linha) é [`ErroDiario::Corrompido`] com a `seq`
-/// da linha (0 se não couber).
-fn ler_eventos(banco: &Connection, depois: i64) -> Result<Vec<Evento>, ErroDiario> {
-    let mut consulta =
-        banco.prepare_cached("SELECT seq, evento FROM eventos WHERE seq > ?1 ORDER BY seq")?;
-    let mut linhas = consulta.query([depois])?;
+/// Eventos com `depois < seq <= ate`, em ordem de sequência. Conteúdo
+/// inválido de uma linha (sequência fora do intervalo, UTF-8, JSON, envelope,
+/// sequência do evento diferente da linha) é [`ErroDiario::Corrompido`] com a
+/// `seq` da linha (0 se não couber).
+fn ler_eventos(banco: &Connection, depois: i64, ate: i64) -> Result<Vec<Evento>, ErroDiario> {
+    let mut consulta = banco.prepare_cached(
+        "SELECT seq, evento FROM eventos WHERE seq > ?1 AND seq <= ?2 ORDER BY seq",
+    )?;
+    let mut linhas = consulta.query([depois, ate])?;
     let mut eventos = Vec::new();
     while let Some(linha) = linhas.next()? {
         eventos.push(ler_linha(linha.get(0)?, linha.get_ref(1)?)?);
