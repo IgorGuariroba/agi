@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 
 use agi_daemon::diario::Diario;
+use agi_daemon::publicador::Publicador;
 use agi_daemon::servidor::Servidor;
 
 fn caminho_socket() -> PathBuf {
@@ -24,5 +25,7 @@ async fn main() -> std::io::Result<()> {
         agi_protocolo::VERSAO,
         sock.display()
     );
-    Servidor::new(Diario::new()).servir(ouvinte).await
+    Servidor::new(Publicador::new(Diario::new()))
+        .servir(ouvinte)
+        .await
 }
