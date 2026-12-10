@@ -43,16 +43,16 @@ impl Diario {
     }
 
     /// Anexa um evento com a próxima sequência (a primeira é 1).
-    /// Um `AprovacaoPendente` passa a aceitar uma decisão.
+    /// Um `AprovacaoPendente` passa a aceitar uma decisão; reanunciar um id
+    /// já conhecido não reabre a decisão.
     pub fn anexar(&mut self, thread: ThreadId, corpo: CorpoEvento) -> Sequencia {
         if let CorpoEvento::AprovacaoPendente { aprovacao, .. } = &corpo {
-            self.aprovacoes.insert(
-                aprovacao.clone(),
-                Aprovacao {
+            self.aprovacoes
+                .entry(aprovacao.clone())
+                .or_insert_with(|| Aprovacao {
                     thread: thread.clone(),
                     decidida: false,
-                },
-            );
+                });
         }
         self.ultima += 1;
         let seq = Sequencia(self.ultima);

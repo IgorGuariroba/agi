@@ -145,3 +145,17 @@ fn chamada_recriada_no_resume_exige_nova_decisao() {
         vec![evento(4, decidida("a2", "c2", Decisao::Recusar))]
     );
 }
+
+#[test]
+fn reanunciar_aprovacao_ja_decidida_nao_reabre_a_decisao() {
+    let mut diario = Diario::new();
+    diario.anexar(thread(), pendente("a1"));
+    diario
+        .decidir(cmd("c1"), &apr("a1"), Decisao::Aprovar)
+        .expect("conhecida");
+    diario.anexar(thread(), pendente("a1"));
+
+    let depois = diario.decidir(cmd("c2"), &apr("a1"), Decisao::Recusar);
+
+    assert_eq!(depois, Ok(Resultado::Repetida));
+}
