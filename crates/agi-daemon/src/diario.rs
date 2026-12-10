@@ -24,7 +24,7 @@
 //! Gravação com resultado indeterminado: se o SQLite devolve erro ao gravar
 //! um evento (ex.: `fsync` do WAL falhou depois de os quadros irem para o
 //! disco), o evento pode reaparecer após uma queda. O diário então não o
-//! aplica nem publica, e recusa toda gravação com
+//! aplica nem publica, e recusa toda gravação (eventos e sessões do CLI) com
 //! [`ErroDiario::Indeterminado`] até ser reaberto; ao reabrir, o estado vem
 //! só do banco. Até lá, o replay ([`Diario::desde`], inclusive o que repõe um
 //! assinante lento) só entrega até a última sequência confirmada em memória,
@@ -492,13 +492,15 @@ impl Diario {
 
     /// Guarda o id de sessão do CLI do Provedor na Thread, trocando o
     /// anterior desse mesmo Provedor. Serve só para o `--resume`; o histórico
-    /// continua nos eventos.
+    /// continua nos eventos. Recusado com [`ErroDiario::Indeterminado`]
+    /// enquanto o diário estiver travado por uma gravação indeterminada.
     pub fn guardar_sessao_cli(
         &mut self,
         thread: &ThreadId,
         provedor: &ProvedorId,
         sessao: &SessaoCliId,
     ) -> Result<(), ErroDiario> {
+        self.recusar_se_indeterminado()?;
         self.banco.execute(
             "INSERT INTO sessoes_cli (thread, provedor, sessao) VALUES (?1, ?2, ?3)
              ON CONFLICT (thread, provedor) DO UPDATE SET sessao = excluded.sessao",
@@ -554,9 +556,7 @@ impl Diario {
     /// [`ErroDiario::Indeterminado`] até ser reaberto, para não reaproveitar a
     /// sequência de um evento que pode existir.
     fn registrar(&mut self, thread: ThreadId, corpo: CorpoEvento) -> Result<Evento, ErroDiario> {
-        if let Some(seq) = self.indeterminado {
-            return Err(ErroDiario::Indeterminado { seq, causa: None });
-        }
+        self.recusar_se_indeterminado()?;
         let evento = Evento {
             seq: Sequencia(self.ultima + 1),
             thread,
@@ -591,6 +591,15 @@ impl Diario {
         }
         self.aplicar(&evento);
         Ok(evento)
+    }
+
+    /// Nenhuma gravação (evento ou sessão do CLI) depois de uma
+    /// indeterminada, até reabrir.
+    fn recusar_se_indeterminado(&self) -> Result<(), ErroDiario> {
+        match self.indeterminado {
+            Some(seq) => Err(ErroDiario::Indeterminado { seq, causa: None }),
+            None => Ok(()),
+        }
     }
 
     /// Aplica um evento já gravado ao estado em memória.
@@ -851,6 +860,37 @@ mod testes {
 
     fn t1() -> ThreadId {
         ThreadId("t1".into())
+    }
+
+    /// Com o diário travado por uma gravação indeterminada, nada mais é
+    /// gravado até reabrir, nem o id de sessão do CLI.
+    #[test]
+    fn diario_indeterminado_nao_guarda_sessao_cli() -> Result<(), ErroDiario> {
+        let dir = DirTemp::novo("sessao");
+        let claude = ProvedorId("claude".into());
+        {
+            let mut d = Diario::abrir(&dir.arquivo())?;
+            d.falhar_apos_gravar = true;
+            assert!(d.anexar(t1(), CorpoEvento::TurnoIniciado).is_err());
+
+            let r = d.guardar_sessao_cli(&t1(), &claude, &SessaoCliId("s1".into()));
+
+            assert!(
+                matches!(
+                    r,
+                    Err(ErroDiario::Indeterminado {
+                        seq: Sequencia(1),
+                        causa: None
+                    })
+                ),
+                "{r:?}"
+            );
+        }
+        assert_eq!(
+            Diario::abrir(&dir.arquivo())?.sessao_cli(&t1(), &claude)?,
+            None
+        );
+        Ok(())
     }
 
     const VAR_FILHO_TENTA: &str = "AGI_TESTE_UNID_FILHO_TENTA";
