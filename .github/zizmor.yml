@@ -1,0 +1,5 @@
+rules:
+  # A sintaxe '$/...' ainda não é aceita pelo actionlint; manter './...'.
+  self-repository:
+    ignore:
+      - release.yml
