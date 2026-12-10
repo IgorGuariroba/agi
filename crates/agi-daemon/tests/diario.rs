@@ -469,6 +469,47 @@ fn evento_ilegivel_no_banco_e_corrompido_sem_panico() -> R {
     Ok(())
 }
 
+/// Grava `sql` no banco por fora do daemon (edição manual, disco) e tenta
+/// reabrir o diário.
+fn reabrir_apos_dano(sql: &str) -> Result<Result<Diario, ErroDiario>, ErroDiario> {
+    let dir = DirTemp::novo();
+    let arquivo = dir.caminho("diario.sqlite3");
+    {
+        let mut diario = Diario::abrir(&arquivo)?;
+        diario.anexar(thread(), CorpoEvento::TurnoIniciado)?;
+    }
+    let banco = rusqlite::Connection::open(&arquivo).map_err(ErroDiario::Sqlite)?;
+    banco.execute_batch(sql).map_err(ErroDiario::Sqlite)?;
+    drop(banco);
+    Ok(Diario::abrir(&arquivo))
+}
+
+#[test]
+fn linha_com_seq_zero_e_corrompida_mesmo_fora_do_replay() -> R {
+    let r = reabrir_apos_dano(
+        "INSERT INTO eventos (seq, thread, evento) VALUES (0, 't1', 'isto não é json')",
+    )?;
+
+    assert!(
+        matches!(r, Err(ErroDiario::Corrompido { linha: 0, .. })),
+        "{r:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn evento_com_utf8_invalido_e_corrompido_com_a_linha() -> R {
+    let r = reabrir_apos_dano(
+        "INSERT INTO eventos (seq, thread, evento) VALUES (2, 't1', CAST(x'ff7b' AS TEXT))",
+    )?;
+
+    assert!(
+        matches!(r, Err(ErroDiario::Corrompido { linha: 2, .. })),
+        "{r:?}"
+    );
+    Ok(())
+}
+
 /// O `serde_json` grava JSON aninhado sem limite, mas o lê com limite de
 /// recursão: um evento assim, se gravado, impediria todas as aberturas.
 #[test]

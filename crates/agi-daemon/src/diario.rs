@@ -43,6 +43,7 @@ use agi_protocolo::{
     AprovacaoId, ComandoId, CorpoEvento, Decisao, ErroProtocolo, Evento, Sequencia, ThreadId,
     codificar, decodificar,
 };
+use rusqlite::types::ValueRef;
 use rusqlite::{Connection, ErrorCode, OptionalExtension, params};
 
 /// Versão do esquema do banco (`PRAGMA user_version`).
@@ -350,7 +351,8 @@ impl Diario {
             #[cfg(test)]
             falhar_leitura: false,
         };
-        for evento in diario.desde(Sequencia(0))? {
+        // Todas as linhas, inclusive `seq <= 0`, que o replay nunca lê.
+        for evento in ler_eventos(&diario.banco, i64::MIN)? {
             if evento.seq.0 != diario.ultima + 1 {
                 return Err(ErroDiario::Corrompido {
                     linha: evento.seq.0,
@@ -406,33 +408,7 @@ impl Diario {
         if self.falhar_leitura {
             return Err(io::Error::other("leitura simulada falhou").into());
         }
-        let desde = i64::try_from(seq.0).unwrap_or(i64::MAX);
-        let mut consulta = self
-            .banco
-            .prepare_cached("SELECT seq, evento FROM eventos WHERE seq > ?1 ORDER BY seq")?;
-        let linhas = consulta.query_map([desde], |r| {
-            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
-        })?;
-        let mut eventos = Vec::new();
-        for linha in linhas {
-            let (seq, texto) = linha?;
-            let seq = u64::try_from(seq).map_err(|_| ErroDiario::Corrompido {
-                linha: 0,
-                motivo: format!("sequência negativa {seq}"),
-            })?;
-            let evento: Evento = decodificar(&texto).map_err(|e| ErroDiario::Corrompido {
-                linha: seq,
-                motivo: e.to_string(),
-            })?;
-            if evento.seq.0 != seq {
-                return Err(ErroDiario::Corrompido {
-                    linha: seq,
-                    motivo: format!("evento diz sequência {}", evento.seq.0),
-                });
-            }
-            eventos.push(evento);
-        }
-        Ok(eventos)
+        ler_eventos(&self.banco, i64::try_from(seq.0).unwrap_or(i64::MAX))
     }
 
     /// Registra a decisão de uma aprovação. Só a primeira vale (ADR 0010):
@@ -615,6 +591,41 @@ impl Diario {
             a.estado = novo;
         }
     }
+}
+
+/// Eventos com `seq > depois`, em ordem de sequência. Conteúdo inválido de
+/// uma linha (sequência fora do intervalo, UTF-8, JSON, envelope, sequência
+/// do evento diferente da linha) é [`ErroDiario::Corrompido`] com a `seq`
+/// da linha (0 se não couber).
+fn ler_eventos(banco: &Connection, depois: i64) -> Result<Vec<Evento>, ErroDiario> {
+    let mut consulta =
+        banco.prepare_cached("SELECT seq, evento FROM eventos WHERE seq > ?1 ORDER BY seq")?;
+    let mut linhas = consulta.query([depois])?;
+    let mut eventos = Vec::new();
+    while let Some(linha) = linhas.next()? {
+        eventos.push(ler_linha(linha.get(0)?, linha.get_ref(1)?)?);
+    }
+    Ok(eventos)
+}
+
+fn ler_linha(seq: i64, valor: ValueRef<'_>) -> Result<Evento, ErroDiario> {
+    let linha = u64::try_from(seq).unwrap_or(0);
+    let corrompido = |motivo: String| ErroDiario::Corrompido { linha, motivo };
+    if seq < 1 {
+        return Err(corrompido(format!("sequência {seq} fora do intervalo")));
+    }
+    let ValueRef::Text(bytes) = valor else {
+        return Err(corrompido(format!(
+            "evento gravado como {}",
+            valor.data_type()
+        )));
+    };
+    let texto = std::str::from_utf8(bytes).map_err(|e| corrompido(e.to_string()))?;
+    let evento: Evento = decodificar(texto).map_err(|e| corrompido(e.to_string()))?;
+    if evento.seq.0 != linha {
+        return Err(corrompido(format!("evento diz sequência {}", evento.seq.0)));
+    }
+    Ok(evento)
 }
 
 /// Copia os eventos do diário JSON Lines antigo para `eventos`, na
