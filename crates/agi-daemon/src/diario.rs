@@ -10,6 +10,7 @@
 //! Com [`Diario::abrir`], o banco usa WAL com `synchronous=FULL` e lock
 //! exclusivo: duas instâncias do daemon nunca escrevem no mesmo histórico.
 //! Criação e abertura passam em série por um flock em `<banco>.abertura`.
+//! A ordem completa das travas está no ADR 0008 ("Ordem de travas").
 //! `FULL` faz `fsync` do WAL a cada commit, para o evento confirmado
 //! sobreviver também a queda de energia; com `NORMAL`, o último commit pode
 //! se perder nesse caso. Os testes só cobrem a queda do processo (SIGKILL),
