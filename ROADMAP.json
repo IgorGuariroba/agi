@@ -54,7 +54,8 @@
         { "id": "M2.6", "titulo": "Barra lateral direita: Ambiente, branch, uso, contexto", "status": "a_fazer" },
         { "id": "M2.7", "titulo": "Atalhos de teclado configuráveis", "status": "a_fazer" },
         { "id": "M2.8", "titulo": "Chat paralelo com Thread isolada (worktree opcional)", "status": "a_fazer" },
-        { "id": "M2.9", "titulo": "Troca de Agente na Thread (resumo; fallback do SQLite)", "status": "a_fazer", "refs": ["ADR 0008"] }
+        { "id": "M2.9", "titulo": "Troca de Agente na Thread (resumo; fallback do SQLite)", "status": "a_fazer", "refs": ["ADR 0008"] },
+        { "id": "M2.10", "titulo": "Geração de texto de apoio: título da Thread e sugestão do próximo prompt, com Modelo configurável (série do Agente ou OpenRouter)", "status": "a_fazer", "refs": ["ADR 0012"], "depende_de": ["M1.5"], "notas": "Modelo padrão e Modelo alternativo (fallback quando o provedor do padrão esgota a cota), Instruções extras para o título, regenerar título e sugestões, sugestões só de leitura (o usuário envia). Chamada de API só para texto de apoio, decidida na ADR 0012." }
       ]
     },
     {
