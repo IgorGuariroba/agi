@@ -224,49 +224,76 @@ async fn linha_com_utf8_invalido_e_descartada_sem_fechar_a_conexao() {
     assert_eq!(ui.receber().await, evento(1, CorpoEvento::TurnoIniciado));
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn replay_concorrente_com_decisoes_de_outra_conexao_nao_tem_lacuna_nem_duplicata() {
+/// Força a intercalação: as 100 decisões acontecem depois de a leitora ter
+/// feito o snapshot do histórico e se inscrito (ela já recebeu a seq 1) e antes
+/// de ela consumir o resto do replay. O marcador final prova que nada chega
+/// depois da seq 200 além dele: sem lacuna, sem duplicata, sem sobra.
+async fn decisoes_no_meio_do_replay(capacidade: usize) {
     let pendentes = (0..100).map(|i| pendente(&format!("a{i}"))).collect();
-    let daemon = Daemon::subir(pendentes).await;
-    let mut decisora = daemon.conectar().await;
+    let daemon = Daemon::subir_com(
+        Publicador::com_capacidade(Diario::new(), capacidade),
+        pendentes,
+    )
+    .await;
     let mut leitora = daemon.conectar().await;
+    leitora.assinar(0).await;
+    assert_eq!(leitora.receber().await, evento(1, pendente("a0")));
 
-    let decidir_tudo = async {
-        for i in 0..100 {
-            decisora
-                .enviar(&decidir(
-                    &format!("c{i}"),
-                    &format!("a{i}"),
-                    Decisao::Aprovar,
-                ))
-                .await;
-        }
-    };
-    let ler_tudo = async {
-        leitora.assinar(0).await;
-        let mut recebidos = Vec::new();
-        for _ in 0..200 {
-            recebidos.push(leitora.receber().await);
-        }
-        recebidos
-    };
-    let ((), recebidos) = tokio::join!(decidir_tudo, ler_tudo);
+    let mut decisora = daemon.conectar().await;
+    decisora.assinar(100).await;
+    for i in 0..100 {
+        decisora
+            .enviar(&decidir(
+                &format!("c{i}"),
+                &format!("a{i}"),
+                Decisao::Aprovar,
+            ))
+            .await;
+    }
+    for i in 0..100 {
+        assert_eq!(
+            decisora.receber().await,
+            decidida(
+                101 + i,
+                &format!("a{i}"),
+                &format!("c{i}"),
+                Decisao::Aprovar
+            )
+        );
+    }
+    daemon
+        .publicador
+        .anexar(thread(), texto("fim"))
+        .await
+        .expect("anexa");
 
-    let seqs: Vec<u64> = recebidos.iter().map(|e| e.seq.0).collect();
-    assert_eq!(seqs, (1..=200).collect::<Vec<u64>>());
-    assert_eq!(recebidos[99], evento(100, pendente("a99")));
-    // As decisões podem chegar em qualquer ordem entre si, mas cada uma uma vez só.
-    let mut decididas: Vec<String> = recebidos[100..]
-        .iter()
-        .map(|e| match &e.corpo {
-            CorpoEvento::AprovacaoDecidida { aprovacao, .. } => aprovacao.0.clone(),
-            outro => panic!("esperava decisão, veio {outro:?}"),
-        })
+    let mut esperados: Vec<Evento> = (1..100)
+        .map(|i| evento(i + 1, pendente(&format!("a{i}"))))
         .collect();
-    decididas.sort();
-    let mut esperadas: Vec<String> = (0..100).map(|i| format!("a{i}")).collect();
-    esperadas.sort();
-    assert_eq!(decididas, esperadas);
+    esperados.extend((0..100).map(|i| {
+        decidida(
+            101 + i,
+            &format!("a{i}"),
+            &format!("c{i}"),
+            Decisao::Aprovar,
+        )
+    }));
+    esperados.push(evento(201, texto("fim")));
+    let mut recebidos = Vec::new();
+    for _ in 0..esperados.len() {
+        recebidos.push(leitora.receber().await);
+    }
+    assert_eq!(recebidos, esperados);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn decisoes_de_outra_conexao_no_meio_do_replay_sem_lacuna_nem_duplicata() {
+    decisoes_no_meio_do_replay(1024).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn decisoes_no_meio_do_replay_com_canal_estourado_sem_lacuna_nem_duplicata() {
+    decisoes_no_meio_do_replay(2).await;
 }
 
 #[tokio::test]
