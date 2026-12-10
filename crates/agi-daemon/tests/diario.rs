@@ -377,3 +377,62 @@ fn segunda_abertura_do_mesmo_diario_falha_enquanto_a_primeira_vive() -> R {
     assert!(Diario::abrir(&arquivo).is_ok(), "liberado ao fechar");
     Ok(())
 }
+
+const VAR_FILHO: &str = "AGI_TESTE_DIARIO_FILHO";
+
+/// Processo filho do teste abaixo: abre o diário, avisa e segura até o pai
+/// fechar o stdin. Fora desse papel (variável ausente), não faz nada.
+#[test]
+#[ignore = "processo filho de segunda_abertura_em_outro_processo_falha_com_em_uso"]
+fn filho_segura_o_diario() -> R {
+    use std::io::{BufRead, Write};
+
+    let Some(caminho) = std::env::var_os(VAR_FILHO) else {
+        return Ok(());
+    };
+    let _diario = Diario::abrir(std::path::Path::new(&caminho))?;
+    let mut saida = std::io::stdout();
+    writeln!(saida, "AGI_FILHO_PRONTO")?;
+    saida.flush()?;
+    let mut linha = String::new();
+    std::io::stdin().lock().read_line(&mut linha)?;
+    Ok(())
+}
+
+#[test]
+fn segunda_abertura_em_outro_processo_falha_com_em_uso() -> R {
+    use std::io::BufRead;
+    use std::process::{Command, Stdio};
+
+    let dir = DirTemp::novo();
+    let arquivo = dir.caminho("diario.jsonl");
+    let mut filho = Command::new(std::env::current_exe()?)
+        .args([
+            "--ignored",
+            "--exact",
+            "filho_segura_o_diario",
+            "--nocapture",
+        ])
+        .env(VAR_FILHO, &arquivo)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let saida = filho.stdout.take().expect("stdout do filho");
+    // Mantido vivo até o fim: fechar o pipe cedo daria EPIPE no filho.
+    let mut linhas = std::io::BufReader::new(saida).lines().map_while(Result::ok);
+    let pronto = linhas.any(|l| l == "AGI_FILHO_PRONTO");
+    assert!(pronto, "o filho não chegou a abrir o diário");
+
+    let r = Diario::abrir(&arquivo);
+
+    assert!(matches!(r, Err(ErroDiario::EmUso)), "{r:?}");
+    drop(filho.stdin.take());
+    linhas.for_each(drop);
+    assert!(filho.wait()?.success());
+    assert!(
+        Diario::abrir(&arquivo).is_ok(),
+        "liberado quando o filho sai"
+    );
+    Ok(())
+}
