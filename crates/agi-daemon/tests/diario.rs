@@ -345,6 +345,46 @@ fn evento_ilegivel_no_banco_e_corrompido_sem_panico() -> R {
     Ok(())
 }
 
+/// O `serde_json` grava JSON aninhado sem limite, mas o lê com limite de
+/// recursão: um evento assim, se gravado, impediria todas as aberturas.
+#[test]
+fn evento_que_o_protocolo_nao_le_de_volta_e_recusado_sem_gastar_sequencia() -> R {
+    let dir = DirTemp::novo();
+    let arquivo = dir.caminho("diario.sqlite3");
+    let mut entrada = serde_json::json!(0);
+    for _ in 0..140 {
+        entrada = serde_json::Value::Array(vec![entrada]);
+    }
+    {
+        let mut diario = Diario::abrir(&arquivo)?;
+        diario.anexar(thread(), CorpoEvento::TurnoIniciado)?;
+
+        let r = diario.anexar(
+            thread(),
+            CorpoEvento::AprovacaoPendente {
+                aprovacao: apr("a1"),
+                ferramenta: "Write".into(),
+                entrada,
+            },
+        );
+
+        assert!(matches!(r, Err(ErroDiario::Protocolo(_))), "{r:?}");
+        assert_eq!(diario.ultima(), Sequencia(1));
+        assert_eq!(diario.anexar(thread(), texto("depois"))?, Sequencia(2));
+    }
+
+    let diario = Diario::abrir(&arquivo)?;
+
+    assert_eq!(
+        diario.desde(Sequencia(0))?,
+        vec![
+            evento(1, CorpoEvento::TurnoIniciado),
+            evento(2, texto("depois"))
+        ]
+    );
+    Ok(())
+}
+
 #[test]
 fn cancelar_aprovacao_ja_decidida_e_recusado_sem_evento() -> R {
     let mut diario = Diario::em_memoria()?;

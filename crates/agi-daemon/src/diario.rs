@@ -462,6 +462,10 @@ impl Diario {
             corpo,
         };
         let linha = codificar(&evento)?;
+        // O que entra no banco tem que sair pelo mesmo decodificador: o
+        // `serde_json` grava aninhamento sem limite mas lê com limite de
+        // recursão, e um evento ilegível impediria todas as aberturas.
+        decodificar::<Evento>(&linha)?;
         let seq = i64::try_from(evento.seq.0).map_err(io::Error::other)?;
         let gravacao = self
             .banco
