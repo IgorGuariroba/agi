@@ -2,6 +2,7 @@
 
 pub mod caminhos;
 pub mod diario;
+pub mod inicio;
 pub mod ouvinte;
 pub mod publicador;
 pub mod servidor;

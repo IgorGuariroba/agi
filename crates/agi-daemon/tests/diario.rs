@@ -9,6 +9,7 @@ use comum::DirTemp;
 use agi_daemon::diario::{
     Diario, ErroCancelamento, ErroDecisao, ErroDiario, ProvedorId, Resultado, SessaoCliId,
 };
+use agi_daemon::ouvinte::{self, GuardaInstancia};
 use agi_protocolo::{AprovacaoId, ComandoId, CorpoEvento, Decisao, Evento, Sequencia, ThreadId};
 
 type R = Result<(), ErroDiario>;
@@ -287,6 +288,12 @@ fn banco_novo_e_wal_ficam_so_com_o_dono() -> R {
     Ok(())
 }
 
+/// Guarda de instância de um socket no diretório do teste, exigida pela
+/// importação.
+fn guarda(dir: &DirTemp) -> Result<GuardaInstancia, ErroDiario> {
+    Ok(ouvinte::travar(&dir.caminho("d.sock"))?)
+}
+
 /// Diário JSON Lines das versões anteriores com estes eventos (uma linha
 /// cada) e, no fim, `resto` sem `\n` (queda no meio de uma escrita).
 fn escrever_legado(caminho: &std::path::Path, eventos: &[Evento], resto: &str) -> R {
@@ -312,7 +319,7 @@ fn primeira_abertura_importa_o_diario_jsonl_preservando_sequencias() -> R {
     ];
     escrever_legado(&legado, &antigos, r#"{"v":1,"dados":{"seq":5"#)?;
     {
-        let mut diario = Diario::abrir_importando(&arquivo, &legado)?;
+        let mut diario = Diario::abrir_importando(&arquivo, &legado, &guarda(&dir)?)?;
 
         assert_eq!(diario.desde(Sequencia(0))?, antigos);
         assert_eq!(
@@ -326,7 +333,7 @@ fn primeira_abertura_importa_o_diario_jsonl_preservando_sequencias() -> R {
     }
 
     // Já importado: o banco tem eventos, então não importa de novo.
-    let diario = Diario::abrir_importando(&arquivo, &legado)?;
+    let diario = Diario::abrir_importando(&arquivo, &legado, &guarda(&dir)?)?;
 
     assert_eq!(diario.ultima(), Sequencia(5));
     assert_eq!(diario.desde(Sequencia(0))?.len(), 5);
@@ -344,7 +351,7 @@ fn diario_jsonl_corrompido_nao_importa_nada() -> R {
         "isto não é json\n",
     )?;
 
-    let r = Diario::abrir_importando(&arquivo, &legado);
+    let r = Diario::abrir_importando(&arquivo, &legado, &guarda(&dir)?);
 
     assert!(
         matches!(r, Err(ErroDiario::LegadoCorrompido { linha: 2, .. })),
@@ -362,7 +369,7 @@ fn diario_jsonl_preso_por_daemon_antigo_e_em_uso() -> R {
     let antigo = std::fs::File::open(&legado)?;
     antigo.lock()?;
 
-    let r = Diario::abrir_importando(&dir.caminho("diario.sqlite3"), &legado);
+    let r = Diario::abrir_importando(&dir.caminho("diario.sqlite3"), &legado, &guarda(&dir)?);
 
     assert!(matches!(r, Err(ErroDiario::EmUso)), "{r:?}");
     Ok(())
@@ -372,8 +379,11 @@ fn diario_jsonl_preso_por_daemon_antigo_e_em_uso() -> R {
 fn sem_diario_jsonl_abre_vazio() -> R {
     let dir = DirTemp::novo();
 
-    let diario =
-        Diario::abrir_importando(&dir.caminho("diario.sqlite3"), &dir.caminho("diario.jsonl"))?;
+    let diario = Diario::abrir_importando(
+        &dir.caminho("diario.sqlite3"),
+        &dir.caminho("diario.jsonl"),
+        &guarda(&dir)?,
+    )?;
 
     assert_eq!(diario.ultima(), Sequencia(0));
     Ok(())

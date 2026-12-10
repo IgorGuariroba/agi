@@ -17,7 +17,8 @@
 //!
 //! Instalações anteriores gravavam o diário em JSON Lines (`diario.jsonl`):
 //! [`Diario::abrir_importando`] o copia para o banco, com as mesmas
-//! sequências, na primeira abertura (banco sem eventos).
+//! sequências, na primeira abertura (banco sem eventos), sob a guarda de
+//! instância que as duas versões tomam (ver `inicio::iniciar`).
 //!
 //! Gravação com resultado indeterminado: se o SQLite devolve erro ao gravar
 //! um evento (ex.: `fsync` do WAL falhou depois de os quadros irem para o
@@ -53,6 +54,8 @@ use agi_protocolo::{
 };
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, ErrorCode, OptionalExtension, params};
+
+use crate::ouvinte::GuardaInstancia;
 
 /// Versão do esquema do banco (`PRAGMA user_version`).
 const ESQUEMA: i64 = 1;
@@ -293,7 +296,14 @@ impl Diario {
     /// Falha com [`ErroDiario::LegadoCorrompido`] se uma linha completa for
     /// inválida, e com [`ErroDiario::EmUso`] se um daemon antigo ainda segura
     /// o arquivo.
-    pub fn abrir_importando(caminho: &Path, legado: &Path) -> Result<Self, ErroDiario> {
+    ///
+    /// Exige a guarda de instância, que quem chama mantém até encerrar: sem
+    /// ela, um daemon antigo poderia gravar no arquivo depois da importação.
+    pub fn abrir_importando(
+        caminho: &Path,
+        legado: &Path,
+        _instancia: &GuardaInstancia,
+    ) -> Result<Self, ErroDiario> {
         Self::abrir_com(caminho, Some(legado))
     }
 
