@@ -557,16 +557,18 @@ impl Diario {
     /// sequência de um evento que pode existir.
     fn registrar(&mut self, thread: ThreadId, corpo: CorpoEvento) -> Result<Evento, ErroDiario> {
         self.recusar_se_indeterminado()?;
-        let evento = Evento {
+        let linha = codificar(&Evento {
             seq: Sequencia(self.ultima + 1),
             thread,
             corpo,
-        };
-        let linha = codificar(&evento)?;
+        })?;
         // O que entra no banco tem que sair pelo mesmo decodificador: o
         // `serde_json` grava aninhamento sem limite mas lê com limite de
         // recursão, e um evento ilegível impediria todas as aberturas.
-        decodificar::<Evento>(&linha)?;
+        // Publica-se o evento como o replay o lê, não o original: a leitura
+        // de números não é exata (`51.248178375505404` volta como
+        // `51.24817837550541`), e ao vivo e replay têm que entregar o mesmo.
+        let evento: Evento = decodificar(&linha)?;
         let seq = i64::try_from(evento.seq.0).map_err(io::Error::other)?;
         let gravacao = self
             .banco

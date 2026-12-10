@@ -135,12 +135,15 @@ impl Cliente {
     }
 
     async fn receber(&mut self) -> Evento {
-        let linha = tokio::time::timeout(Duration::from_secs(5), self.linhas.next_line())
+        decodificar(&self.receber_linha().await).expect("evento válido")
+    }
+
+    async fn receber_linha(&mut self) -> String {
+        tokio::time::timeout(Duration::from_secs(5), self.linhas.next_line())
             .await
             .expect("evento dentro do prazo")
             .expect("ler linha")
-            .expect("conexão aberta");
-        decodificar(&linha).expect("evento válido")
+            .expect("conexão aberta")
     }
 }
 
@@ -403,4 +406,34 @@ async fn historico_sobrevive_a_reinicializacao_do_daemon() {
         ui.receber().await,
         decidida(4, "a1", "c1", Decisao::Aprovar)
     );
+}
+
+/// O `serde_json` lê `51.248178375505404` como `51.24817837550541`: o que
+/// sai ao vivo tem que ser o que o replay lê do banco, byte a byte.
+#[tokio::test]
+async fn entrega_ao_vivo_e_replay_mandam_a_mesma_linha() {
+    let daemon = Daemon::subir(vec![CorpoEvento::TurnoIniciado]).await;
+    let mut ao_vivo = daemon.conectar().await;
+    ao_vivo.assinar(0).await;
+    // Já inscrita: o próximo evento chega pelo canal, não pelo replay.
+    assert_eq!(
+        ao_vivo.receber().await,
+        evento(1, CorpoEvento::TurnoIniciado)
+    );
+    let corpo = CorpoEvento::AprovacaoPendente {
+        aprovacao: AprovacaoId("a1".into()),
+        ferramenta: "Write".into(),
+        entrada: serde_json::json!(51.248_178_375_505_404),
+    };
+    daemon
+        .publicador
+        .anexar(thread(), corpo)
+        .await
+        .expect("anexa");
+    let linha_ao_vivo = ao_vivo.receber_linha().await;
+
+    let mut replay = daemon.conectar().await;
+    replay.assinar(1).await;
+
+    assert_eq!(linha_ao_vivo, replay.receber_linha().await);
 }
