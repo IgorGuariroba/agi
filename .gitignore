@@ -1,1 +1,6 @@
 /target
+
+# Skills instaladas (reinstaláveis a partir de skills-lock.json)
+.agents/
+.claude/skills/
+.claude/settings.local.json
