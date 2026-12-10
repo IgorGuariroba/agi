@@ -6,8 +6,10 @@ extend-exclude = ["*.md", "docs/**", "spikes/**", "Cargo.lock"]
 [default.extend-words]
 # Palavras em português usadas em identificadores.
 vai = "vai"
+argumentos = "argumentos"
 cliente = "cliente"
 comando = "comando"
+erro = "erro"
 erros = "erros"
 fases = "fases"
 itens = "itens"

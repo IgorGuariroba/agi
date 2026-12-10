@@ -1,0 +1,221 @@
+//! Ponto único por onde eventos entram no [`Diario`] com o daemon rodando: o
+//! Provedor anexa, a UI decide, e cada evento persistido é publicado aos
+//! assinantes (ADR 0010: sempre persistido antes de publicado).
+
+use std::collections::VecDeque;
+use std::sync::Arc;
+
+use agi_protocolo::{AprovacaoId, ComandoId, CorpoEvento, Decisao, Evento, Sequencia, ThreadId};
+use tokio::sync::{Mutex, broadcast};
+
+use crate::diario::{Diario, ErroDiario, Resultado};
+
+/// Eventos em trânsito por assinante antes de ele cair para o replay do diário.
+pub const CAPACIDADE_PADRAO: usize = 1024;
+
+/// Handle clonável para o diário compartilhado. O canal fecha quando o
+/// último `Publicador` (último `Sender`) sai.
+#[derive(Debug, Clone)]
+pub struct Publicador {
+    diario: Arc<Mutex<Diario>>,
+    /// Só recebe `send` com o lock do diário seguro: quem se inscreve com o
+    /// lock seguro vê cada evento novo exatamente uma vez (replay ou canal).
+    novos: broadcast::Sender<Evento>,
+}
+
+impl Publicador {
+    #[must_use]
+    pub fn new(diario: Diario) -> Self {
+        Self::com_capacidade(diario, CAPACIDADE_PADRAO)
+    }
+
+    /// `capacidade` é o tamanho do canal por assinante; acima dele, o
+    /// assinante lento é reposto pelo diário.
+    #[must_use]
+    pub fn com_capacidade(diario: Diario, capacidade: usize) -> Self {
+        let (novos, _) = broadcast::channel(capacidade.max(1));
+        Self {
+            diario: Arc::new(Mutex::new(diario)),
+            novos,
+        }
+    }
+
+    /// Persiste e publica um evento.
+    pub async fn anexar(
+        &self,
+        thread: ThreadId,
+        corpo: CorpoEvento,
+    ) -> Result<Sequencia, ErroDiario> {
+        let mut diario = self.diario.lock().await;
+        let seq = diario.anexar(thread, corpo)?;
+        self.publicar(&diario, seq);
+        Ok(seq)
+    }
+
+    /// Decide uma aprovação; só a primeira decisão é persistida e publicada.
+    pub async fn decidir(
+        &self,
+        comando: ComandoId,
+        aprovacao: &AprovacaoId,
+        decisao: Decisao,
+    ) -> Result<Resultado, ErroDiario> {
+        let mut diario = self.diario.lock().await;
+        let resultado = diario.decidir(comando, aprovacao, decisao)?;
+        if let Resultado::Registrada(seq) = resultado {
+            self.publicar(&diario, seq);
+        }
+        Ok(resultado)
+    }
+
+    /// Histórico depois de `desde` seguido dos eventos novos, sem lacuna nem duplicata.
+    pub async fn assinar(&self, desde: Sequencia) -> Assinatura {
+        self.assinar_com_intervalo(desde, async {}).await
+    }
+
+    /// Copia o histórico e se inscreve no canal com o lock do diário seguro
+    /// nas duas etapas. `intervalo` roda entre elas: costura para o teste
+    /// forçar uma publicação concorrente exatamente nessa janela.
+    async fn assinar_com_intervalo(
+        &self,
+        desde: Sequencia,
+        intervalo: impl Future<Output = ()>,
+    ) -> Assinatura {
+        let diario = self.diario.lock().await;
+        let historico = diario.desde(desde);
+        intervalo.await;
+        let novos = self.novos.subscribe();
+        drop(diario);
+        Assinatura {
+            diario: Arc::clone(&self.diario),
+            novos,
+            fila: historico.into(),
+            ultima: desde,
+            encerrada: false,
+        }
+    }
+
+    /// Sequência do último evento persistido.
+    pub async fn ultima(&self) -> Sequencia {
+        self.diario.lock().await.ultima()
+    }
+
+    fn publicar(&self, diario: &Diario, seq: Sequencia) {
+        for ev in diario.desde(Sequencia(seq.0 - 1)) {
+            // Sem assinantes, `send` falha; o evento já está no diário.
+            let _ = self.novos.send(ev);
+        }
+    }
+}
+
+/// Fluxo de eventos de uma assinatura.
+///
+/// Guarda o diário (referência forte) para buscar o que o canal descartou
+/// mesmo depois que o último [`Publicador`] saiu: aí o canal fecha, a
+/// assinatura entrega tudo o que falta do diário e só então termina. O diário
+/// (e o lock do arquivo) vive enquanto houver assinatura.
+#[derive(Debug)]
+pub struct Assinatura {
+    diario: Arc<Mutex<Diario>>,
+    novos: broadcast::Receiver<Evento>,
+    fila: VecDeque<Evento>,
+    ultima: Sequencia,
+    /// Canal fechado: depois de esvaziar a fila, a assinatura termina.
+    encerrada: bool,
+}
+
+impl Assinatura {
+    /// Sequência do último evento entregue (ou o `desde` da assinatura).
+    #[must_use]
+    pub fn ultima(&self) -> Sequencia {
+        self.ultima
+    }
+
+    /// Próximo evento em ordem; `None` depois que o último publicador saiu e o
+    /// restante foi entregue.
+    ///
+    /// Seguro para `tokio::select!`: um evento só sai da fila quando é
+    /// devolvido, e uma lacuna (assinante lento, `Lagged`) é detectada pela
+    /// sequência e reposta pelo diário.
+    pub async fn proximo(&mut self) -> Option<Evento> {
+        loop {
+            if let Some(ev) = self.fila.front() {
+                if ev.seq.0 <= self.ultima.0 {
+                    self.fila.pop_front();
+                    continue;
+                }
+                if ev.seq.0 == self.ultima.0 + 1 {
+                    self.ultima = ev.seq;
+                    return self.fila.pop_front();
+                }
+                // Lacuna: repõe tudo depois do último enviado a partir do diário.
+                let repostos = self.diario.lock().await.desde(self.ultima);
+                self.fila = repostos.into();
+                continue;
+            }
+            if self.encerrada {
+                return None;
+            }
+            match self.novos.recv().await {
+                Ok(ev) => self.fila.push_back(ev),
+                // A lacuna aparece no próximo evento recebido e é reposta acima.
+                Err(broadcast::error::RecvError::Lagged(_)) => {}
+                // Sem publicadores. O canal sempre guarda os últimos eventos, então
+                // qualquer descarte já apareceu como lacuna e foi reposto acima.
+                Err(broadcast::error::RecvError::Closed) => self.encerrada = true,
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod testes {
+    use std::time::Duration;
+
+    use super::*;
+
+    fn t1() -> ThreadId {
+        ThreadId("t1".into())
+    }
+
+    fn texto(t: &str) -> CorpoEvento {
+        CorpoEvento::TextoParcial { texto: t.into() }
+    }
+
+    /// Força a janela: enquanto a assinatura está entre copiar o histórico e
+    /// se inscrever, outra tarefa tenta publicar. Com o lock seguro nas duas
+    /// etapas, a publicação espera e chega pelo canal; se o lock fosse solto
+    /// no meio, o evento não estaria nem no histórico nem no canal.
+    #[tokio::test]
+    async fn evento_publicado_na_janela_entre_historico_e_inscricao_nao_se_perde() {
+        let publicador = Publicador::new(Diario::new());
+        publicador
+            .anexar(t1(), texto("antes"))
+            .await
+            .expect("anexa");
+        let outro = publicador.clone();
+        let publicacao = tokio::spawn(async move { outro.anexar(t1(), texto("na janela")).await });
+
+        let mut assinatura = publicador
+            .assinar_com_intervalo(Sequencia(0), async {
+                for _ in 0..20 {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await;
+        publicacao.await.expect("tarefa").expect("anexa");
+
+        let mut proximo = async || {
+            tokio::time::timeout(Duration::from_secs(2), assinatura.proximo())
+                .await
+                .expect("o evento da janela não pode se perder")
+        };
+        assert_eq!(
+            proximo().await.map(|e| (e.seq, e.corpo)),
+            Some((Sequencia(1), texto("antes")))
+        );
+        assert_eq!(
+            proximo().await.map(|e| (e.seq, e.corpo)),
+            Some((Sequencia(2), texto("na janela")))
+        );
+    }
+}
