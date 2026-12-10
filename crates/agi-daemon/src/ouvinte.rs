@@ -20,10 +20,18 @@ pub struct GuardaSocket {
 }
 
 impl Drop for GuardaSocket {
+    /// Remove a entrada só se ainda for a nossa **e** não houver mais listener.
+    /// Inode sozinho não basta: após `remove_file`, o sistema de arquivos pode
+    /// reaproveitar o número para o socket de outra instância viva (ABA).
     fn drop(&mut self) {
-        if let Ok(meta) = std::fs::symlink_metadata(&self.caminho)
-            && meta.dev() == self.dispositivo
-            && meta.ino() == self.inode
+        let Ok(meta) = std::fs::symlink_metadata(&self.caminho) else {
+            return;
+        };
+        if meta.dev() != self.dispositivo || meta.ino() != self.inode {
+            return;
+        }
+        if let Err(e) = std::os::unix::net::UnixStream::connect(&self.caminho)
+            && e.kind() == io::ErrorKind::ConnectionRefused
         {
             let _ = std::fs::remove_file(&self.caminho);
         }
