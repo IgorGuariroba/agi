@@ -67,6 +67,11 @@ use rusqlite::{Connection, ErrorCode, OptionalExtension, params};
 use crate::ouvinte::GuardaInstancia;
 
 /// Versão do esquema do banco (`PRAGMA user_version`).
+///
+/// Fora da garantia de compatibilidade: bancos criados antes de 264e681
+/// (ex.: pelo DDL de 955597b, sem a tabela `importacoes`) também dizem
+/// esquema 1. São produtos do desenvolvimento do M1.2 e devem ser recriados;
+/// o daemon encerra com `no such table: importacoes` e não os migra.
 const ESQUEMA: i64 = 1;
 
 const CRIAR_ESQUEMA: &str = "
