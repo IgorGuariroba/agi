@@ -254,7 +254,7 @@ fn linha_incompleta_no_fim_e_descartada_sem_panico() -> R {
     }
     // Queda no meio da escrita: a última linha ficou sem o `\n`.
     let mut f = std::fs::OpenOptions::new().append(true).open(&arquivo)?;
-    std::io::Write::write_all(&mut f, b"{\"v\":1,\"dados\":{\"seq\":2,\"thr")?;
+    std::io::Write::write_all(&mut f, b"{\"v\":1,\"dados\":{\"seq\":2,")?;
     drop(f);
 
     {

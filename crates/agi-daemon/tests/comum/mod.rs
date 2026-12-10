@@ -1,7 +1,7 @@
 //! Auxiliares compartilhados pelos testes de integração do daemon.
 #![expect(
     clippy::expect_used,
-    reason = "auxiliar de teste fora de #[test]; falhar com mensagem é o desejado"
+    reason = "apoio de teste fora de #[test]; falhar com mensagem é o desejado"
 )]
 
 use std::path::PathBuf;
@@ -13,7 +13,7 @@ static CONTADOR: AtomicU32 = AtomicU32::new(0);
 /// Diretório temporário exclusivo do teste. O nome junta pid, contador e
 /// nanossegundos; `create_dir` falha se já existir, então nada preexistente é
 /// reaproveitado nem apagado. Nome curto para o caminho do socket caber no
-/// limite de `sun_path` (~108 bytes).
+/// máximo de `sun_path` (~108 bytes).
 #[derive(Debug)]
 pub struct DirTemp(PathBuf);
 

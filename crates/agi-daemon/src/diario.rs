@@ -5,7 +5,7 @@
 //! (envelope do protocolo) num arquivo só de acréscimo, antes de o evento
 //! existir em memória, e relê o arquivo ao abrir. A linha é entregue ao kernel
 //! (sobrevive à queda do daemon), sem `fsync` por evento; durabilidade contra
-//! queda de energia e o histórico definitivo ficam com o SQLite (M1.2, ADR 0008).
+//! queda de energia e o histórico de longo prazo ficam com o SQLite (M1.2, ADR 0008).
 //!
 //! Também guarda o estado de cada **Aprovação pendente**. Regras:
 //! - só a primeira decisão vira evento, e só por [`Diario::decidir`]; anexar
