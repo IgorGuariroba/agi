@@ -1,6 +1,12 @@
 //! Diário de eventos do daemon (ADR 0010): cada evento recebe a próxima
 //! [`Sequencia`], e a UI reassina a partir da última que aplicou.
 //!
+//! Persistência: [`Diario::abrir`] grava cada evento como uma linha JSON Lines
+//! (envelope do protocolo) num arquivo só de acréscimo, antes de o evento
+//! existir em memória, e relê o arquivo ao abrir. A linha é entregue ao kernel
+//! (sobrevive à queda do daemon), sem `fsync` por evento; durabilidade contra
+//! queda de energia e o histórico definitivo ficam com o SQLite (M1.2, ADR 0008).
+//!
 //! Também guarda o estado de cada **Aprovação pendente**. Regras:
 //! - só a primeira decisão vira evento, e só por [`Diario::decidir`]; anexar
 //!   `AprovacaoDecidida` direto é recusado, para a regra não ser contornada;
@@ -10,14 +16,29 @@
 
 use std::collections::HashMap;
 use std::fmt;
+use std::fs::{File, OpenOptions};
+use std::io::{self, Read, Write};
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::Path;
 
-use agi_protocolo::{AprovacaoId, ComandoId, CorpoEvento, Decisao, Evento, Sequencia, ThreadId};
+use agi_protocolo::{
+    AprovacaoId, ComandoId, CorpoEvento, Decisao, ErroProtocolo, Evento, Sequencia, ThreadId,
+    codificar, decodificar,
+};
 
 #[derive(Debug, Default)]
 pub struct Diario {
     eventos: Vec<Evento>,
     ultima: u64,
     aprovacoes: HashMap<AprovacaoId, Aprovacao>,
+    arquivo: Option<Arquivo>,
+}
+
+#[derive(Debug)]
+struct Arquivo {
+    arquivo: File,
+    /// Tamanho até a última linha completa, para desfazer escrita parcial.
+    tamanho: u64,
 }
 
 #[derive(Debug)]
@@ -53,6 +74,13 @@ pub enum ErroDecisao {
 
 #[derive(Debug)]
 pub enum ErroDiario {
+    Io(io::Error),
+    Protocolo(ErroProtocolo),
+    /// Linha completa do arquivo que não é um evento válido na sequência.
+    Corrompido {
+        linha: usize,
+        motivo: String,
+    },
     Decisao(ErroDecisao),
     /// `AprovacaoDecidida` só entra pelo [`Diario::decidir`].
     DecisaoSoPorDecidir,
@@ -63,6 +91,11 @@ pub enum ErroDiario {
 impl fmt::Display for ErroDiario {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Io(e) => write!(f, "E/S do diário: {e}"),
+            Self::Protocolo(e) => write!(f, "{e}"),
+            Self::Corrompido { linha, motivo } => {
+                write!(f, "diário corrompido na linha {linha}: {motivo}")
+            }
             Self::Decisao(ErroDecisao::AprovacaoDesconhecida) => {
                 write!(f, "aprovação desconhecida")
             }
@@ -75,7 +108,27 @@ impl fmt::Display for ErroDiario {
     }
 }
 
-impl std::error::Error for ErroDiario {}
+impl std::error::Error for ErroDiario {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io(e) => Some(e),
+            Self::Protocolo(e) => Some(e),
+            _ => None,
+        }
+    }
+}
+
+impl From<io::Error> for ErroDiario {
+    fn from(e: io::Error) -> Self {
+        Self::Io(e)
+    }
+}
+
+impl From<ErroProtocolo> for ErroDiario {
+    fn from(e: ErroProtocolo) -> Self {
+        Self::Protocolo(e)
+    }
+}
 
 impl From<ErroDecisao> for ErroDiario {
     fn from(e: ErroDecisao) -> Self {
@@ -84,10 +137,53 @@ impl From<ErroDecisao> for ErroDiario {
 }
 
 impl Diario {
-    /// Diário só em memória.
+    /// Diário só em memória (testes; nada sobrevive ao processo).
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Abre (ou cria, com permissão 0600) o arquivo do diário e reconstrói
+    /// eventos, sequência e estado das aprovações. Uma última linha sem `\n`
+    /// (queda no meio da escrita) é descartada e truncada; uma linha completa
+    /// inválida ou fora de sequência é [`ErroDiario::Corrompido`].
+    pub fn abrir(caminho: &Path) -> Result<Self, ErroDiario> {
+        let mut arquivo = OpenOptions::new()
+            .read(true)
+            .append(true)
+            .create(true)
+            .mode(0o600)
+            .open(caminho)?;
+        let mut bytes = Vec::new();
+        arquivo.read_to_end(&mut bytes)?;
+        let completas = bytes.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
+        let tamanho = u64::try_from(completas).map_err(io::Error::other)?;
+        if completas < bytes.len() {
+            arquivo.set_len(tamanho)?;
+        }
+
+        let mut diario = Self::new();
+        for (i, linha) in bytes[..completas].split(|&b| b == b'\n').enumerate() {
+            let numero = i + 1;
+            let corrompido = |motivo: String| ErroDiario::Corrompido {
+                linha: numero,
+                motivo,
+            };
+            if linha.is_empty() {
+                continue;
+            }
+            let texto = std::str::from_utf8(linha).map_err(|e| corrompido(e.to_string()))?;
+            let evento: Evento = decodificar(texto).map_err(|e| corrompido(e.to_string()))?;
+            if evento.seq.0 != diario.ultima + 1 {
+                return Err(corrompido(format!(
+                    "sequência {} depois de {}",
+                    evento.seq.0, diario.ultima
+                )));
+            }
+            diario.aplicar(evento);
+        }
+        diario.arquivo = Some(Arquivo { arquivo, tamanho });
+        Ok(diario)
     }
 
     /// Anexa um evento com a próxima sequência (a primeira é 1).
@@ -105,7 +201,7 @@ impl Diario {
             }
             _ => {}
         }
-        Ok(self.registrar(thread, corpo))
+        self.registrar(thread, corpo)
     }
 
     /// Replay de `Assinar { desde }`: eventos com sequência maior que `seq`, em ordem.
@@ -142,19 +238,23 @@ impl Diario {
                         comando,
                         decisao,
                     },
-                );
+                )?;
                 Ok(Resultado::Registrada(seq))
             }
         }
     }
 
-    fn registrar(&mut self, thread: ThreadId, corpo: CorpoEvento) -> Sequencia {
+    /// Grava (se houver arquivo) e só então aplica: persistido antes de publicado.
+    fn registrar(&mut self, thread: ThreadId, corpo: CorpoEvento) -> Result<Sequencia, ErroDiario> {
         let evento = Evento {
             seq: Sequencia(self.ultima + 1),
             thread,
             corpo,
         };
-        self.aplicar(evento)
+        if let Some(a) = self.arquivo.as_mut() {
+            a.gravar(&codificar(&evento)?)?;
+        }
+        Ok(self.aplicar(evento))
     }
 
     /// Aplica um evento já validado ao estado em memória.
@@ -189,6 +289,22 @@ impl Diario {
             && a.estado == EstadoAprovacao::Pendente
         {
             a.estado = novo;
+        }
+    }
+}
+
+impl Arquivo {
+    fn gravar(&mut self, linha: &str) -> io::Result<()> {
+        match self.arquivo.write_all(linha.as_bytes()) {
+            Ok(()) => {
+                self.tamanho += linha.len() as u64;
+                Ok(())
+            }
+            Err(e) => {
+                // Desfaz a linha parcial para não deixar lixo no meio do arquivo.
+                let _ = self.arquivo.set_len(self.tamanho);
+                Err(e)
+            }
         }
     }
 }

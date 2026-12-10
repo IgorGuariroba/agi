@@ -1,6 +1,10 @@
 //! Seam: API pública do `Diario` (ADR 0010): sequência sem lacuna, replay e
 //! decisão idempotente de Aprovação pendente.
 
+mod comum;
+
+use comum::DirTemp;
+
 use agi_daemon::diario::{Diario, ErroDecisao, ErroDiario, Resultado};
 use agi_protocolo::{AprovacaoId, ComandoId, CorpoEvento, Decisao, Evento, Sequencia, ThreadId};
 
@@ -205,5 +209,84 @@ fn reanunciar_aprovacao_ja_decidida_nao_reabre_nem_republica() -> R {
         diario.decidir(cmd("c2"), &apr("a1"), Decisao::Recusar)?,
         Resultado::Repetida
     );
+    Ok(())
+}
+
+#[test]
+fn reabrir_o_arquivo_preserva_eventos_seqs_e_decisoes() -> R {
+    let dir = DirTemp::novo();
+    let arquivo = dir.caminho("diario.jsonl");
+    {
+        let mut diario = Diario::abrir(&arquivo)?;
+        diario.anexar(thread(), CorpoEvento::TurnoIniciado)?;
+        diario.anexar(thread(), pendente("a1"))?;
+        diario.decidir(cmd("c1"), &apr("a1"), Decisao::Aprovar)?;
+    }
+
+    let mut diario = Diario::abrir(&arquivo)?;
+
+    assert_eq!(
+        diario.desde(Sequencia(0)),
+        vec![
+            evento(1, CorpoEvento::TurnoIniciado),
+            evento(2, pendente("a1")),
+            evento(3, decidida("a1", "c1", Decisao::Aprovar)),
+        ]
+    );
+    assert_eq!(
+        diario.decidir(cmd("c2"), &apr("a1"), Decisao::Recusar)?,
+        Resultado::Repetida
+    );
+    assert_eq!(
+        diario.anexar(thread(), CorpoEvento::TurnoConcluido)?,
+        Sequencia(4)
+    );
+    Ok(())
+}
+
+#[test]
+fn linha_incompleta_no_fim_e_descartada_sem_panico() -> R {
+    let dir = DirTemp::novo();
+    let arquivo = dir.caminho("diario.jsonl");
+    {
+        let mut diario = Diario::abrir(&arquivo)?;
+        diario.anexar(thread(), CorpoEvento::TurnoIniciado)?;
+    }
+    // Queda no meio da escrita: a última linha ficou sem o `\n`.
+    let mut f = std::fs::OpenOptions::new().append(true).open(&arquivo)?;
+    std::io::Write::write_all(&mut f, b"{\"v\":1,\"dados\":{\"seq\":2,\"thr")?;
+    drop(f);
+
+    {
+        let mut diario = Diario::abrir(&arquivo)?;
+        assert_eq!(
+            diario.desde(Sequencia(0)),
+            vec![evento(1, CorpoEvento::TurnoIniciado)]
+        );
+        assert_eq!(diario.anexar(thread(), texto("depois"))?, Sequencia(2));
+    }
+    // O resto truncado não contamina o próximo evento gravado.
+    assert_eq!(
+        Diario::abrir(&arquivo)?.desde(Sequencia(0)),
+        vec![
+            evento(1, CorpoEvento::TurnoIniciado),
+            evento(2, texto("depois"))
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn linha_completa_corrompida_no_meio_e_erro_sem_panico() -> R {
+    let dir = DirTemp::novo();
+    let arquivo = dir.caminho("diario.jsonl");
+    std::fs::write(
+        &arquivo,
+        "isto não é json\n{\"v\":1,\"dados\":{\"seq\":1,\"thread\":\"t1\",\"tipo\":\"turno_iniciado\"}}\n",
+    )?;
+
+    let r = Diario::abrir(&arquivo);
+
+    assert!(matches!(r, Err(ErroDiario::Corrompido { linha: 1, .. })));
     Ok(())
 }
