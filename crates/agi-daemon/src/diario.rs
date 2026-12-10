@@ -381,7 +381,7 @@ impl Diario {
             falhar_leitura: false,
         };
         // Todas as linhas, inclusive `seq <= 0`, que o replay nunca lê.
-        for evento in ler_eventos(&diario.banco, i64::MIN, i64::MAX)? {
+        for evento in ler_todos(&diario.banco)? {
             if evento.seq.0 != diario.ultima + 1 {
                 return Err(ErroDiario::Corrompido {
                     linha: evento.seq.0,
@@ -665,15 +665,25 @@ fn conferir_esquema(versao: i64) -> Result<bool, ErroDiario> {
     }
 }
 
-/// Eventos com `depois < seq <= ate`, em ordem de sequência. Conteúdo
-/// inválido de uma linha (sequência fora do intervalo, UTF-8, JSON, envelope,
-/// sequência do evento diferente da linha) é [`ErroDiario::Corrompido`] com a
-/// `seq` da linha (0 se não couber).
+/// Eventos com `depois < seq <= ate` (replay), em ordem de sequência.
 fn ler_eventos(banco: &Connection, depois: i64, ate: i64) -> Result<Vec<Evento>, ErroDiario> {
     let mut consulta = banco.prepare_cached(
         "SELECT seq, evento FROM eventos WHERE seq > ?1 AND seq <= ?2 ORDER BY seq",
     )?;
-    let mut linhas = consulta.query([depois, ate])?;
+    ler_consulta(consulta.query([depois, ate])?)
+}
+
+/// Todas as linhas, em ordem de sequência (carga). Sem limite inferior: um
+/// predicado como `seq > i64::MIN` deixaria uma linha de fora sem falhar.
+fn ler_todos(banco: &Connection) -> Result<Vec<Evento>, ErroDiario> {
+    let mut consulta = banco.prepare_cached("SELECT seq, evento FROM eventos ORDER BY seq")?;
+    ler_consulta(consulta.query([])?)
+}
+
+/// Conteúdo inválido de uma linha (sequência fora do intervalo, UTF-8, JSON,
+/// envelope, sequência do evento diferente da linha) é
+/// [`ErroDiario::Corrompido`] com a `seq` da linha (0 se não couber).
+fn ler_consulta(mut linhas: rusqlite::Rows<'_>) -> Result<Vec<Evento>, ErroDiario> {
     let mut eventos = Vec::new();
     while let Some(linha) = linhas.next()? {
         eventos.push(ler_linha(linha.get(0)?, linha.get_ref(1)?)?);

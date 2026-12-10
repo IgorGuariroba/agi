@@ -531,6 +531,22 @@ fn linha_com_seq_zero_e_corrompida_mesmo_fora_do_replay() -> R {
     Ok(())
 }
 
+/// `i64::MIN` é o menor `seq` possível: a carga não pode ter limite
+/// inferior que o deixe de fora sem falhar.
+#[test]
+fn linha_com_seq_minimo_e_corrompida() -> R {
+    let r = reabrir_apos_dano(
+        "INSERT INTO eventos (seq, thread, evento) \
+         VALUES (-9223372036854775808, 't1', 'isto não é json')",
+    )?;
+
+    assert!(
+        matches!(r, Err(ErroDiario::Corrompido { linha: 0, .. })),
+        "{r:?}"
+    );
+    Ok(())
+}
+
 #[test]
 fn evento_com_utf8_invalido_e_corrompido_com_a_linha() -> R {
     let r = reabrir_apos_dano(
