@@ -1,7 +1,10 @@
 //! Daemon de usuário (ADR 0005): dono das Sessões, do SQLite e do socket da UI.
-//! Marco 1: esqueleto. Próximo: `provedor::claude` com o protocolo do spike.
+//! O binário só escolhe o caminho do socket; o protocolo fica em `agi_daemon::servidor`.
 
 use std::path::PathBuf;
+
+use agi_daemon::diario::Diario;
+use agi_daemon::servidor::Servidor;
 
 fn caminho_socket() -> PathBuf {
     let base = std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, PathBuf::from);
@@ -21,8 +24,5 @@ async fn main() -> std::io::Result<()> {
         agi_protocolo::VERSAO,
         sock.display()
     );
-    loop {
-        let (_conexao, _) = ouvinte.accept().await?;
-        eprintln!("UI conectada");
-    }
+    Servidor::new(Diario::new()).servir(ouvinte).await
 }
