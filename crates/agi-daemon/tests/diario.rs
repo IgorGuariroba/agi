@@ -443,6 +443,30 @@ fn arquivo_que_nao_e_sqlite_e_erro_sem_panico() -> R {
 }
 
 #[test]
+fn esquema_desconhecido_e_recusado_sem_alterar_o_banco() -> R {
+    let dir = DirTemp::novo();
+    let arquivo = dir.caminho("diario.sqlite3");
+    let banco = rusqlite::Connection::open(&arquivo).map_err(ErroDiario::Sqlite)?;
+    banco
+        .execute_batch("PRAGMA user_version = 99; CREATE TABLE futura (x INTEGER);")
+        .map_err(ErroDiario::Sqlite)?;
+    drop(banco);
+
+    let r = Diario::abrir(&arquivo);
+
+    assert!(
+        matches!(r, Err(ErroDiario::EsquemaDesconhecido { versao: 99 })),
+        "{r:?}"
+    );
+    let banco = rusqlite::Connection::open(&arquivo).map_err(ErroDiario::Sqlite)?;
+    let modo: String = banco
+        .pragma_query_value(None, "journal_mode", |r| r.get(0))
+        .map_err(ErroDiario::Sqlite)?;
+    assert_eq!(modo, "delete", "o banco de outra versão não pode virar WAL");
+    Ok(())
+}
+
+#[test]
 fn evento_ilegivel_no_banco_e_corrompido_sem_panico() -> R {
     let dir = DirTemp::novo();
     let arquivo = dir.caminho("diario.sqlite3");

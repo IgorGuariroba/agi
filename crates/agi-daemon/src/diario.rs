@@ -312,6 +312,10 @@ impl Diario {
         // Lock exclusivo mantido até fechar a conexão, tomado no primeiro
         // acesso de escrita (o `BEGIN EXCLUSIVE` em `carregar`).
         banco.pragma_update(None, "locking_mode", "EXCLUSIVE")?;
+        // Esquema conferido antes de qualquer mudança no arquivo: um banco de
+        // outra versão é recusado sem virar WAL. Reconferido sob o lock
+        // exclusivo em `carregar`.
+        conferir_esquema(banco.pragma_query_value(None, "user_version", |r| r.get(0))?)?;
         banco.pragma_update(None, "journal_mode", "WAL")?;
         banco.pragma_update(None, "synchronous", "FULL")?;
         Self::carregar(banco, legado)
@@ -321,14 +325,9 @@ impl Diario {
     /// estiver vazio e reaplica os eventos gravados.
     fn carregar(mut banco: Connection, legado: Option<&Path>) -> Result<Self, ErroDiario> {
         let tx = banco.transaction_with_behavior(rusqlite::TransactionBehavior::Exclusive)?;
-        let versao: i64 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        match versao {
-            0 => {
-                tx.execute_batch(CRIAR_ESQUEMA)?;
-                tx.pragma_update(None, "user_version", ESQUEMA)?;
-            }
-            ESQUEMA => {}
-            outra => return Err(ErroDiario::EsquemaDesconhecido { versao: outra }),
+        if conferir_esquema(tx.pragma_query_value(None, "user_version", |r| r.get(0))?)? {
+            tx.execute_batch(CRIAR_ESQUEMA)?;
+            tx.pragma_update(None, "user_version", ESQUEMA)?;
         }
         if let Some(legado) = legado {
             let vazio: bool =
@@ -590,6 +589,16 @@ impl Diario {
         {
             a.estado = novo;
         }
+    }
+}
+
+/// `true` se o banco é novo (`user_version` 0) e precisa do esquema;
+/// [`ErroDiario::EsquemaDesconhecido`] se veio de outra versão.
+fn conferir_esquema(versao: i64) -> Result<bool, ErroDiario> {
+    match versao {
+        0 => Ok(true),
+        ESQUEMA => Ok(false),
+        outra => Err(ErroDiario::EsquemaDesconhecido { versao: outra }),
     }
 }
 
