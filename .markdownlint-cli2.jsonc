@@ -1,0 +1,13 @@
+{
+  // Documentação do projeto; skills locais e build ficam de fora.
+  "globs": ["**/*.md"],
+  "ignores": ["target/**", ".agents/**", ".claude/**", "node_modules/**"],
+  "config": {
+    "default": true,
+    // Prosa em parágrafos longos; quebra de linha não é imposta.
+    "MD013": false,
+    // README começa com a imagem do ícone.
+    "MD041": false,
+    "MD033": { "allowed_elements": ["img"] }
+  }
+}

@@ -1,0 +1,21 @@
+name: Links externos
+on:
+  schedule:
+    - cron: '0 9 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  lychee:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        with:
+          tool: lychee@0.24.2
+      - name: Verificar links externos da documentação
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: lychee --no-progress '**/*.md'

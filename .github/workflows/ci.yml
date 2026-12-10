@@ -3,15 +3,22 @@ on:
   pull_request:
   push:
     branches: [master]
+  # Reusado pelo release: nenhuma tag é publicada sem o CI verde no mesmo commit.
+  workflow_call:
 permissions:
   contents: read
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   rust:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - run: rustup show active-toolchain
-      - uses: actions/cache@v4.2.3
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
@@ -30,22 +37,27 @@ jobs:
   seguranca:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: gitleaks/gitleaks-action@v2.3.9
+          persist-credentials: false
+      - uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
-          tool: cargo-deny@0.22.3
+          tool: cargo-deny@0.22.3,zizmor@1.33.1
       - name: Vulnerabilidades, licenças, banidos e origens (cargo-deny)
         run: cargo deny --locked check
+      - name: Segurança dos workflows (zizmor)
+        run: zizmor --format=github .github/workflows
   qualidade:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4.2.2
-      - uses: actions/cache@v4.2.3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
@@ -58,15 +70,21 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y pkg-config libwayland-dev libxkbcommon-dev libvulkan-dev
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
-          tool: cargo-shear@1.14.1,typos-cli@1.53.0,cargo-llvm-cov@0.6.21
+          tool: cargo-shear@1.14.1,typos-cli@1.53.0,cargo-llvm-cov@0.6.21,taplo-cli@0.10.0,lychee@0.24.2
       - name: Dependências não usadas (cargo-shear)
         run: cargo shear
       - name: Ortografia em código e configuração (typos)
         run: typos
+      - name: Formatação de TOML (taplo)
+        run: taplo fmt --check
       - name: Workflows do GitHub (actionlint)
         run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -color
+      - name: Markdown (markdownlint)
+        run: npx --yes markdownlint-cli2@0.24.2
+      - name: Links locais na documentação (lychee offline)
+        run: lychee --offline --no-progress --include-fragments '**/*.md'
       - name: Documentação sem avisos
         env:
           RUSTDOCFLAGS: -D warnings
