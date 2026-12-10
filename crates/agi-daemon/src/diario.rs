@@ -146,7 +146,7 @@ impl Diario {
     /// Abre (ou cria, com permissão 0600) o arquivo do diário e reconstrói
     /// eventos, sequência e estado das aprovações. Uma última linha sem `\n`
     /// (queda no meio da escrita) é descartada e truncada; uma linha completa
-    /// inválida ou fora de sequência é [`ErroDiario::Corrompido`].
+    /// vazia, inválida ou fora de sequência é [`ErroDiario::Corrompido`].
     pub fn abrir(caminho: &Path) -> Result<Self, ErroDiario> {
         let mut arquivo = OpenOptions::new()
             .read(true)
@@ -163,14 +163,19 @@ impl Diario {
         }
 
         let mut diario = Self::new();
-        for (i, linha) in bytes[..completas].split(|&b| b == b'\n').enumerate() {
+        // Cada trecho termina em `\n`; só o resto sem `\n` (já truncado) fica de fora.
+        for (i, trecho) in bytes[..completas]
+            .split_inclusive(|&b| b == b'\n')
+            .enumerate()
+        {
             let numero = i + 1;
             let corrompido = |motivo: String| ErroDiario::Corrompido {
                 linha: numero,
                 motivo,
             };
+            let linha = trecho.strip_suffix(b"\n").unwrap_or(trecho);
             if linha.is_empty() {
-                continue;
+                return Err(corrompido("linha vazia".into()));
             }
             let texto = std::str::from_utf8(linha).map_err(|e| corrompido(e.to_string()))?;
             let evento: Evento = decodificar(texto).map_err(|e| corrompido(e.to_string()))?;

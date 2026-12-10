@@ -290,3 +290,18 @@ fn linha_completa_corrompida_no_meio_e_erro_sem_panico() -> R {
     assert!(matches!(r, Err(ErroDiario::Corrompido { linha: 1, .. })));
     Ok(())
 }
+
+#[test]
+fn linha_vazia_completa_no_meio_e_corrompida() -> R {
+    let dir = DirTemp::novo();
+    let arquivo = dir.caminho("diario.jsonl");
+    std::fs::write(
+        &arquivo,
+        "{\"v\":1,\"dados\":{\"seq\":1,\"thread\":\"t1\",\"tipo\":\"turno_iniciado\"}}\n\n",
+    )?;
+
+    let r = Diario::abrir(&arquivo);
+
+    assert!(matches!(r, Err(ErroDiario::Corrompido { linha: 2, .. })));
+    Ok(())
+}
