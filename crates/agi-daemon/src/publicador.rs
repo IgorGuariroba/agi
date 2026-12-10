@@ -109,7 +109,7 @@ impl Publicador {
 
 /// Fluxo de eventos de uma assinatura.
 ///
-/// Guarda o diário (referência forte) para repor o que o canal descartou
+/// Guarda o diário (referência forte) para buscar o que o canal descartou
 /// mesmo depois que o último [`Publicador`] saiu: aí o canal fecha, a
 /// assinatura entrega tudo o que falta do diário e só então termina. O diário
 /// (e o lock do arquivo) vive enquanto houver assinatura.

@@ -71,7 +71,7 @@ async fn atender(conexao: UnixStream, publicador: &Publicador) -> io::Result<()>
 }
 
 /// EOF do cliente (ele fechou a escrita): entrega o que já existia até agora
-/// (replay em curso e eventos já aceitos) e só então fecha a escrita.
+/// (replay pendente e eventos já aceitos) e só então fecha a escrita.
 async fn encerrar(
     mut escrita: OwnedWriteHalf,
     assinatura: Option<Assinatura>,

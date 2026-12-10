@@ -322,7 +322,7 @@ async fn assinante_lento_alem_do_canal_recebe_tudo_pelo_replay() {
 }
 
 #[tokio::test]
-async fn shutdown_de_escrita_do_cliente_nao_corta_o_replay_em_curso() {
+async fn shutdown_de_escrita_do_cliente_nao_corta_o_replay_pendente() {
     // ~5 KB por evento: os 100 (~500 KB) não cabem no buffer do socket, então
     // o servidor ainda está no meio do replay quando vê o EOF do cliente.
     let grande = |i: u64| texto(&format!("t{i}-{}", "x".repeat(5000)));
