@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Roadmap do agi",
+  "type": "object",
+  "required": ["projeto", "atualizado_em", "fases"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "projeto": { "type": "string" },
+    "atualizado_em": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+    "legenda": { "type": "object" },
+    "fases": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "titulo", "itens"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string" },
+          "titulo": { "type": "string" },
+          "refs": { "$ref": "#/$defs/lista" },
+          "itens": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "titulo", "status"],
+              "additionalProperties": false,
+              "properties": {
+                "id": { "type": "string" },
+                "titulo": { "type": "string" },
+                "status": { "enum": ["feito", "em_andamento", "a_fazer", "bloqueado", "adiado"] },
+                "refs": { "$ref": "#/$defs/lista" },
+                "depende_de": { "$ref": "#/$defs/lista" },
+                "bloqueio": { "type": "string" },
+                "notas": { "type": "string" }
+              },
+              "if": { "properties": { "status": { "const": "bloqueado" } } },
+              "then": { "required": ["bloqueio"] }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": { "lista": { "type": "array", "items": { "type": "string" } } }
+}
