@@ -9,6 +9,7 @@
 //! para o `--resume` continuar a conversa nele.
 //! Com [`Diario::abrir`], o banco usa WAL com `synchronous=FULL` e lock
 //! exclusivo: duas instâncias do daemon nunca escrevem no mesmo histórico.
+//! Criação e abertura passam em série por um flock em `<banco>.abertura`.
 //! `FULL` faz `fsync` do WAL a cada commit, para o evento confirmado
 //! sobreviver também a queda de energia; com `NORMAL`, o último commit pode
 //! se perder nesse caso. Os testes só cobrem a queda do processo (SIGKILL),
@@ -308,6 +309,12 @@ impl Diario {
     }
 
     fn abrir_com(caminho: &Path, legado: Option<&Path>) -> Result<Self, ErroDiario> {
+        // Criação e abertura em série, entre threads e processos, até o lock
+        // exclusivo do SQLite ser tomado em `carregar`: sem isso, outra
+        // abertura no mesmo processo poderia tomar o lock enquanto o
+        // descritor da criação abaixo ainda existe, e fechá-lo soltaria os
+        // locks POSIX do processo no arquivo.
+        let _abertura = travar_abertura(caminho)?;
         // Cria o arquivo vazio com 0600 antes do SQLite, que usaria 0644; o
         // SQLite copia essa permissão para o `-wal`. Só cria: um arquivo que
         // já existe é aberto apenas pelo SQLite. Fechar um descritor próprio
@@ -320,7 +327,11 @@ impl Diario {
             .mode(0o600)
             .open(caminho)
         {
-            Ok(_) => {}
+            Ok(criado) => {
+                #[cfg(test)]
+                APOS_CRIAR.take().into_iter().for_each(|f| f());
+                drop(criado);
+            }
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
             Err(e) => return Err(e.into()),
         }
@@ -615,6 +626,24 @@ impl Diario {
     }
 }
 
+/// flock exclusivo em `<banco>.abertura`, esperando quem estiver abrindo o
+/// mesmo banco. O flock vale por descrição de arquivo aberto, então também
+/// serializa threads do mesmo processo; fechar este descritor não afeta os
+/// locks POSIX do banco, que é outro inode. O arquivo não é removido
+/// (apagá-lo reabriria a corrida).
+fn travar_abertura(caminho: &Path) -> io::Result<File> {
+    let mut nome = caminho.as_os_str().to_owned();
+    nome.push(".abertura");
+    let arquivo = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(Path::new(&nome))?;
+    arquivo.lock()?;
+    Ok(arquivo)
+}
+
 /// `true` se o banco é novo (`user_version` 0) e precisa do esquema;
 /// [`ErroDiario::EsquemaDesconhecido`] se veio de outra versão.
 fn conferir_esquema(versao: i64) -> Result<bool, ErroDiario> {
@@ -712,6 +741,14 @@ fn importar_legado(tx: &rusqlite::Transaction<'_>, legado: &Path) -> Result<(), 
         ])?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Costura de teste: roda em [`Diario::abrir`] logo depois de criar o
+    /// arquivo, com o descritor da criação ainda aberto.
+    static APOS_CRIAR: std::cell::Cell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::Cell::new(None) };
 }
 
 /// Erro que o SQLite devolve quando o `fsync` do WAL falha.
@@ -814,6 +851,83 @@ mod testes {
 
     fn t1() -> ThreadId {
         ThreadId("t1".into())
+    }
+
+    const VAR_FILHO_TENTA: &str = "AGI_TESTE_UNID_FILHO_TENTA";
+
+    /// Processo filho: só tenta abrir o diário e diz se conseguiu.
+    #[test]
+    #[ignore = "processo filho do teste de criação concorrente"]
+    fn filho_tenta_abrir_o_diario() -> Result<(), ErroDiario> {
+        use std::io::Write;
+
+        let Some(caminho) = std::env::var_os(VAR_FILHO_TENTA) else {
+            return Ok(());
+        };
+        let resposta = match Diario::abrir(Path::new(&caminho)) {
+            Ok(_) => "AGI_FILHO_ABRIU".to_owned(),
+            Err(ErroDiario::EmUso) => "AGI_FILHO_EM_USO".to_owned(),
+            Err(e) => format!("AGI_FILHO_ERRO {e}"),
+        };
+        writeln!(std::io::stdout(), "{resposta}")?;
+        Ok(())
+    }
+
+    /// Resultado de outro processo tentar abrir o diário em `arquivo`.
+    fn outro_processo_tenta_abrir(arquivo: &Path) -> io::Result<String> {
+        let saida = std::process::Command::new(std::env::current_exe()?)
+            .args([
+                "--ignored",
+                "--exact",
+                "diario::testes::filho_tenta_abrir_o_diario",
+                "--nocapture",
+            ])
+            .env(VAR_FILHO_TENTA, arquivo)
+            .stderr(std::process::Stdio::null())
+            .output()?;
+        Ok(String::from_utf8_lossy(&saida.stdout)
+            .lines()
+            .find(|l| l.starts_with("AGI_FILHO_"))
+            .unwrap_or("sem resposta do filho")
+            .to_owned())
+    }
+
+    /// Criação concorrente no mesmo processo: A cria o arquivo e é suspensa
+    /// com o descritor da criação aberto; B abre e toma o lock do SQLite.
+    /// Fechar o descritor de A solta os locks POSIX do processo no inode, e
+    /// outra instância abriria o mesmo histórico. B tem que esperar A.
+    #[test]
+    fn criacao_concorrente_no_mesmo_processo_nao_solta_o_lock() -> Result<(), ErroDiario> {
+        let dir = DirTemp::novo("criacao");
+        let arquivo = dir.arquivo();
+        let segunda = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let (abriu, aberta) = std::sync::mpsc::channel();
+        let (caminho, guardar) = (arquivo.clone(), std::sync::Arc::clone(&segunda));
+        APOS_CRIAR.set(Some(Box::new(move || {
+            let b = std::thread::spawn(move || {
+                let r = Diario::abrir(&caminho);
+                let _ = abriu.send(());
+                r
+            });
+            // Sem a serialização, B termina aqui dentro; com ela, B espera A.
+            let _ = aberta.recv_timeout(std::time::Duration::from_millis(500));
+            *guardar.lock().expect("mutex") = Some(b);
+        })));
+
+        let primeira = Diario::abrir(&arquivo);
+
+        let fora = outro_processo_tenta_abrir(&arquivo)?;
+        let b = segunda.lock().expect("mutex").take().expect("B rodou");
+        let segunda = b.join().expect("thread B");
+        assert_eq!(
+            fora, "AGI_FILHO_EM_USO",
+            "outra instância abriu o histórico"
+        );
+        assert!(
+            primeira.is_ok() != segunda.is_ok(),
+            "só uma abertura vale: {primeira:?} {segunda:?}"
+        );
+        Ok(())
     }
 
     /// Um `INSERT` que falha (aqui, tabela removida por fora) não pode
