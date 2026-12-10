@@ -6,9 +6,16 @@ publish.workspace = true
 
 [dependencies]
 agi-protocolo.workspace = true
-eframe = { version = "0.33", default-features = false, features = ["wgpu", "wayland", "default_fonts"] }
+eframe = { version = "0.33", default-features = false, features = [
+  "wgpu",
+  "wayland",
+  "default_fonts",
+] }
 # eframe sem default-features não liga nenhum backend do wgpu; Vulkan no Linux.
-wgpu = { version = "27", default-features = false, features = ["vulkan", "wgsl"] }
+wgpu = { version = "27", default-features = false, features = [
+  "vulkan",
+  "wgsl",
+] }
 
 [lints]
 workspace = true

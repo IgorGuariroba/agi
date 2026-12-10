@@ -21,3 +21,8 @@ else
     gitleaks git --staged --redact
 fi
 cargo fmt --check
+# TOMLs alterados (Cargo.lock é gerado e fica de fora).
+mapfile -t tomls < <(git diff --cached --name-only --diff-filter=ACMRT -- '*.toml' ':!Cargo.lock')
+if ((${#tomls[@]})); then
+    taplo fmt --check "${tomls[@]}"
+fi

@@ -11,12 +11,20 @@ Em emergência, prefixe apenas o comando necessário com `AGI_HOOKS_EMERGENCIA=1
 Lints do workspace (`[workspace.lints]` no `Cargo.toml`): `clippy::pedantic`, `unsafe_code` proibido, `unwrap`/`expect` só em testes. O CI trata todo aviso como erro.
 
 | Verificação | Local (hook) | CI |
-|---|---|---|
+| --- | --- | --- |
 | Formatação (`cargo fmt`) | pre-commit | `rust` |
 | Clippy + pedantic, `-D warnings` | pre-push | `rust` |
 | Testes | pre-push | `rust` |
 | Dependências não usadas (`cargo shear`) | pre-push | `qualidade` |
 | Ortografia em código (`typos`) | pre-push | `qualidade` |
+| Formatação de TOML (`taplo`) | pre-commit | `qualidade` |
 | Workflows (`actionlint`), docs sem avisos, cobertura | — | `qualidade` |
+| Markdown (`markdownlint`) e links locais (`lychee --offline`) | — | `qualidade` |
+| Segurança dos workflows (`zizmor`) | — | `seguranca` |
+| Links externos (`lychee`) | — | semanal (`links.yml`) |
 | Segredos (`gitleaks`) | pre-commit | `seguranca` |
 | Vulnerabilidades, licenças, banidos (`cargo deny`) | — | `seguranca` |
+
+## Release
+
+Uma tag `v*` roda o CI completo no mesmo commit; só se ele passar o release é publicado, com `.tar.gz`, `sha256` e atestado de origem (verifique com `gh attestation verify <arquivo> -R IgorGuariroba/agi`). Actions ficam fixadas por SHA e o Dependabot abre PRs semanais agrupados.
