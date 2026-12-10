@@ -45,7 +45,7 @@ struct Arquivo {
     inutilizavel: bool,
 }
 
-/// Onde as linhas são gravadas. Costura interna para simular falha de E/S nos testes.
+/// Onde as linhas são gravadas. Costura interna para provocar falha de E/S nos testes.
 trait Midia: fmt::Debug + Send {
     fn acrescentar(&mut self, bytes: &[u8]) -> io::Result<()>;
     fn truncar(&mut self, tamanho: u64) -> io::Result<()>;

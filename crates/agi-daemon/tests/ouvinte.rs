@@ -124,3 +124,73 @@ async fn ao_encerrar_a_entrada_do_socket_e_removida() {
 
     assert!(!caminho.exists());
 }
+
+#[tokio::test]
+async fn guarda_nao_apaga_socket_que_nao_e_o_dela() {
+    let dir = DirTemp::novo();
+    let caminho = dir.caminho("d.sock");
+    let (ouvinte, guarda) = ouvinte::abrir(&caminho).await.expect("abre");
+    drop(ouvinte);
+    // Outra instância tomou o caminho depois (ex.: alguém apagou o nosso).
+    std::fs::remove_file(&caminho).expect("remove");
+    let outra = std::os::unix::net::UnixListener::bind(&caminho).expect("outra");
+
+    drop(guarda);
+
+    assert!(caminho.exists(), "o socket da outra instância continua");
+    std::os::unix::net::UnixStream::connect(&caminho).expect("outra acessível");
+    drop(outra);
+}
+
+#[tokio::test]
+async fn erro_de_conexao_que_nao_e_recusa_nao_remove_o_socket() {
+    let dir = DirTemp::novo();
+    let caminho = dir.caminho("d.sock");
+    drop(std::os::unix::net::UnixListener::bind(&caminho).expect("socket"));
+    // Sem permissão de escrita no socket, connect falha com EACCES, não ECONNREFUSED.
+    std::fs::set_permissions(&caminho, std::fs::Permissions::from_mode(0o000)).expect("chmod");
+
+    let r = ouvinte::abrir(&caminho).await;
+
+    assert!(
+        matches!(&r, Err(e) if e.kind() == ErrorKind::PermissionDenied),
+        "{r:?}"
+    );
+    assert!(caminho.exists());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn duas_aberturas_simultaneas_sobre_orfao_so_uma_vence() {
+    for _ in 0..50 {
+        let dir = DirTemp::novo();
+        let caminho = dir.caminho("d.sock");
+        drop(std::os::unix::net::UnixListener::bind(&caminho).expect("órfão"));
+        let barreira = std::sync::Arc::new(tokio::sync::Barrier::new(2));
+        let tarefas: Vec<_> = (0..2)
+            .map(|_| {
+                let caminho = caminho.clone();
+                let barreira = std::sync::Arc::clone(&barreira);
+                tokio::spawn(async move {
+                    barreira.wait().await;
+                    ouvinte::abrir(&caminho).await
+                })
+            })
+            .collect();
+        let mut vencedoras = Vec::new();
+        let mut perdedoras = 0;
+        for t in tarefas {
+            match t.await.expect("tarefa") {
+                Ok(v) => vencedoras.push(v),
+                Err(e) => {
+                    assert_eq!(e.kind(), ErrorKind::AddrInUse, "{e}");
+                    perdedoras += 1;
+                }
+            }
+        }
+
+        assert_eq!((vencedoras.len(), perdedoras), (1, 1));
+        tokio::net::UnixStream::connect(&caminho)
+            .await
+            .expect("a vencedora continua acessível");
+    }
+}

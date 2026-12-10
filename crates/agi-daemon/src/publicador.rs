@@ -123,7 +123,7 @@ impl Assinatura {
                     return self.fila.pop_front();
                 }
                 // Lacuna: repõe tudo depois do último enviado a partir do diário.
-                // Sem publicador não há diário para repor: a assinatura termina.
+                // Sem publicador não há diário de onde buscar: a assinatura termina.
                 let estado = self.estado.upgrade()?;
                 let repostos = estado.diario.lock().await.desde(self.ultima);
                 self.fila = repostos.into();
