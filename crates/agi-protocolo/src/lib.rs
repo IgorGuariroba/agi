@@ -1,8 +1,106 @@
 //! Contrato entre `agi-daemon` e `agi-ui` (ADR 0010): JSON Lines sobre socket Unix.
+//!
+//! Cada linha é um envelope versionado `{"v":1,"dados":{...}}` terminado em `\n`.
 
+use std::fmt;
+
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 pub const VERSAO: u32 = 1;
+
+/// Tipo que trafega no socket: [`Comando`] (UI → daemon) ou [`Evento`] (daemon → UI).
+///
+/// Selado: só os tipos do protocolo, cuja serialização nunca falha (chaves de
+/// mapa são sempre texto), podem ser codificados.
+pub trait Mensagem: Serialize + DeserializeOwned + selado::Selado {}
+
+impl Mensagem for Comando {}
+impl Mensagem for Evento {}
+
+mod selado {
+    pub trait Selado {}
+    impl Selado for super::Comando {}
+    impl Selado for super::Evento {}
+}
+
+#[derive(Serialize)]
+struct EnvelopeSaida<'a, T> {
+    v: u32,
+    dados: &'a T,
+}
+
+#[derive(Deserialize)]
+struct Cabecalho {
+    v: u32,
+}
+
+#[derive(Deserialize)]
+struct EnvelopeEntrada<T> {
+    dados: T,
+}
+
+/// Codifica uma mensagem como uma linha JSON Lines, terminada em `\n`.
+#[must_use]
+pub fn codificar<T: Mensagem>(mensagem: &T) -> String {
+    let envelope = EnvelopeSaida {
+        v: VERSAO,
+        dados: mensagem,
+    };
+    #[expect(
+        clippy::expect_used,
+        reason = "Mensagem é selado: Comando e Evento só têm chaves de texto, então serializar não falha"
+    )]
+    let mut linha = serde_json::to_string(&envelope).expect("mensagem do protocolo serializável");
+    linha.push('\n');
+    linha
+}
+
+/// Decodifica uma linha. A versão é conferida antes do conteúdo, então uma
+/// linha de outra versão é recusada mesmo que `dados` tenha outro formato.
+pub fn decodificar<T: Mensagem>(linha: &str) -> Result<T, ErroProtocolo> {
+    let Cabecalho { v } = serde_json::from_str(linha)?;
+    if v != VERSAO {
+        return Err(ErroProtocolo::VersaoIncompativel { recebida: v });
+    }
+    let EnvelopeEntrada { dados } = serde_json::from_str(linha)?;
+    Ok(dados)
+}
+
+#[derive(Debug)]
+pub enum ErroProtocolo {
+    /// Linha que não é JSON ou não tem o formato esperado.
+    Json(serde_json::Error),
+    /// Envelope com versão diferente de [`VERSAO`].
+    VersaoIncompativel { recebida: u32 },
+}
+
+impl fmt::Display for ErroProtocolo {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Json(e) => write!(f, "linha inválida do protocolo: {e}"),
+            Self::VersaoIncompativel { recebida } => write!(
+                f,
+                "versão do protocolo incompatível: recebida {recebida}, esperada {VERSAO}"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for ErroProtocolo {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Json(e) => Some(e),
+            Self::VersaoIncompativel { .. } => None,
+        }
+    }
+}
+
+impl From<serde_json::Error> for ErroProtocolo {
+    fn from(e: serde_json::Error) -> Self {
+        Self::Json(e)
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Sequencia(pub u64);
@@ -66,8 +164,11 @@ pub enum CorpoEvento {
         ferramenta: String,
         entrada: serde_json::Value,
     },
+    /// Só a primeira decisão de cada aprovação vira evento (ADR 0010).
     AprovacaoDecidida {
         aprovacao: AprovacaoId,
+        /// Comando que tomou a decisão, para rastrear quem decidiu.
+        comando: ComandoId,
         decisao: Decisao,
     },
     AprovacaoCancelada {
