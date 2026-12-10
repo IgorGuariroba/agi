@@ -4,6 +4,10 @@
 //! Linhas inválidas (JSON, versão ou UTF-8) e decisões recusadas vão para o
 //! log e não derrubam a conexão. Quando o cliente fecha a escrita (EOF), o
 //! que já existia é entregue antes de fechar a escrita do lado do daemon.
+//!
+//! Se o replay do diário falha (no `Assinar` ou ao repor um assinante lento),
+//! a conexão é fechada: é o aviso, sem mudar o protocolo, para a UI
+//! reconectar e reassinar desde a última sequência que aplicou.
 
 use std::io;
 
@@ -12,7 +16,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::unix::OwnedWriteHalf;
 use tokio::net::{UnixListener, UnixStream};
 
-use crate::diario::Resultado;
+use crate::diario::{ErroDiario, Resultado};
 use crate::publicador::{Assinatura, Publicador};
 
 #[derive(Debug)]
@@ -52,13 +56,13 @@ async fn atender(conexao: UnixStream, publicador: &Publicador) -> io::Result<()>
                 if lidos? == 0 {
                     return encerrar(escrita, assinatura, publicador).await;
                 }
-                if let Some(nova) = tratar(&linha, publicador).await {
+                if let Some(nova) = tratar(&linha, publicador).await? {
                     assinatura = Some(nova);
                 }
                 linha.clear();
             }
             evento = proximo(assinatura.as_mut()), if assinatura.is_some() => {
-                match evento {
+                match evento.map_err(io::Error::other)? {
                     Some(ev) => {
                         let saida = codificar(&ev).map_err(io::Error::other)?;
                         escrita.write_all(saida.as_bytes()).await?;
@@ -80,7 +84,7 @@ async fn encerrar(
     if let Some(mut a) = assinatura {
         let alvo = publicador.ultima().await;
         while a.ultima().0 < alvo.0
-            && let Some(ev) = a.proximo().await
+            && let Some(ev) = a.proximo().await.map_err(io::Error::other)?
         {
             let saida = codificar(&ev).map_err(io::Error::other)?;
             escrita.write_all(saida.as_bytes()).await?;
@@ -89,7 +93,9 @@ async fn encerrar(
     escrita.shutdown().await
 }
 
-async fn proximo(assinatura: Option<&mut Assinatura>) -> Option<agi_protocolo::Evento> {
+async fn proximo(
+    assinatura: Option<&mut Assinatura>,
+) -> Result<Option<agi_protocolo::Evento>, ErroDiario> {
     match assinatura {
         Some(a) => a.proximo().await,
         None => std::future::pending().await,
@@ -97,20 +103,27 @@ async fn proximo(assinatura: Option<&mut Assinatura>) -> Option<agi_protocolo::E
 }
 
 /// Trata uma linha recebida; devolve a nova assinatura se for `Assinar`.
-async fn tratar(bytes: &[u8], publicador: &Publicador) -> Option<Assinatura> {
+/// Erro só quando o replay do `Assinar` falha: a conexão deve ser fechada.
+async fn tratar(bytes: &[u8], publicador: &Publicador) -> io::Result<Option<Assinatura>> {
     let Ok(texto) = std::str::from_utf8(bytes) else {
         eprintln!("linha descartada: não é UTF-8 válido");
-        return None;
+        return Ok(None);
     };
     let comando = match decodificar::<Comando>(texto) {
         Ok(c) => c,
         Err(e) => {
             eprintln!("comando ignorado: {e}");
-            return None;
+            return Ok(None);
         }
     };
     match comando {
-        Comando::Assinar { desde } => return Some(publicador.assinar(desde).await),
+        Comando::Assinar { desde } => {
+            let assinatura = publicador
+                .assinar(desde)
+                .await
+                .map_err(|e| io::Error::other(format!("replay desde {} falhou: {e}", desde.0)))?;
+            return Ok(Some(assinatura));
+        }
         Comando::Decidir {
             comando,
             aprovacao,
@@ -124,5 +137,128 @@ async fn tratar(bytes: &[u8], publicador: &Publicador) -> Option<Assinatura> {
             eprintln!("comando ainda não suportado: {comando:?}");
         }
     }
-    None
+    Ok(None)
+}
+
+#[cfg(test)]
+mod testes {
+    use std::time::Duration;
+
+    use agi_protocolo::{CorpoEvento, Evento, Sequencia, ThreadId};
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
+    use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
+
+    use super::*;
+    use crate::diario::Diario;
+
+    fn t1() -> ThreadId {
+        ThreadId("t1".into())
+    }
+
+    /// Liga `atender` a um par de sockets e devolve o lado da UI.
+    fn conectar(
+        publicador: &Publicador,
+    ) -> (
+        Lines<BufReader<OwnedReadHalf>>,
+        OwnedWriteHalf,
+        tokio::task::JoinHandle<io::Result<()>>,
+    ) {
+        let (ui, daemon) = UnixStream::pair().expect("par de sockets");
+        let publicador = publicador.clone();
+        let tarefa = tokio::spawn(async move { atender(daemon, &publicador).await });
+        let (leitura, escrita) = ui.into_split();
+        (BufReader::new(leitura).lines(), escrita, tarefa)
+    }
+
+    async fn assinar(escrita: &mut OwnedWriteHalf, desde: u64) {
+        let linha = codificar(&Comando::Assinar {
+            desde: Sequencia(desde),
+        })
+        .expect("codifica");
+        escrita.write_all(linha.as_bytes()).await.expect("envia");
+    }
+
+    async fn proxima_linha(linhas: &mut Lines<BufReader<OwnedReadHalf>>) -> Option<String> {
+        tokio::time::timeout(Duration::from_secs(2), linhas.next_line())
+            .await
+            .expect("a UI não pode ficar esperando sem saber que a assinatura acabou")
+            // Fechamento com erro (ex.: ECONNRESET) também avisa a UI.
+            .unwrap_or(None)
+    }
+
+    /// O `INSERT` do evento 2 persistiu, mas anexar devolveu `Indeterminado`:
+    /// até reabrir, nada além da última sequência confirmada em memória sai
+    /// pelo socket, nem no replay de uma assinatura nova.
+    #[tokio::test]
+    async fn assinatura_nova_nao_recebe_evento_de_gravacao_indeterminada() {
+        let publicador = Publicador::new(Diario::em_memoria().expect("diário em memória"));
+        publicador
+            .anexar(t1(), CorpoEvento::TurnoIniciado)
+            .await
+            .expect("anexa");
+        publicador.diario().lock().await.falhar_apos_gravar = true;
+        let r = publicador.anexar(t1(), CorpoEvento::TurnoConcluido).await;
+        assert!(
+            matches!(
+                r,
+                Err(ErroDiario::Indeterminado {
+                    seq: Sequencia(2),
+                    ..
+                })
+            ),
+            "{r:?}"
+        );
+        let (mut linhas, mut escrita, _tarefa) = conectar(&publicador);
+
+        assinar(&mut escrita, 1).await;
+
+        let nada = tokio::time::timeout(Duration::from_millis(500), linhas.next_line()).await;
+        assert!(nada.is_err(), "evento não confirmado entregue: {nada:?}");
+    }
+
+    #[tokio::test]
+    async fn replay_que_falha_no_assinar_fecha_a_conexao() {
+        let publicador = Publicador::new(Diario::em_memoria().expect("diário em memória"));
+        publicador
+            .anexar(t1(), CorpoEvento::TurnoIniciado)
+            .await
+            .expect("anexa");
+        publicador.diario().lock().await.falhar_leitura = true;
+        let (mut linhas, mut escrita, tarefa) = conectar(&publicador);
+
+        assinar(&mut escrita, 0).await;
+
+        assert_eq!(proxima_linha(&mut linhas).await, None);
+        assert!(tarefa.await.expect("tarefa").is_err());
+    }
+
+    #[tokio::test]
+    async fn replay_que_falha_para_assinante_lento_fecha_a_conexao() {
+        let publicador =
+            Publicador::com_capacidade(Diario::em_memoria().expect("diário em memória"), 1);
+        publicador
+            .anexar(t1(), CorpoEvento::TurnoIniciado)
+            .await
+            .expect("anexa");
+        let (mut linhas, mut escrita, tarefa) = conectar(&publicador);
+        assinar(&mut escrita, 0).await;
+        let primeira = proxima_linha(&mut linhas).await.expect("evento 1");
+        assert_eq!(
+            decodificar::<Evento>(&primeira).expect("evento").seq,
+            Sequencia(1)
+        );
+        publicador.diario().lock().await.falhar_leitura = true;
+
+        // Sem ceder a vez (runtime de uma thread), três eventos estouram o
+        // canal de 1: a lacuna só se fecha pelo replay, que falha.
+        for _ in 0..3 {
+            publicador
+                .anexar(t1(), CorpoEvento::TurnoConcluido)
+                .await
+                .expect("anexa");
+        }
+
+        assert_eq!(proxima_linha(&mut linhas).await, None);
+        assert!(tarefa.await.expect("tarefa").is_err());
+    }
 }

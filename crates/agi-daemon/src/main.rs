@@ -3,13 +3,10 @@
 //! para encerrar; o protocolo fica em `agi_daemon::servidor`.
 
 use std::env;
-use std::os::unix::fs::DirBuilderExt;
 use std::process::ExitCode;
 
-use agi_daemon::caminhos::{caminho_diario, caminho_socket};
-use agi_daemon::diario::Diario;
-use agi_daemon::ouvinte;
-use agi_daemon::publicador::Publicador;
+use agi_daemon::caminhos::{caminho_diario, caminho_diario_legado, caminho_socket};
+use agi_daemon::inicio::{Iniciado, iniciar};
 use agi_daemon::servidor::Servidor;
 use tokio::signal::unix::{SignalKind, signal};
 
@@ -27,15 +24,13 @@ async fn main() -> ExitCode {
 async fn rodar() -> Result<(), Box<dyn std::error::Error>> {
     let sock = caminho_socket(env::var_os("XDG_RUNTIME_DIR"))?;
     let arquivo = caminho_diario(env::var_os("XDG_STATE_HOME"), env::var_os("HOME"))?;
-    if let Some(dir) = arquivo.parent() {
-        std::fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(dir)?;
-    }
-    let publicador = Publicador::new(Diario::abrir(&arquivo)?);
+    let legado = caminho_diario_legado(env::var_os("XDG_STATE_HOME"), env::var_os("HOME"))?;
     // A guarda remove o socket quando `rodar` termina.
-    let (ouvinte, _guarda) = ouvinte::abrir(&sock).await?;
+    let Iniciado {
+        publicador,
+        ouvinte,
+        guarda: _guarda,
+    } = iniciar(&sock, &arquivo, &legado).await?;
     eprintln!(
         "agi-daemon v{} ouvindo em {}",
         agi_protocolo::VERSAO,

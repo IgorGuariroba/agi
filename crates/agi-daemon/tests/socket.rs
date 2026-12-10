@@ -67,11 +67,16 @@ fn decidida(seq: u64, aprovacao: &str, comando: &str, decisao: Decisao) -> Event
 struct Daemon {
     dir: DirTemp,
     publicador: Publicador,
+    servidor: tokio::task::JoinHandle<std::io::Result<()>>,
 }
 
 impl Daemon {
     async fn subir(corpos: Vec<CorpoEvento>) -> Self {
-        Self::subir_com(Publicador::new(Diario::new()), corpos).await
+        Self::subir_com(
+            Publicador::new(Diario::em_memoria().expect("diário em memória")),
+            corpos,
+        )
+        .await
     }
 
     async fn subir_com(publicador: Publicador, corpos: Vec<CorpoEvento>) -> Self {
@@ -80,8 +85,19 @@ impl Daemon {
         }
         let dir = DirTemp::novo();
         let ouvinte = UnixListener::bind(dir.caminho("d.sock")).expect("bind");
-        tokio::spawn(Servidor::new(publicador.clone()).servir(ouvinte));
-        Self { dir, publicador }
+        let servidor = tokio::spawn(Servidor::new(publicador.clone()).servir(ouvinte));
+        Self {
+            dir,
+            publicador,
+            servidor,
+        }
+    }
+
+    /// Para o daemon (sem conexões abertas): sem servidor nem publicador, o
+    /// diário fecha e libera o lock.
+    async fn derrubar(self) {
+        self.servidor.abort();
+        let _ = self.servidor.await;
     }
 
     async fn conectar(&self) -> Cliente {
@@ -119,12 +135,15 @@ impl Cliente {
     }
 
     async fn receber(&mut self) -> Evento {
-        let linha = tokio::time::timeout(Duration::from_secs(5), self.linhas.next_line())
+        decodificar(&self.receber_linha().await).expect("evento válido")
+    }
+
+    async fn receber_linha(&mut self) -> String {
+        tokio::time::timeout(Duration::from_secs(5), self.linhas.next_line())
             .await
             .expect("evento dentro do prazo")
             .expect("ler linha")
-            .expect("conexão aberta");
-        decodificar(&linha).expect("evento válido")
+            .expect("conexão aberta")
     }
 }
 
@@ -231,7 +250,7 @@ async fn linha_com_utf8_invalido_e_descartada_sem_fechar_a_conexao() {
 async fn decisoes_no_meio_do_replay(capacidade: usize) {
     let pendentes = (0..100).map(|i| pendente(&format!("a{i}"))).collect();
     let daemon = Daemon::subir_com(
-        Publicador::com_capacidade(Diario::new(), capacidade),
+        Publicador::com_capacidade(Diario::em_memoria().expect("diário em memória"), capacidade),
         pendentes,
     )
     .await;
@@ -299,7 +318,7 @@ async fn decisoes_no_meio_do_replay_com_canal_estourado_sem_lacuna_nem_duplicata
 #[tokio::test]
 async fn assinante_lento_alem_do_canal_recebe_tudo_pelo_replay() {
     let daemon = Daemon::subir_com(
-        Publicador::com_capacidade(Diario::new(), 2),
+        Publicador::com_capacidade(Diario::em_memoria().expect("diário em memória"), 2),
         vec![CorpoEvento::TurnoIniciado],
     )
     .await;
@@ -360,4 +379,61 @@ async fn shutdown_depois_de_receber_tudo_recebe_eof_sem_esperar_evento_novo() {
         .expect("EOF dentro do prazo")
         .expect("ler");
     assert_eq!(fim, None);
+}
+
+#[tokio::test]
+async fn historico_sobrevive_a_reinicializacao_do_daemon() {
+    let estado = DirTemp::novo();
+    let arquivo = estado.caminho("diario.sqlite3");
+    let abrir = || Publicador::new(Diario::abrir(&arquivo).expect("abre o diário"));
+    let primeiro = Daemon::subir_com(
+        abrir(),
+        vec![CorpoEvento::TurnoIniciado, texto("olá"), pendente("a1")],
+    )
+    .await;
+    primeiro.derrubar().await;
+
+    let segundo = Daemon::subir_com(abrir(), vec![]).await;
+    let mut ui = segundo.conectar().await;
+    ui.assinar(0).await;
+
+    assert_eq!(ui.receber().await, evento(1, CorpoEvento::TurnoIniciado));
+    assert_eq!(ui.receber().await, evento(2, texto("olá")));
+    assert_eq!(ui.receber().await, evento(3, pendente("a1")));
+    // A Aprovação pendente continua pendente depois do reinício (ADR 0009).
+    ui.enviar(&decidir("c1", "a1", Decisao::Aprovar)).await;
+    assert_eq!(
+        ui.receber().await,
+        decidida(4, "a1", "c1", Decisao::Aprovar)
+    );
+}
+
+/// O `serde_json` lê `51.248178375505404` como `51.24817837550541`: o que
+/// sai ao vivo tem que ser o que o replay lê do banco, byte a byte.
+#[tokio::test]
+async fn entrega_ao_vivo_e_replay_mandam_a_mesma_linha() {
+    let daemon = Daemon::subir(vec![CorpoEvento::TurnoIniciado]).await;
+    let mut ao_vivo = daemon.conectar().await;
+    ao_vivo.assinar(0).await;
+    // Já inscrita: o próximo evento chega pelo canal, não pelo replay.
+    assert_eq!(
+        ao_vivo.receber().await,
+        evento(1, CorpoEvento::TurnoIniciado)
+    );
+    let corpo = CorpoEvento::AprovacaoPendente {
+        aprovacao: AprovacaoId("a1".into()),
+        ferramenta: "Write".into(),
+        entrada: serde_json::json!(51.248_178_375_505_404),
+    };
+    daemon
+        .publicador
+        .anexar(thread(), corpo)
+        .await
+        .expect("anexa");
+    let linha_ao_vivo = ao_vivo.receber_linha().await;
+
+    let mut replay = daemon.conectar().await;
+    replay.assinar(1).await;
+
+    assert_eq!(linha_ao_vivo, replay.receber_linha().await);
 }

@@ -15,8 +15,26 @@ pub struct GuardaSocket {
     caminho: PathBuf,
     dispositivo: u64,
     inode: u64,
-    /// flock exclusivo de `<socket>.lock`, liberado quando a guarda cai.
+    /// Liberada depois de o `drop` decidir sobre o socket.
+    _instancia: GuardaInstancia,
+}
+
+/// Guarda de instância: flock exclusivo em `<socket>.lock`, liberado quando
+/// a guarda cai. É o lock que as versões antigas (diário JSON Lines) também
+/// tomam e seguram enquanto vivem, então quem a tem sabe que nenhum daemon,
+/// antigo ou novo, está rodando com este socket.
+#[derive(Debug)]
+pub struct GuardaInstancia {
+    socket: PathBuf,
     _lock: File,
+}
+
+impl GuardaInstancia {
+    /// Caminho do socket que esta guarda protege.
+    #[must_use]
+    pub fn socket(&self) -> &Path {
+        &self.socket
+    }
 }
 
 impl Drop for GuardaSocket {
@@ -38,16 +56,9 @@ impl Drop for GuardaSocket {
     }
 }
 
-/// Cria o diretório do socket com 0700 e abre o socket.
-///
-/// Antes de tocar no caminho, pega um flock exclusivo em `<socket>.lock`: só
-/// uma instância por vez decide sobre o socket, então duas aberturas
-/// simultâneas nunca apagam uma à outra. O arquivo de lock não é removido
-/// (apagá-lo reabriria a corrida). Com o lock:
-/// - socket que aceita conexão: outra instância viva (antiga) → `AddrInUse`;
-/// - socket que recusa conexão (`ECONNREFUSED`): órfão, é substituído;
-/// - outro erro de conexão, ou arquivo que não é socket: nada é removido.
-pub async fn abrir(caminho: &Path) -> io::Result<(UnixListener, GuardaSocket)> {
+/// Cria o diretório do socket com 0700 e pega a guarda de instância.
+/// Falha com `AddrInUse` se outra instância (antiga ou nova) a tem.
+pub fn travar(caminho: &Path) -> io::Result<GuardaInstancia> {
     if let Some(dir) = caminho.parent() {
         std::fs::DirBuilder::new()
             .recursive(true)
@@ -56,7 +67,28 @@ pub async fn abrir(caminho: &Path) -> io::Result<(UnixListener, GuardaSocket)> {
         // `mode` não vale para um diretório que já existia.
         std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
     }
-    let lock = travar_instancia(caminho)?;
+    Ok(GuardaInstancia {
+        socket: caminho.to_path_buf(),
+        _lock: travar_instancia(caminho)?,
+    })
+}
+
+/// Pega a guarda de instância ([`travar`]) e abre o socket ([`abrir_com`]).
+pub async fn abrir(caminho: &Path) -> io::Result<(UnixListener, GuardaSocket)> {
+    abrir_com(travar(caminho)?).await
+}
+
+/// Abre o socket da guarda de instância.
+///
+/// Só quem tem a guarda decide sobre o socket, então duas aberturas
+/// simultâneas nunca apagam uma à outra. O arquivo de lock não é removido
+/// (apagá-lo reabriria a corrida). Com a guarda:
+/// - socket que aceita conexão: outra instância viva (antiga) → `AddrInUse`;
+/// - socket que recusa conexão (`ECONNREFUSED`): órfão, é substituído;
+/// - outro erro de conexão, ou arquivo que não é socket: nada é removido.
+pub async fn abrir_com(instancia: GuardaInstancia) -> io::Result<(UnixListener, GuardaSocket)> {
+    let caminho = instancia.socket.clone();
+    let caminho = caminho.as_path();
     match std::fs::symlink_metadata(caminho) {
         Ok(meta) if meta.file_type().is_socket() => match UnixStream::connect(caminho).await {
             Ok(_) => return Err(em_uso(caminho)),
@@ -85,7 +117,7 @@ pub async fn abrir(caminho: &Path) -> io::Result<(UnixListener, GuardaSocket)> {
             caminho: caminho.to_path_buf(),
             dispositivo: meta.dev(),
             inode: meta.ino(),
-            _lock: lock,
+            _instancia: instancia,
         },
     ))
 }
