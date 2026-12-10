@@ -3,7 +3,7 @@
 //! assinantes (ADR 0010: sempre persistido antes de publicado).
 
 use std::collections::VecDeque;
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 
 use agi_protocolo::{AprovacaoId, ComandoId, CorpoEvento, Decisao, Evento, Sequencia, ThreadId};
 use tokio::sync::{Mutex, broadcast};
@@ -13,15 +13,11 @@ use crate::diario::{Diario, ErroDiario, Resultado};
 /// Eventos em trânsito por assinante antes de ele cair para o replay do diário.
 pub const CAPACIDADE_PADRAO: usize = 1024;
 
-/// Handle clonável para o diário compartilhado.
+/// Handle clonável para o diário compartilhado. O canal fecha quando o
+/// último `Publicador` (último `Sender`) sai.
 #[derive(Debug, Clone)]
 pub struct Publicador {
-    estado: Arc<Estado>,
-}
-
-#[derive(Debug)]
-struct Estado {
-    diario: Mutex<Diario>,
+    diario: Arc<Mutex<Diario>>,
     /// Só recebe `send` com o lock do diário seguro: quem se inscreve com o
     /// lock seguro vê cada evento novo exatamente uma vez (replay ou canal).
     novos: broadcast::Sender<Evento>,
@@ -39,10 +35,8 @@ impl Publicador {
     pub fn com_capacidade(diario: Diario, capacidade: usize) -> Self {
         let (novos, _) = broadcast::channel(capacidade.max(1));
         Self {
-            estado: Arc::new(Estado {
-                diario: Mutex::new(diario),
-                novos,
-            }),
+            diario: Arc::new(Mutex::new(diario)),
+            novos,
         }
     }
 
@@ -52,7 +46,7 @@ impl Publicador {
         thread: ThreadId,
         corpo: CorpoEvento,
     ) -> Result<Sequencia, ErroDiario> {
-        let mut diario = self.estado.diario.lock().await;
+        let mut diario = self.diario.lock().await;
         let seq = diario.anexar(thread, corpo)?;
         self.publicar(&diario, seq);
         Ok(seq)
@@ -65,7 +59,7 @@ impl Publicador {
         aprovacao: &AprovacaoId,
         decisao: Decisao,
     ) -> Result<Resultado, ErroDiario> {
-        let mut diario = self.estado.diario.lock().await;
+        let mut diario = self.diario.lock().await;
         let resultado = diario.decidir(comando, aprovacao, decisao)?;
         if let Resultado::Registrada(seq) = resultado {
             self.publicar(&diario, seq);
@@ -75,33 +69,38 @@ impl Publicador {
 
     /// Histórico depois de `desde` seguido dos eventos novos, sem lacuna nem duplicata.
     pub async fn assinar(&self, desde: Sequencia) -> Assinatura {
-        let diario = self.estado.diario.lock().await;
+        let diario = self.diario.lock().await;
         Assinatura {
-            estado: Arc::downgrade(&self.estado),
-            novos: self.estado.novos.subscribe(),
+            diario: Arc::clone(&self.diario),
+            novos: self.novos.subscribe(),
             fila: diario.desde(desde).into(),
             ultima: desde,
+            encerrada: false,
         }
     }
 
     fn publicar(&self, diario: &Diario, seq: Sequencia) {
         for ev in diario.desde(Sequencia(seq.0 - 1)) {
             // Sem assinantes, `send` falha; o evento já está no diário.
-            let _ = self.estado.novos.send(ev);
+            let _ = self.novos.send(ev);
         }
     }
 }
 
 /// Fluxo de eventos de uma assinatura.
 ///
-/// Guarda só uma referência fraca ao estado: quando o último [`Publicador`]
-/// sai, o canal fecha, a assinatura entrega o que restou e termina.
+/// Guarda o diário (referência forte) para repor o que o canal descartou
+/// mesmo depois que o último [`Publicador`] saiu: aí o canal fecha, a
+/// assinatura entrega tudo o que falta do diário e só então termina. O diário
+/// (e o lock do arquivo) vive enquanto houver assinatura.
 #[derive(Debug)]
 pub struct Assinatura {
-    estado: Weak<Estado>,
+    diario: Arc<Mutex<Diario>>,
     novos: broadcast::Receiver<Evento>,
     fila: VecDeque<Evento>,
     ultima: Sequencia,
+    /// Canal fechado: depois de esvaziar a fila, a assinatura termina.
+    encerrada: bool,
 }
 
 impl Assinatura {
@@ -123,17 +122,20 @@ impl Assinatura {
                     return self.fila.pop_front();
                 }
                 // Lacuna: repõe tudo depois do último enviado a partir do diário.
-                // Sem publicador não há diário de onde buscar: a assinatura termina.
-                let estado = self.estado.upgrade()?;
-                let repostos = estado.diario.lock().await.desde(self.ultima);
+                let repostos = self.diario.lock().await.desde(self.ultima);
                 self.fila = repostos.into();
                 continue;
+            }
+            if self.encerrada {
+                return None;
             }
             match self.novos.recv().await {
                 Ok(ev) => self.fila.push_back(ev),
                 // A lacuna aparece no próximo evento recebido e é reposta acima.
                 Err(broadcast::error::RecvError::Lagged(_)) => {}
-                Err(broadcast::error::RecvError::Closed) => return None,
+                // Sem publicadores. O canal sempre guarda os últimos eventos, então
+                // qualquer descarte já apareceu como lacuna e foi reposto acima.
+                Err(broadcast::error::RecvError::Closed) => self.encerrada = true,
             }
         }
     }

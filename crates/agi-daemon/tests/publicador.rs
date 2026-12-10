@@ -33,27 +33,76 @@ async fn proximo(a: &mut Assinatura) -> Option<Evento> {
 }
 
 #[tokio::test]
-async fn sem_publicador_a_assinatura_entrega_o_restante_e_termina() {
-    let publicador = Publicador::new(Diario::new());
+async fn sem_publicador_a_assinatura_entrega_historico_e_canal_estourado_e_termina() {
+    let publicador = Publicador::com_capacidade(Diario::new(), 1);
     publicador
         .anexar(thread(), texto("histórico"))
         .await
         .expect("anexa");
     let mut assinatura = publicador.assinar(Sequencia(0)).await;
+    // Três eventos num canal de 1: dois são descartados (Lagged).
+    for t in ["a", "b", "c"] {
+        publicador.anexar(thread(), texto(t)).await.expect("anexa");
+    }
+
+    drop(publicador);
+
+    let mut recebidos = Vec::new();
+    while let Some(ev) = proximo(&mut assinatura).await {
+        recebidos.push(ev);
+    }
+    assert_eq!(
+        recebidos,
+        vec![
+            evento(1, texto("histórico")),
+            evento(2, texto("a")),
+            evento(3, texto("b")),
+            evento(4, texto("c")),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn lagged_com_publicador_vivo_repoe_e_continua_assinando() {
+    let publicador = Publicador::com_capacidade(Diario::new(), 1);
+    let mut assinatura = publicador.assinar(Sequencia(0)).await;
+    for t in ["a", "b", "c", "d", "e"] {
+        publicador.anexar(thread(), texto(t)).await.expect("anexa");
+    }
+
+    for (seq, t) in [(1, "a"), (2, "b"), (3, "c"), (4, "d"), (5, "e")] {
+        assert_eq!(proximo(&mut assinatura).await, Some(evento(seq, texto(t))));
+    }
     publicador
-        .anexar(thread(), texto("no canal"))
+        .anexar(thread(), texto("depois"))
+        .await
+        .expect("anexa");
+
+    assert_eq!(
+        proximo(&mut assinatura).await,
+        Some(evento(6, texto("depois")))
+    );
+}
+
+#[tokio::test]
+async fn canal_estourado_e_publicador_descartado_ainda_entregam_tudo_e_terminam() {
+    let publicador = Publicador::com_capacidade(Diario::new(), 1);
+    let mut assinatura = publicador.assinar(Sequencia(0)).await;
+    publicador
+        .anexar(thread(), texto("um"))
+        .await
+        .expect("anexa");
+    publicador
+        .anexar(thread(), texto("dois"))
         .await
         .expect("anexa");
 
     drop(publicador);
 
+    assert_eq!(proximo(&mut assinatura).await, Some(evento(1, texto("um"))));
     assert_eq!(
         proximo(&mut assinatura).await,
-        Some(evento(1, texto("histórico")))
-    );
-    assert_eq!(
-        proximo(&mut assinatura).await,
-        Some(evento(2, texto("no canal")))
+        Some(evento(2, texto("dois")))
     );
     assert_eq!(proximo(&mut assinatura).await, None);
 }
