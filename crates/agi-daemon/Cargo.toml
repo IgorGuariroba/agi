@@ -8,5 +8,8 @@ publish.workspace = true
 agi-protocolo.workspace = true
 tokio.workspace = true
 
+[dev-dependencies]
+serde_json.workspace = true
+
 [lints]
 workspace = true

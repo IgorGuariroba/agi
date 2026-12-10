@@ -144,7 +144,7 @@ pub enum Decisao {
 }
 
 /// daemon → UI. Sempre persistido antes de publicado.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Evento {
     pub seq: Sequencia,
     pub thread: ThreadId,
@@ -152,7 +152,7 @@ pub struct Evento {
     pub corpo: CorpoEvento,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "tipo", rename_all = "snake_case")]
 pub enum CorpoEvento {
     TurnoIniciado,
