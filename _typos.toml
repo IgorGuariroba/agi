@@ -8,3 +8,7 @@ extend-exclude = ["*.md", "docs/**", "spikes/**", "Cargo.lock"]
 vai = "vai"
 cliente = "cliente"
 comando = "comando"
+erros = "erros"
+fases = "fases"
+itens = "itens"
+seletor = "seletor"
