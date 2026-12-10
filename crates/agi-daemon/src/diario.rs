@@ -37,9 +37,28 @@ pub struct Diario {
 
 #[derive(Debug)]
 struct Arquivo {
-    arquivo: File,
+    midia: Box<dyn Midia>,
     /// Tamanho até a última linha completa, para desfazer escrita parcial.
     tamanho: u64,
+    /// Escrita falhou e não foi possível desfazê-la: o arquivo pode ter lixo
+    /// no fim, então nada mais é gravado até reabrir (que trunca o resto).
+    inutilizavel: bool,
+}
+
+/// Onde as linhas são gravadas. Costura interna para simular falha de E/S nos testes.
+trait Midia: fmt::Debug + Send {
+    fn acrescentar(&mut self, bytes: &[u8]) -> io::Result<()>;
+    fn truncar(&mut self, tamanho: u64) -> io::Result<()>;
+}
+
+impl Midia for File {
+    fn acrescentar(&mut self, bytes: &[u8]) -> io::Result<()> {
+        self.write_all(bytes)
+    }
+
+    fn truncar(&mut self, tamanho: u64) -> io::Result<()> {
+        self.set_len(tamanho)
+    }
 }
 
 #[derive(Debug)]
@@ -99,6 +118,8 @@ pub enum ErroDiario {
     DecisaoSoPorDecidir,
     /// `AprovacaoPendente` com um id que o diário já conhece.
     PendenciaRepetida,
+    /// Uma escrita falhou e não pôde ser desfeita; reabra o diário.
+    Inutilizavel,
 }
 
 impl fmt::Display for ErroDiario {
@@ -118,6 +139,10 @@ impl fmt::Display for ErroDiario {
                 write!(f, "decisão de aprovação só pode ser registrada por decidir")
             }
             Self::PendenciaRepetida => write!(f, "aprovação pendente já anunciada"),
+            Self::Inutilizavel => write!(
+                f,
+                "diário inutilizável após falha de escrita não desfeita; reabra o daemon"
+            ),
         }
     }
 }
@@ -161,6 +186,18 @@ impl Diario {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    #[cfg(test)]
+    fn com_midia(midia: Box<dyn Midia>) -> Self {
+        Self {
+            arquivo: Some(Arquivo {
+                midia,
+                tamanho: 0,
+                inutilizavel: false,
+            }),
+            ..Self::default()
+        }
     }
 
     /// Abre (ou cria, com permissão 0600) o arquivo do diário e reconstrói
@@ -207,7 +244,11 @@ impl Diario {
             }
             diario.aplicar(evento);
         }
-        diario.arquivo = Some(Arquivo { arquivo, tamanho });
+        diario.arquivo = Some(Arquivo {
+            midia: Box::new(arquivo),
+            tamanho,
+            inutilizavel: false,
+        });
         Ok(diario)
     }
 
@@ -341,17 +382,96 @@ impl Diario {
 }
 
 impl Arquivo {
-    fn gravar(&mut self, linha: &str) -> io::Result<()> {
-        match self.arquivo.write_all(linha.as_bytes()) {
+    fn gravar(&mut self, linha: &str) -> Result<(), ErroDiario> {
+        if self.inutilizavel {
+            return Err(ErroDiario::Inutilizavel);
+        }
+        match self.midia.acrescentar(linha.as_bytes()) {
             Ok(()) => {
                 self.tamanho += linha.len() as u64;
                 Ok(())
             }
             Err(e) => {
                 // Desfaz a linha parcial para não deixar lixo no meio do arquivo.
-                let _ = self.arquivo.set_len(self.tamanho);
-                Err(e)
+                if self.midia.truncar(self.tamanho).is_err() {
+                    self.inutilizavel = true;
+                }
+                Err(e.into())
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod testes {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::*;
+
+    /// Mídia que falha nas primeiras `falhas_escrita` escritas e, se
+    /// `trunca_falha`, também ao desfazer.
+    #[derive(Debug)]
+    struct MidiaFalha {
+        falhas_escrita: usize,
+        trunca_falha: bool,
+        escritas: Arc<AtomicUsize>,
+    }
+
+    impl Midia for MidiaFalha {
+        fn acrescentar(&mut self, _bytes: &[u8]) -> io::Result<()> {
+            let n = self.escritas.fetch_add(1, Ordering::SeqCst);
+            if n < self.falhas_escrita {
+                Err(io::Error::other("disco cheio"))
+            } else {
+                Ok(())
+            }
+        }
+
+        fn truncar(&mut self, _tamanho: u64) -> io::Result<()> {
+            if self.trunca_falha {
+                Err(io::Error::other("sem truncar"))
+            } else {
+                Ok(())
+            }
+        }
+    }
+
+    fn diario(falhas_escrita: usize, trunca_falha: bool) -> (Diario, Arc<AtomicUsize>) {
+        let escritas = Arc::new(AtomicUsize::new(0));
+        let midia = MidiaFalha {
+            falhas_escrita,
+            trunca_falha,
+            escritas: Arc::clone(&escritas),
+        };
+        (Diario::com_midia(Box::new(midia)), escritas)
+    }
+
+    fn t1() -> ThreadId {
+        ThreadId("t1".into())
+    }
+
+    #[test]
+    fn escrita_e_recuperacao_falhando_tornam_o_diario_inutilizavel() {
+        let (mut d, escritas) = diario(1, true);
+
+        let primeira = d.anexar(t1(), CorpoEvento::TurnoIniciado);
+        let segunda = d.anexar(t1(), CorpoEvento::TurnoConcluido);
+
+        assert!(matches!(primeira, Err(ErroDiario::Io(_))));
+        assert!(matches!(segunda, Err(ErroDiario::Inutilizavel)));
+        assert_eq!(escritas.load(Ordering::SeqCst), 1, "nada mais é gravado");
+        assert_eq!(d.desde(Sequencia(0)), vec![]);
+    }
+
+    #[test]
+    fn escrita_que_falha_mas_e_desfeita_deixa_o_diario_utilizavel() {
+        let (mut d, _) = diario(1, false);
+
+        let primeira = d.anexar(t1(), CorpoEvento::TurnoIniciado);
+        let segunda = d.anexar(t1(), CorpoEvento::TurnoConcluido);
+
+        assert!(matches!(primeira, Err(ErroDiario::Io(_))));
+        assert!(matches!(segunda, Ok(Sequencia(1))));
     }
 }
