@@ -30,6 +30,7 @@ async fn proximo(a: &mut Assinatura) -> Option<Evento> {
     tokio::time::timeout(Duration::from_secs(5), a.proximo())
         .await
         .expect("a assinatura não pode ficar presa")
+        .expect("replay do diário")
 }
 
 #[tokio::test]

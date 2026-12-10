@@ -121,6 +121,12 @@ impl Publicador {
         self.diario.lock().await.sessao_cli(thread)
     }
 
+    /// Diário compartilhado, para os testes do crate ligarem as costuras.
+    #[cfg(test)]
+    pub(crate) fn diario(&self) -> &Arc<Mutex<Diario>> {
+        &self.diario
+    }
+
     /// Envia ao canal o evento que o diário acabou de confirmar. Quem chama
     /// ainda segura o lock do diário, então a ordem do canal é a da sequência.
     fn publicar(&self, evento: Evento) {
@@ -152,13 +158,15 @@ impl Assinatura {
         self.ultima
     }
 
-    /// Próximo evento em ordem; `None` depois que o último publicador saiu e o
-    /// restante foi entregue.
+    /// Próximo evento em ordem; `Ok(None)` depois que o último publicador
+    /// saiu e o restante foi entregue.
     ///
     /// Seguro para `tokio::select!`: um evento só sai da fila quando é
     /// devolvido, e uma lacuna (assinante lento, `Lagged`) é detectada pela
-    /// sequência e reposta pelo diário.
-    pub async fn proximo(&mut self) -> Option<Evento> {
+    /// sequência e reposta pelo diário. Se esse replay falha, devolve o erro:
+    /// sem ler o diário não há como fechar a lacuna, e quem serve a UI fecha a
+    /// conexão para ela reassinar a partir da última sequência que aplicou.
+    pub async fn proximo(&mut self) -> Result<Option<Evento>, ErroDiario> {
         loop {
             if let Some(ev) = self.fila.front() {
                 if ev.seq.0 <= self.ultima.0 {
@@ -167,25 +175,15 @@ impl Assinatura {
                 }
                 if ev.seq.0 == self.ultima.0 + 1 {
                     self.ultima = ev.seq;
-                    return self.fila.pop_front();
+                    return Ok(self.fila.pop_front());
                 }
                 // Lacuna: repõe tudo depois do último enviado a partir do diário.
-                let repostos = self.diario.lock().await.desde(self.ultima);
-                match repostos {
-                    Ok(eventos) => self.fila = eventos.into(),
-                    Err(e) => {
-                        // Sem ler o diário não há como fechar a lacuna: termina
-                        // a assinatura, e a UI reassina a partir de `ultima`.
-                        eprintln!("assinatura encerrada: replay do diário falhou: {e}");
-                        self.fila.clear();
-                        self.encerrada = true;
-                        return None;
-                    }
-                }
+                let repostos = self.diario.lock().await.desde(self.ultima)?;
+                self.fila = repostos.into();
                 continue;
             }
             if self.encerrada {
-                return None;
+                return Ok(None);
             }
             match self.novos.recv().await {
                 Ok(ev) => self.fila.push_back(ev),
@@ -227,7 +225,8 @@ mod testes {
         assert_eq!(seq.expect("anexa"), Sequencia(1));
         let ev = tokio::time::timeout(Duration::from_secs(2), assinatura.proximo())
             .await
-            .expect("o evento confirmado tem que chegar");
+            .expect("o evento confirmado tem que chegar")
+            .expect("replay");
         assert_eq!(
             ev.map(|e| (e.seq, e.corpo)),
             Some((Sequencia(1), texto("confirmado")))
@@ -262,6 +261,7 @@ mod testes {
             tokio::time::timeout(Duration::from_secs(2), assinatura.proximo())
                 .await
                 .expect("o evento da janela não pode se perder")
+                .expect("replay")
         };
         assert_eq!(
             proximo().await.map(|e| (e.seq, e.corpo)),
