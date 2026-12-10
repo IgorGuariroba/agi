@@ -5,9 +5,28 @@ members = ["crates/agi-protocolo", "crates/agi-daemon", "crates/agi-ui"]
 [workspace.package]
 edition = "2024"
 version = "0.1.0"
+publish = false
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["full"] }
 agi-protocolo = { path = "crates/agi-protocolo" }
+
+# Lints compartilhados: valem no editor, nos hooks e no CI (que roda com -D warnings).
+[workspace.lints.rust]
+unsafe_code = "forbid"
+unused_must_use = "deny"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+unwrap_used = "warn"
+expect_used = "warn"
+dbg_macro = "warn"
+todo = "warn"
+print_stdout = "warn"

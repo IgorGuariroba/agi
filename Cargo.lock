@@ -29,7 +29,6 @@ name = "agi-daemon"
 version = "0.1.0"
 dependencies = [
  "agi-protocolo",
- "serde_json",
  "tokio",
 ]
 

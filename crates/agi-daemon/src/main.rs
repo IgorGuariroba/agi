@@ -4,16 +4,16 @@
 use std::path::PathBuf;
 
 fn caminho_socket() -> PathBuf {
-    let base = std::env::var_os("XDG_RUNTIME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir);
+    let base = std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, PathBuf::from);
     base.join("agi").join("daemon.sock")
 }
 
 #[tokio::main]
 async fn main() -> std::io::Result<()> {
     let sock = caminho_socket();
-    std::fs::create_dir_all(sock.parent().unwrap())?;
+    if let Some(dir) = sock.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
     let _ = std::fs::remove_file(&sock);
     let ouvinte = tokio::net::UnixListener::bind(&sock)?;
     eprintln!(

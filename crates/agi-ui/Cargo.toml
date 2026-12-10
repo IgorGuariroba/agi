@@ -2,9 +2,17 @@
 name = "agi-ui"
 edition.workspace = true
 version.workspace = true
+publish.workspace = true
 
 [dependencies]
 agi-protocolo.workspace = true
 eframe = { version = "0.33", default-features = false, features = ["wgpu", "wayland", "default_fonts"] }
 # eframe sem default-features não liga nenhum backend do wgpu; Vulkan no Linux.
 wgpu = { version = "27", default-features = false, features = ["vulkan", "wgsl"] }
+
+[lints]
+workspace = true
+
+# wgpu só liga o backend Vulkan via features; não é usado diretamente no código.
+[package.metadata.cargo-shear]
+ignored = ["wgpu"]
