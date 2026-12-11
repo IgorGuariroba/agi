@@ -28,6 +28,16 @@ Lints do workspace (`[workspace.lints]` no `Cargo.toml`): `clippy::pedantic`, `u
 | Segredos (`gitleaks`) | pre-commit | `seguranca` |
 | Vulnerabilidades, licenças, banidos (`cargo deny`) | — | `seguranca` |
 
+### E2E com Agentes reais
+
+Os testes E2E determinísticos (daemon real, socket Unix, SQLite e CLI simulado) rodam em todo PR. A suíte com o Claude Code real fica ignorada por padrão, pois exige conta e rede, e é obrigatória antes de concluir um marco:
+
+```sh
+AGI_E2E_REAL=1 cargo test -p agi-daemon --test claude_real -- --ignored --test-threads=1
+```
+
+`AGI_CLAUDE_MODELO` troca o **Modelo** (padrão `haiku`).
+
 ## Release
 
 Uma tag `v*` roda o CI completo no mesmo commit; só se ele passar o release é publicado, compilado com `cargo auditable`, com pacote `.tar.gz` (`agi-daemon`, `agi-ui`, `agi`, `agi-daemon.service`, `AGI.desktop`, `agi.svg`), script `install.sh` para instalação sem `sudo`, SBOM CycloneDX (`.cdx.json` por binário), `.sha256` e atestado de origem (verifique com `gh attestation verify <arquivo> -R IgorGuariroba/agi`). Tags com sufixo pré-release (como `v0.2.0-alfa.1`) são publicadas como pré-release para o canal `alfa`. Actions ficam fixadas por SHA e o Dependabot abre PRs semanais agrupados.
