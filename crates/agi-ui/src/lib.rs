@@ -3,4 +3,5 @@
 pub mod atalhos;
 pub mod caminhos;
 pub mod estado;
+pub mod tela;
 pub mod transporte;

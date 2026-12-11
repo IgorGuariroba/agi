@@ -10,7 +10,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, mpsc};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -72,6 +72,8 @@ enum Sinal {
 struct ConexaoAtiva {
     escrita: UnixStream,
     leitor: Option<JoinHandle<()>>,
+    recebeu_evento_valido: Arc<AtomicBool>,
+    conectado_em: Instant,
 }
 
 /// Cliente real sobre socket Unix com supervisor e reconexão automática.
@@ -161,9 +163,10 @@ fn executar_supervisor(
     tx_msg: mpsc::Sender<MensagemTransporte>,
     despertar: Arc<dyn Fn() + Send + Sync>,
 ) {
+    let backoff_inicial = config.backoff_inicial.max(Duration::from_millis(1));
     let mut geracao_atual: u64 = 0;
     let mut tentativa: u32 = 0;
-    let mut espera_atual = config.backoff_inicial.max(Duration::from_millis(1));
+    let mut espera_atual = backoff_inicial;
     let backoff_maximo = config.backoff_maximo.max(espera_atual);
     let mut conexao_ativa: Option<ConexaoAtiva> = None;
 
@@ -185,8 +188,6 @@ fn executar_supervisor(
             ) {
                 Ok(ativa) => {
                     conexao_ativa = Some(ativa);
-                    tentativa = 0;
-                    espera_atual = config.backoff_inicial.max(Duration::from_millis(1));
                     emitir(
                         &tx_msg,
                         &despertar,
@@ -217,7 +218,7 @@ fn executar_supervisor(
             Ok(Sinal::ReconectarAgora) => {
                 fechar_conexao(&mut conexao_ativa);
                 tentativa = 0;
-                espera_atual = config.backoff_inicial.max(Duration::from_millis(1));
+                espera_atual = backoff_inicial;
                 emitir(
                     &tx_msg,
                     &despertar,
@@ -225,37 +226,84 @@ fn executar_supervisor(
                 );
             }
             Ok(Sinal::LeitorEncerrou { geracao, motivo }) => {
-                if geracao == geracao_atual {
-                    fechar_conexao(&mut conexao_ativa);
-                    emitir(
+                if geracao == geracao_atual
+                    && !tratar_queda_com_backoff(
+                        &mut conexao_ativa,
+                        &mut tentativa,
+                        &mut espera_atual,
+                        backoff_inicial,
+                        backoff_maximo,
+                        motivo,
+                        &rx_sinal,
                         &tx_msg,
                         &despertar,
-                        MensagemTransporte::Conexao(EstadoConexao::Reconectando {
-                            tentativa,
-                            motivo,
-                        }),
-                    );
+                    )
+                {
+                    break;
                 }
             }
             Ok(Sinal::Comando(comando)) => {
                 if let Some(ativa) = conexao_ativa.as_mut()
                     && let Err(motivo) = escrever_comando(&mut ativa.escrita, &comando)
-                {
-                    fechar_conexao(&mut conexao_ativa);
-                    emitir(
+                    && !tratar_queda_com_backoff(
+                        &mut conexao_ativa,
+                        &mut tentativa,
+                        &mut espera_atual,
+                        backoff_inicial,
+                        backoff_maximo,
+                        motivo,
+                        &rx_sinal,
                         &tx_msg,
                         &despertar,
-                        MensagemTransporte::Conexao(EstadoConexao::Reconectando {
-                            tentativa,
-                            motivo,
-                        }),
-                    );
+                    )
+                {
+                    break;
                 }
             }
         }
     }
 
     fechar_conexao(&mut conexao_ativa);
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "helper interno de supervisão que evita duplicar a lógica de queda e backoff"
+)]
+fn tratar_queda_com_backoff(
+    conexao_ativa: &mut Option<ConexaoAtiva>,
+    tentativa: &mut u32,
+    espera_atual: &mut Duration,
+    backoff_inicial: Duration,
+    backoff_maximo: Duration,
+    motivo: String,
+    rx_sinal: &mpsc::Receiver<Sinal>,
+    tx_msg: &mpsc::Sender<MensagemTransporte>,
+    despertar: &Arc<dyn Fn() + Send + Sync>,
+) -> bool {
+    let estava_saudavel = conexao_ativa.as_ref().is_some_and(|ativa| {
+        ativa.recebeu_evento_valido.load(Ordering::Acquire)
+            || ativa.conectado_em.elapsed() >= backoff_maximo
+    });
+    fechar_conexao(conexao_ativa);
+    if estava_saudavel {
+        *tentativa = 0;
+        *espera_atual = backoff_inicial;
+    }
+    *tentativa = tentativa.saturating_add(1);
+    emitir(
+        tx_msg,
+        despertar,
+        MensagemTransporte::Conexao(EstadoConexao::Reconectando {
+            tentativa: *tentativa,
+            motivo,
+        }),
+    );
+    if !aguardar_backoff(rx_sinal, tx_msg, despertar, *espera_atual) {
+        return false;
+    }
+    *espera_atual = espera_atual.saturating_mul(2).min(backoff_maximo);
+    true
 }
 
 fn abrir_conexao(
@@ -276,6 +324,8 @@ fn abrir_conexao(
 
     *geracao_atual += 1;
     let geracao = *geracao_atual;
+    let recebeu_evento_valido = Arc::new(AtomicBool::new(false));
+    let recebeu_leitor = Arc::clone(&recebeu_evento_valido);
     let tx_msg_leitor = tx_msg.clone();
     let tx_sinal_leitor = tx_sinal.clone();
     let despertar_leitor = Arc::clone(despertar);
@@ -283,6 +333,7 @@ fn abrir_conexao(
         executar_leitura(
             leitura,
             geracao,
+            &recebeu_leitor,
             &tx_msg_leitor,
             &tx_sinal_leitor,
             &despertar_leitor,
@@ -292,6 +343,8 @@ fn abrir_conexao(
     Ok(ConexaoAtiva {
         escrita,
         leitor: Some(leitor),
+        recebeu_evento_valido,
+        conectado_em: Instant::now(),
     })
 }
 
@@ -349,6 +402,7 @@ fn aguardar_backoff(
 fn executar_leitura(
     leitura: UnixStream,
     geracao: u64,
+    recebeu_evento_valido: &AtomicBool,
     tx_msg: &mpsc::Sender<MensagemTransporte>,
     tx_sinal: &mpsc::Sender<Sinal>,
     despertar: &Arc<dyn Fn() + Send + Sync>,
@@ -374,7 +428,10 @@ fn executar_leitura(
                     continue;
                 };
                 match decodificar::<Evento>(texto) {
-                    Ok(ev) => emitir(tx_msg, despertar, MensagemTransporte::Evento(ev)),
+                    Ok(ev) => {
+                        recebeu_evento_valido.store(true, Ordering::Release);
+                        emitir(tx_msg, despertar, MensagemTransporte::Evento(ev));
+                    }
                     Err(ErroProtocolo::VersaoIncompativel { recebida }) => {
                         let msg = format!(
                             "Versão do protocolo incompatível: recebida v{recebida}, esperada v{}",
