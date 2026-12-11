@@ -117,8 +117,11 @@ fn gerar_valor(
     profundidade: usize,
     permitir_float: bool,
 ) -> ArbResult<Value> {
+    // Na profundidade máxima só escalares: 0..=4, mais o float (5). Containers
+    // aqui deixavam o aninhamento ilimitado e estouravam o limite de recursão
+    // do serde_json (128) na decodificação.
     let limite_tipo = if profundidade >= MAX_PROFUNDIDADE {
-        if permitir_float { 6 } else { 5 }
+        if permitir_float { 5 } else { 4 }
     } else if permitir_float {
         8
     } else {

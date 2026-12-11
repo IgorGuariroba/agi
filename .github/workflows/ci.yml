@@ -30,7 +30,7 @@ jobs:
       - name: Instalar bibliotecas do sistema
         run: |
           sudo apt-get update
-          sudo apt-get install -y pkg-config libwayland-dev libxkbcommon-dev libvulkan-dev
+          sudo apt-get install -y pkg-config libwayland-dev libxkbcommon-dev libvulkan-dev desktop-file-utils
       - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: cargo-nextest@0.9.152
@@ -75,7 +75,7 @@ jobs:
       - name: Instalar bibliotecas do sistema
         run: |
           sudo apt-get update
-          sudo apt-get install -y pkg-config libwayland-dev libxkbcommon-dev libvulkan-dev
+          sudo apt-get install -y pkg-config libwayland-dev libxkbcommon-dev libvulkan-dev desktop-file-utils
       - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: cargo-shear@1.14.1,typos-cli@1.53.0,cargo-llvm-cov@0.9.4,cargo-nextest@0.9.152,taplo-cli@0.10.0,lychee@0.24.2
