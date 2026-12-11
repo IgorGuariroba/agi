@@ -413,21 +413,24 @@ impl<T: TransporteDaemon> AppUi<T> {
                 ui.add_space(4.0);
                 let rotulo_busca = ui.label("Buscar threads");
                 ui.horizontal(|ui| {
-                    let resp_busca = ui
-                        .add(
-                            egui::TextEdit::singleline(&mut self.estado.busca)
-                                .id_salt("busca_threads")
-                                .hint_text("Filtrar por título, texto ou projeto...")
-                                .desired_width(f32::INFINITY),
-                        )
-                        .labelled_by(rotulo_busca.id);
-                    if self.foco_pendente == Some(FocoPendente::Busca) {
-                        resp_busca.request_focus();
-                        self.foco_pendente = None;
-                    }
-                    if !self.estado.busca.is_empty() && ui.button("Limpar").clicked() {
-                        self.estado.busca.clear();
-                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if !self.estado.busca.is_empty() && ui.button("Limpar").clicked() {
+                            self.estado.busca.clear();
+                        }
+                        let largura = ui.available_width().max(80.0);
+                        let resp_busca = ui
+                            .add(
+                                egui::TextEdit::singleline(&mut self.estado.busca)
+                                    .id_salt("busca_threads")
+                                    .hint_text("Filtrar por título, texto ou projeto...")
+                                    .desired_width(largura),
+                            )
+                            .labelled_by(rotulo_busca.id);
+                        if self.foco_pendente == Some(FocoPendente::Busca) {
+                            resp_busca.request_focus();
+                            self.foco_pendente = None;
+                        }
+                    });
                 });
 
                 ui.add_space(4.0);
