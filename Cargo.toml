@@ -1,6 +1,11 @@
 [workspace]
 resolver = "3"
-members = ["crates/agi-protocolo", "crates/agi-daemon", "crates/agi-ui"]
+members = [
+  "crates/agi-protocolo",
+  "crates/agi-daemon",
+  "crates/agi-ui",
+  "crates/agi-atualizacao",
+]
 
 [workspace.package]
 edition = "2024"
@@ -14,6 +19,9 @@ tokio = { version = "1", features = ["full"] }
 # SQLite embutido: o daemon não depende da versão instalada no sistema (ADR 0008).
 rusqlite = { version = "0.44", features = ["bundled"] }
 agi-protocolo = { path = "crates/agi-protocolo" }
+flate2 = "1"
+semver = "1"
+url = "2"
 
 # Lints compartilhados: valem no editor, nos hooks e no CI (que roda com -D warnings).
 [workspace.lints.rust]
