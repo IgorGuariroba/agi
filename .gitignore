@@ -1,4 +1,6 @@
 /target
+mutants.out/
+mutants.out.old/
 
 # Skills instaladas (reinstaláveis a partir de skills-lock.json)
 .agents/
