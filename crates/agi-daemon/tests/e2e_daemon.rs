@@ -253,6 +253,11 @@ impl DaemonAtivo {
         }
     }
 
+    /// Queda abrupta: `SIGKILL`, sem chance de o daemon persistir nada.
+    async fn derrubar(mut self) {
+        self.filho.kill().await.expect("SIGKILL no agi-daemon");
+    }
+
     async fn encerrar(mut self) {
         if let Some(pid) = self.filho.id() {
             let status_kill = tokio::time::timeout(
@@ -1046,5 +1051,139 @@ async fn interrupcao_cancela_aprovacao_persiste_estado_e_libera_thread() {
     assert_eq!(
         amb.ler_sessao_sqlite("t-int"),
         Some(SessaoCliId("ses-int-e2e".into()))
+    );
+}
+
+/// O CLI retomado recebeu `--resume <sessão>` e o pedido de verificar o estado.
+fn verificar_retomada(retomada: &Path) {
+    let registro: Value =
+        serde_json::from_str(&std::fs::read_to_string(retomada).expect("lê retomada"))
+            .expect("JSON da retomada");
+    let argv: Vec<&str> = registro["argv"]
+        .as_array()
+        .expect("argv")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(
+        argv.windows(2).any(|w| w == ["--resume", "ses-queda"]),
+        "{argv:?}"
+    );
+    let instrucao = registro["user"]["message"]["content"]
+        .as_str()
+        .expect("texto da retomada");
+    assert!(
+        instrucao.contains("estado"),
+        "retomada precisa pedir verificação do estado do Projeto: {instrucao}"
+    );
+}
+
+// M1.8 / ADR 0009 (critério 5 do Marco 1): queda do daemon durante uma
+// Aprovação pendente. Ela continua pendente após o reinício; o Turno é
+// retomado com `--resume`, e a chamada recriada exige nova decisão.
+#[tokio::test]
+async fn queda_do_daemon_com_aprovacao_pendente_retoma_com_resume_e_exige_nova_decisao() {
+    let dir_sinais = DirTemp::novo();
+    let retomada = dir_sinais.caminho("retomada.json");
+    let script = format!(
+        r#"
+init, user = ler_handshake()
+emit({{"type": "system", "subtype": "init", "session_id": "ses-queda"}})
+pedido = {{
+    "type": "control_request",
+    "request_id": "req-queda",
+    "request": {{
+        "subtype": "can_use_tool",
+        "tool_name": "Write",
+        "input": {{"file_path": "alvo.txt", "content": "retomado"}}
+    }}
+}}
+if "--resume" not in sys.argv:
+    emit(pedido)
+    ler_linha_bloqueante()
+    sys.exit(0)
+
+with open({retomada:?}, "w", encoding="utf-8") as f:
+    json.dump({{"argv": sys.argv, "user": user}}, f)
+emit(pedido)
+resp = json.loads(ler_linha_bloqueante())
+decisao = resp["response"]["response"]
+if decisao["behavior"] == "allow":
+    inp = decisao["updatedInput"]
+    with open(inp["file_path"], "w", encoding="utf-8") as f:
+        f.write(inp["content"])
+emit({{"type": "result", "subtype": "success", "is_error": False}})
+"#,
+        retomada = retomada.display().to_string()
+    );
+    let amb = AmbienteE2e::novo(&script);
+    let thread = ThreadId("t-queda".into());
+
+    let daemon1 = amb.subir_daemon().await;
+    let mut ui1 = daemon1.conectar().await;
+    ui1.assinar(0).await;
+    ui1.enviar(&Comando::EnviarPedido {
+        comando: ComandoId("c-queda".into()),
+        thread: thread.clone(),
+        texto: "crie alvo.txt".into(),
+    })
+    .await;
+    assert_eq!(ui1.receber().await.corpo, CorpoEvento::TurnoIniciado);
+    let antiga = extrair_aprovacao(ui1.receber().await);
+    daemon1.derrubar().await;
+    drop(ui1);
+
+    // Depois da queda, a pendência continua pendente no SQLite.
+    let apos_queda: Vec<_> = amb
+        .ler_eventos_sqlite()
+        .into_iter()
+        .map(|e| e.corpo)
+        .collect();
+    assert!(
+        matches!(apos_queda.last(), Some(CorpoEvento::AprovacaoPendente { aprovacao, .. }) if *aprovacao == antiga),
+        "{apos_queda:?}"
+    );
+
+    let daemon2 = amb.subir_daemon().await;
+    let mut ui2 = daemon2.conectar().await;
+    ui2.assinar(0).await;
+    assert_eq!(ui2.receber().await.corpo, CorpoEvento::TurnoIniciado);
+    assert_eq!(extrair_aprovacao(ui2.receber().await), antiga);
+    // A chamada recriada pelo --resume substitui a antiga: nunca duas pendentes.
+    assert_eq!(
+        ui2.receber().await.corpo,
+        CorpoEvento::AprovacaoCancelada {
+            aprovacao: antiga.clone()
+        }
+    );
+    let nova = extrair_aprovacao(ui2.receber().await);
+    assert_ne!(nova, antiga, "chamada recriada exige nova decisão");
+    assert!(
+        !amb.projeto().join("alvo.txt").exists(),
+        "nada pode ser executado sem a nova decisão"
+    );
+
+    ui2.enviar(&Comando::Decidir {
+        comando: ComandoId("d-queda".into()),
+        aprovacao: nova.clone(),
+        decisao: Decisao::Aprovar,
+    })
+    .await;
+    assert!(matches!(
+        ui2.receber().await.corpo,
+        CorpoEvento::AprovacaoDecidida { aprovacao, .. } if aprovacao == nova
+    ));
+    assert_eq!(ui2.receber().await.corpo, CorpoEvento::TurnoConcluido);
+    ui2.fechar_sem_sobras().await;
+    daemon2.encerrar().await;
+
+    assert_eq!(
+        std::fs::read_to_string(amb.projeto().join("alvo.txt")).expect("arquivo criado"),
+        "retomado"
+    );
+    verificar_retomada(&retomada);
+    assert_eq!(
+        amb.ler_sessao_sqlite("t-queda"),
+        Some(SessaoCliId("ses-queda".into()))
     );
 }

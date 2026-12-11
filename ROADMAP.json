@@ -35,10 +35,10 @@
         { "id": "M1.2", "titulo": "SQLite no daemon como fonte da verdade do histórico", "status": "feito", "refs": ["ADR 0008", "PR #12"] },
         { "id": "M1.3", "titulo": "Interface comum de Provedor", "status": "em_andamento", "refs": ["ADR 0006"] },
         { "id": "M1.4", "titulo": "provedor::claude (stream-json + --permission-prompt-tool stdio)", "status": "em_andamento", "depende_de": ["M1.3"] },
-        { "id": "M1.5", "titulo": "Tela de Thread: streaming, envio, interromper, aprovar e recusar", "status": "a_fazer", "depende_de": ["M1.1", "M1.4"] },
-        { "id": "M1.6", "titulo": "Reconexão da UI sem perda nem duplicata; aprovação pendente única", "status": "a_fazer", "depende_de": ["M1.1", "M1.2"] },
-        { "id": "M1.7", "titulo": "Notificação desktop para aprovação pendente com UI fechada", "status": "a_fazer" },
-        { "id": "M1.8", "titulo": "Queda do daemon com aprovação pendente + --resume (critério 5)", "status": "a_fazer", "refs": ["ADR 0009"], "depende_de": ["M1.4", "M1.2"] },
+        { "id": "M1.5", "titulo": "Tela de Thread: streaming, envio, interromper, aprovar e recusar", "status": "em_andamento", "depende_de": ["M1.1", "M1.4"] },
+        { "id": "M1.6", "titulo": "Reconexão da UI sem perda nem duplicata; aprovação pendente única", "status": "em_andamento", "depende_de": ["M1.1", "M1.2"] },
+        { "id": "M1.7", "titulo": "Notificação desktop para aprovação pendente com UI fechada", "status": "em_andamento" },
+        { "id": "M1.8", "titulo": "Queda do daemon com aprovação pendente + --resume (critério 5)", "status": "em_andamento", "refs": ["ADR 0009"], "depende_de": ["M1.4", "M1.2"] },
         { "id": "M1.9", "titulo": "Unidade systemd de usuário instalável", "status": "em_andamento", "refs": ["ADR 0005", "ADR 0013", "packaging/agi-daemon.service"] },
         { "id": "M1.10", "titulo": "Instalação por comando: install.sh no GitHub Releases, sem sudo, com AGI.desktop e ícone no lançador", "status": "em_andamento", "refs": [".github/workflows/release.yml", "ADR 0013", "packaging/install.sh", "packaging/AGI.desktop", "packaging/empacotar.sh"], "depende_de": ["M1.9"], "notas": "Baixa e verifica o pacote (SHA-256), instala agi-daemon, agi-ui e agi em ~/.local/bin, habilita a unidade systemd de usuário e adiciona AGI ao lançador. Testar numa conta limpa do Omarchy." }
       ]
@@ -82,7 +82,7 @@
         { "id": "Q.2", "titulo": "Cobertura com nota mínima", "status": "em_andamento", "refs": [".github/workflows/ci.yml"], "depende_de": ["M1.1"] },
         { "id": "Q.3", "titulo": "cargo-mutants semanal em módulos críticos", "status": "em_andamento", "refs": [".cargo/mutants.toml", ".github/workflows/mutants.yml"] },
         { "id": "Q.4", "titulo": "cargo-fuzz no parser do protocolo", "status": "em_andamento", "refs": ["fuzz", ".github/workflows/fuzz.yml"], "depende_de": ["M1.1"] },
-        { "id": "Q.5", "titulo": "Testes de UI com egui_kittest", "status": "a_fazer", "depende_de": ["M1.5"] },
+        { "id": "Q.5", "titulo": "Testes de UI com egui_kittest", "status": "em_andamento", "depende_de": ["M1.5"] },
         { "id": "Q.6", "titulo": "SBOM e cargo-auditable no release", "status": "em_andamento", "refs": [".github/workflows/release.yml", "ADR 0013"] }
       ]
     }

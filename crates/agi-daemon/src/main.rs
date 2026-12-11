@@ -46,6 +46,17 @@ async fn rodar() -> Result<(), Box<dyn std::error::Error>> {
         None => env::current_dir()?,
     };
     let turnos = Turnos::new(publicador, Arc::new(Claude::padrao()), projeto);
+    // ADR 0009: Turnos que a queda anterior deixou abertos seguem com --resume.
+    match turnos.retomar_abertos().await {
+        Ok(retomadas) if !retomadas.is_empty() => {
+            eprintln!(
+                "agi-daemon: {} turno(s) retomado(s) após queda",
+                retomadas.len()
+            );
+        }
+        Ok(_) => {}
+        Err(e) => eprintln!("agi-daemon: falha ao ler turnos abertos: {e}"),
+    }
 
     let mut termino = signal(SignalKind::terminate())?;
     let resultado = tokio::select! {

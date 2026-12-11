@@ -8,7 +8,7 @@ use std::fmt;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use agi_protocolo::{AprovacaoId, ComandoId, CorpoEvento, Decisao, ThreadId};
+use agi_protocolo::{AprovacaoId, ComandoId, CorpoEvento, Decisao, Evento, ThreadId};
 use tokio::sync::watch;
 
 use crate::diario::{ErroCancelamento, ErroDiario, Resultado};
@@ -61,6 +61,55 @@ impl From<ErroProvedor> for ErroTurno {
     }
 }
 
+/// Instrução enviada ao **Agente** ao retomar um **Turno** após queda do
+/// daemon (ADR 0009): ações podem ter rodado ou não antes da queda.
+pub const TEXTO_RETOMADA: &str = "O daemon do AGI caiu e reiniciou no meio deste Turno. \
+Antes de continuar, verifique o estado atual do Projeto (arquivos, comandos já \
+executados, mudanças pela metade) e então prossiga com a tarefa a partir dele, \
+sem repetir ações que já tiveram efeito.";
+
+/// **Turno** que ficou aberto no diário (sem evento final) quando o daemon caiu.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TurnoAberto {
+    pub thread: ThreadId,
+    /// **Aprovações pendentes** do Turno: nunca decididas na retomada.
+    pub pendentes: Vec<AprovacaoId>,
+}
+
+/// **Turnos** abertos no histórico, na ordem do primeiro `TurnoIniciado`.
+#[must_use]
+pub fn turnos_abertos(eventos: &[Evento]) -> Vec<TurnoAberto> {
+    let mut abertos: Vec<TurnoAberto> = Vec::new();
+    for ev in eventos {
+        let pos = abertos.iter().position(|t| t.thread == ev.thread);
+        match (&ev.corpo, pos) {
+            (CorpoEvento::TurnoIniciado, None) => abertos.push(TurnoAberto {
+                thread: ev.thread.clone(),
+                pendentes: Vec::new(),
+            }),
+            (CorpoEvento::TurnoIniciado, Some(i)) => abertos[i].pendentes.clear(),
+            (CorpoEvento::AprovacaoPendente { aprovacao, .. }, Some(i)) => {
+                abertos[i].pendentes.push(aprovacao.clone());
+            }
+            (
+                CorpoEvento::AprovacaoDecidida { aprovacao, .. }
+                | CorpoEvento::AprovacaoCancelada { aprovacao },
+                Some(i),
+            ) => abertos[i].pendentes.retain(|a| a != aprovacao),
+            (
+                CorpoEvento::TurnoConcluido
+                | CorpoEvento::TurnoInterrompido
+                | CorpoEvento::TurnoFalhou { .. },
+                Some(i),
+            ) => {
+                abertos.remove(i);
+            }
+            _ => {}
+        }
+    }
+    abertos
+}
+
 #[derive(Debug)]
 enum SlotTurno {
     Ativo {
@@ -68,6 +117,9 @@ enum SlotTurno {
         controle: Option<ControleTurno>,
         interromper_ao_iniciar: bool,
         aprovacoes: Vec<AprovacaoId>,
+        /// Pendências do processo que morreu com o daemon: sem CLI para
+        /// recebê-las, ficam pendentes até a chamada recriada substituí-las.
+        orfas: Vec<AprovacaoId>,
     },
     Encerrando(watch::Receiver<bool>),
 }
@@ -96,6 +148,7 @@ impl EstadoTurnos {
                         controle: None,
                         interromper_ao_iniciar: false,
                         aprovacoes: Vec::new(),
+                        orfas: Vec::new(),
                     },
                 );
                 Ok(id_execucao)
@@ -152,6 +205,29 @@ impl EstadoTurnos {
         }
     }
 
+    fn definir_orfas(&mut self, thread: &ThreadId, id_execucao: u64, novas: Vec<AprovacaoId>) {
+        if let Some(SlotTurno::Ativo {
+            id_execucao: id,
+            orfas,
+            ..
+        }) = self.ativos.get_mut(thread)
+            && *id == id_execucao
+        {
+            *orfas = novas;
+        }
+    }
+
+    fn tomar_orfas(&mut self, thread: &ThreadId, id_execucao: u64) -> Vec<AprovacaoId> {
+        match self.ativos.get_mut(thread) {
+            Some(SlotTurno::Ativo {
+                id_execucao: id,
+                orfas,
+                ..
+            }) if *id == id_execucao => std::mem::take(orfas),
+            _ => Vec::new(),
+        }
+    }
+
     fn remover_aprovacao(&mut self, thread: &ThreadId, id_execucao: u64, aprovacao: &AprovacaoId) {
         self.aprovacoes.remove(aprovacao);
         if let Some(SlotTurno::Ativo {
@@ -175,10 +251,12 @@ impl EstadoTurnos {
         if let Some(SlotTurno::Ativo {
             id_execucao: id,
             aprovacoes,
+            orfas,
             ..
         }) = self.ativos.get_mut(thread)
             && *id == id_execucao
         {
+            pendentes.append(orfas);
             for apr in aprovacoes.drain(..) {
                 if self.aprovacoes.remove(&apr).is_some() {
                     pendentes.push(apr);
@@ -269,7 +347,7 @@ impl Turnos {
     /// de sessão salvo (para `--resume`) se existir.
     pub async fn enviar_pedido(&self, thread: ThreadId, texto: String) -> Result<(), ErroTurno> {
         let id_execucao = self.reservar_slot(&thread).await?;
-        let mut reserva = ReservaTurno {
+        let reserva = ReservaTurno {
             estado: Arc::clone(&self.estado),
             thread: thread.clone(),
             id_execucao,
@@ -297,9 +375,94 @@ impl Turnos {
             }
         };
 
+        self.instalar_turno(thread, id_execucao, provedor_id, turno, Vec::new(), reserva)
+            .await
+    }
+
+    /// Retoma com `--resume` cada **Turno** que o diário mostra aberto (ADR
+    /// 0009) e devolve as **Threads** retomadas. Chamar na partida, antes de
+    /// aceitar pedidos. Falhas são por **Thread**: uma retomada que falha
+    /// encerra só aquele Turno.
+    pub async fn retomar_abertos(&self) -> Result<Vec<ThreadId>, ErroTurno> {
+        let historico = self.publicador.historico().await?;
+        let mut retomadas = Vec::new();
+        for aberto in turnos_abertos(&historico) {
+            let thread = aberto.thread.clone();
+            match self.retomar(aberto).await {
+                Ok(true) => retomadas.push(thread),
+                Ok(false) => {}
+                Err(e) => eprintln!("falha ao retomar turno de {thread:?}: {e}"),
+            }
+        }
+        Ok(retomadas)
+    }
+
+    /// `Ok(false)`: não havia sessão para retomar e o Turno foi encerrado como falho.
+    async fn retomar(&self, aberto: TurnoAberto) -> Result<bool, ErroTurno> {
+        let TurnoAberto { thread, pendentes } = aberto;
+        let id_execucao = self.reservar_slot(&thread).await?;
+        let reserva = ReservaTurno {
+            estado: Arc::clone(&self.estado),
+            thread: thread.clone(),
+            id_execucao,
+            ativa: true,
+        };
+        let provedor_id = self.provedor.id();
+        let falhar = |motivo: String| async {
+            for aprovacao in &pendentes {
+                self.publicador
+                    .anexar(
+                        thread.clone(),
+                        CorpoEvento::AprovacaoCancelada {
+                            aprovacao: aprovacao.clone(),
+                        },
+                    )
+                    .await?;
+            }
+            self.publicador
+                .anexar(thread.clone(), CorpoEvento::TurnoFalhou { motivo })
+                .await?;
+            Ok::<bool, ErroTurno>(false)
+        };
+
+        let Some(sessao) = self.publicador.sessao_cli(&thread, &provedor_id).await? else {
+            // Sem id de sessão o CLI não tem o que retomar.
+            return falhar(
+                "daemon caiu antes de o Agente identificar a sessão; não há como retomar".into(),
+            )
+            .await;
+        };
+        let turno = match self.provedor.iniciar_turno(PedidoTurno {
+            projeto: self.projeto.clone(),
+            texto: TEXTO_RETOMADA.into(),
+            sessao: Some(sessao),
+        }) {
+            Ok(turno) => turno,
+            Err(e) => {
+                falhar(format!("falha ao retomar após queda do daemon: {e}")).await?;
+                return Err(e.into());
+            }
+        };
+        self.instalar_turno(thread, id_execucao, provedor_id, turno, pendentes, reserva)
+            .await?;
+        Ok(true)
+    }
+
+    async fn instalar_turno(
+        &self,
+        thread: ThreadId,
+        id_execucao: u64,
+        provedor_id: crate::diario::ProvedorId,
+        turno: crate::provedor::Turno,
+        orfas: Vec<AprovacaoId>,
+        mut reserva: ReservaTurno,
+    ) -> Result<(), ErroTurno> {
         let (controle, eventos) = turno.dividir();
-        let interromper =
-            travar(&self.estado).instalar_controle(&thread, id_execucao, controle.clone());
+        let interromper = {
+            let mut estado = travar(&self.estado);
+            estado.definir_orfas(&thread, id_execucao, orfas);
+            estado.instalar_controle(&thread, id_execucao, controle.clone())
+        };
         let contexto = ContextoExecucao {
             publicador: self.publicador.clone(),
             provedor_id,
@@ -515,6 +678,19 @@ async fn processar_evento_turno(ctx: &ContextoExecucao, ev: EventoProvedor) -> P
             ferramenta,
             entrada,
         } => {
+            // A chamada recriada pelo --resume substitui as pendências órfãs:
+            // a UI nunca vê duas pendentes para a mesma chamada.
+            let orfas = travar(&ctx.estado).tomar_orfas(&ctx.thread, ctx.id_execucao);
+            for orfa in orfas {
+                if let PassoConducao::FalhaDiario = Box::pin(processar_evento_turno(
+                    ctx,
+                    EventoProvedor::AprovacaoCancelada { aprovacao: orfa },
+                ))
+                .await
+                {
+                    return PassoConducao::FalhaDiario;
+                }
+            }
             travar(&ctx.estado).registrar_aprovacao(
                 &ctx.thread,
                 ctx.id_execucao,

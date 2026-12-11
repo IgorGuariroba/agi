@@ -20,7 +20,7 @@ use agi_daemon::provedor::{
 };
 use agi_daemon::publicador::Publicador;
 use agi_daemon::servidor::Servidor;
-use agi_daemon::turnos::{ErroTurno, Turnos};
+use agi_daemon::turnos::{ErroTurno, TEXTO_RETOMADA, TurnoAberto, Turnos, turnos_abertos};
 use agi_protocolo::{
     Comando, ComandoId, CorpoEvento, Decisao, Evento, Sequencia, ThreadId, codificar, decodificar,
 };
@@ -853,4 +853,229 @@ async fn decisao_apos_interrupcao_nao_entra_na_fila_do_provedor() {
         Ok(Err(ErroProvedor::AprovacaoCancelada))
     ));
     assert!(comandos.try_recv().is_err());
+}
+
+fn ev(seq: u64, thread: &str, corpo: CorpoEvento) -> Evento {
+    Evento {
+        seq: Sequencia(seq),
+        thread: ThreadId(thread.into()),
+        corpo,
+    }
+}
+
+fn pendente(id: &str) -> CorpoEvento {
+    CorpoEvento::AprovacaoPendente {
+        aprovacao: agi_protocolo::AprovacaoId(id.into()),
+        ferramenta: "Write".into(),
+        entrada: Value::Null,
+    }
+}
+
+#[test]
+fn turnos_abertos_lista_so_turnos_sem_evento_final_com_pendencias_vivas() {
+    use agi_protocolo::AprovacaoId;
+    let eventos = vec![
+        ev(1, "fechada", CorpoEvento::TurnoIniciado),
+        ev(2, "fechada", pendente("f1")),
+        ev(3, "fechada", CorpoEvento::TurnoConcluido),
+        ev(4, "aberta", CorpoEvento::TurnoIniciado),
+        ev(5, "aberta", pendente("a1")),
+        ev(6, "aberta", pendente("a2")),
+        ev(
+            7,
+            "aberta",
+            CorpoEvento::AprovacaoDecidida {
+                aprovacao: AprovacaoId("a1".into()),
+                comando: ComandoId("c".into()),
+                decisao: Decisao::Aprovar,
+            },
+        ),
+        ev(8, "sem-pendencia", CorpoEvento::TurnoIniciado),
+        ev(9, "segunda", CorpoEvento::TurnoIniciado),
+        ev(10, "segunda", CorpoEvento::TurnoInterrompido),
+        ev(11, "segunda", CorpoEvento::TurnoIniciado),
+        ev(12, "segunda", pendente("s1")),
+        ev(
+            13,
+            "segunda",
+            CorpoEvento::AprovacaoCancelada {
+                aprovacao: AprovacaoId("s1".into()),
+            },
+        ),
+    ];
+    assert_eq!(
+        turnos_abertos(&eventos),
+        vec![
+            TurnoAberto {
+                thread: ThreadId("aberta".into()),
+                pendentes: vec![AprovacaoId("a2".into())],
+            },
+            TurnoAberto {
+                thread: ThreadId("sem-pendencia".into()),
+                pendentes: vec![],
+            },
+            TurnoAberto {
+                thread: ThreadId("segunda".into()),
+                pendentes: vec![],
+            },
+        ]
+    );
+}
+
+async fn publicador_com_turno_aberto(sessao: Option<&str>) -> Publicador {
+    let publicador = Publicador::new(Diario::em_memoria().expect("diário"));
+    let t = ThreadId("t".into());
+    publicador
+        .anexar(t.clone(), CorpoEvento::TurnoIniciado)
+        .await
+        .expect("início");
+    publicador
+        .anexar(t.clone(), pendente("orfa"))
+        .await
+        .expect("pendência");
+    if let Some(sessao) = sessao {
+        publicador
+            .guardar_sessao_cli(
+                &t,
+                &ProvedorId("claude".into()),
+                &SessaoCliId(sessao.into()),
+            )
+            .await
+            .expect("sessão");
+    }
+    publicador
+}
+
+async fn esperar_corpos(publicador: &Publicador, ate: u64) -> Vec<CorpoEvento> {
+    let inicio = tokio::time::Instant::now();
+    while publicador.ultima().await.0 < ate {
+        assert!(
+            inicio.elapsed() < Duration::from_secs(5),
+            "diário parou em {:?}",
+            publicador.historico().await
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    publicador
+        .historico()
+        .await
+        .expect("histórico")
+        .into_iter()
+        .map(|e| e.corpo)
+        .collect()
+}
+
+#[tokio::test]
+async fn retomada_sem_sessao_cancela_orfa_e_falha_o_turno_sem_lancar_cli() {
+    let publicador = publicador_com_turno_aberto(None).await;
+    let turnos = Turnos::new(
+        publicador.clone(),
+        Arc::new(Claude::padrao().com_binario("/nao/existe/claude")),
+        PathBuf::new(),
+    );
+    assert_eq!(turnos.retomar_abertos().await.expect("retoma"), vec![]);
+    let corpos = esperar_corpos(&publicador, 4).await;
+    assert_eq!(
+        corpos[2],
+        CorpoEvento::AprovacaoCancelada {
+            aprovacao: agi_protocolo::AprovacaoId("orfa".into())
+        }
+    );
+    assert!(matches!(&corpos[3], CorpoEvento::TurnoFalhou { motivo } if motivo.contains("sessão")));
+    // A Thread ficou livre para um novo pedido.
+    assert_eq!(
+        turnos_abertos(&publicador.historico().await.expect("histórico")),
+        vec![]
+    );
+}
+
+#[tokio::test]
+async fn retomada_que_termina_sem_recriar_a_chamada_cancela_a_orfa() {
+    let dir = DirTemp::novo();
+    let argv = dir.caminho("argv.json");
+    let script = criar_cli_falso(
+        &dir,
+        "claude-retoma-direto",
+        &format!(
+            r#"
+import json, sys
+sys.stdin.readline()
+user = json.loads(sys.stdin.readline())
+json.dump({{"argv": sys.argv, "texto": user["message"]["content"]}}, open({argv:?}, "w"))
+print(json.dumps({{"type": "result", "subtype": "success", "is_error": False}}), flush=True)
+"#,
+            argv = argv.display().to_string()
+        ),
+    );
+    let publicador = publicador_com_turno_aberto(Some("ses-x")).await;
+    let turnos = Turnos::new(
+        publicador.clone(),
+        Arc::new(Claude::padrao().com_binario(script)),
+        dir.caminho("."),
+    );
+    assert_eq!(
+        turnos.retomar_abertos().await.expect("retoma"),
+        vec![ThreadId("t".into())]
+    );
+    let corpos = esperar_corpos(&publicador, 4).await;
+    assert_eq!(
+        corpos[2..],
+        [
+            CorpoEvento::AprovacaoCancelada {
+                aprovacao: agi_protocolo::AprovacaoId("orfa".into())
+            },
+            CorpoEvento::TurnoConcluido,
+        ]
+    );
+    let registro: Value =
+        serde_json::from_str(&std::fs::read_to_string(&argv).expect("argv")).expect("json");
+    assert_eq!(registro["texto"], TEXTO_RETOMADA);
+    assert!(
+        registro["argv"]
+            .as_array()
+            .expect("argv")
+            .windows(2)
+            .any(|w| w[0] == "--resume" && w[1] == "ses-x")
+    );
+}
+
+// Adversarial: decidir a pendência órfã enquanto o CLI retomado ainda não
+// recriou a chamada não pode registrar decisão sem destino (ADR 0009).
+#[tokio::test]
+async fn decidir_orfa_antes_da_chamada_recriada_mantem_pendente() {
+    let dir = DirTemp::novo();
+    let liberar = dir.caminho("liberar");
+    let script = criar_cli_falso(
+        &dir,
+        "claude-retoma-lento",
+        &format!(
+            r#"
+import json, os, sys, time
+sys.stdin.readline()
+sys.stdin.readline()
+while not os.path.exists({liberar:?}):
+    time.sleep(0.01)
+print(json.dumps({{"type": "result", "subtype": "success", "is_error": False}}), flush=True)
+"#,
+            liberar = liberar.display().to_string()
+        ),
+    );
+    let publicador = publicador_com_turno_aberto(Some("ses-y")).await;
+    let turnos = Turnos::new(
+        publicador.clone(),
+        Arc::new(Claude::padrao().com_binario(script)),
+        dir.caminho("."),
+    );
+    turnos.retomar_abertos().await.expect("retoma");
+    let orfa = agi_protocolo::AprovacaoId("orfa".into());
+    assert!(matches!(
+        turnos
+            .decidir(ComandoId("c".into()), &orfa, Decisao::Aprovar)
+            .await,
+        Err(ErroTurno::SemTurnoAtivo)
+    ));
+    assert_eq!(publicador.ultima().await, Sequencia(2), "nada registrado");
+    std::fs::write(&liberar, "").expect("libera");
+    let corpos = esperar_corpos(&publicador, 4).await;
+    assert_eq!(corpos[3], CorpoEvento::TurnoConcluido);
 }

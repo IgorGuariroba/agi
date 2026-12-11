@@ -32,7 +32,9 @@ Sem `--permission-prompt-tool stdio`, o CLI nega sozinho (`system/permission_den
 - Espera: aprovação segurada 90 s, CLI esperou e seguiu ao aprovar. ✅ (sem prazo observado)
 - Streaming parcial chega como `stream_event`.
 
-Pendente: queda do daemon com aprovação pendente + `--resume` (critério 5).
+Queda do daemon (critério 5, ADR 0009): na partida, `Turnos::retomar_abertos` acha no diário os **Turnos** sem evento final e os retoma com `--resume` e a instrução de verificar o estado do **Projeto**. A **Aprovação pendente** antiga continua pendente, mas decidi-la não tem efeito (não há CLI para recebê-la). Ela é cancelada quando a chamada recriada chega, que exige nova decisão, ou quando o Turno retomado termina. Sem id de sessão, o Turno é encerrado como falho. Teste: `e2e_daemon::queda_do_daemon_com_aprovacao_pendente_retoma_com_resume_e_exige_nova_decisao` (`SIGKILL` no binário real).
+
+Risco residual medido com Claude Code 2.1.345: o CLI órfão do daemon morto sai sozinho cerca de 6 s depois de perder os pipes, sem executar a ferramenta pendente. Uma retomada mais rápida que isso convive brevemente com ele na mesma sessão.
 
 ## Resultado do spike Codex (2026-12-10, codex-cli 0.175.0)
 

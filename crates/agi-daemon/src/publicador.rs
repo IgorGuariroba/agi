@@ -102,6 +102,11 @@ impl Publicador {
         })
     }
 
+    /// Histórico completo persistido, em ordem de sequência.
+    pub async fn historico(&self) -> Result<Vec<Evento>, ErroDiario> {
+        self.diario.lock().await.desde(Sequencia(0))
+    }
+
     pub(crate) async fn ja_decidida(&self, id: &AprovacaoId) -> bool {
         self.diario.lock().await.ja_decidida(id)
     }
