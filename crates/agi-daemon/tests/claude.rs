@@ -343,7 +343,11 @@ print(json.dumps({{"type": "result", "subtype": "success", "is_error": False}}),
         "ok"
     );
 
-    let respostas = ler_linhas_json(&log_respostas);
+    verificar_unica_resposta_allow(&log_respostas);
+}
+
+fn verificar_unica_resposta_allow(log_respostas: &Path) {
+    let respostas = ler_linhas_json(log_respostas);
     assert_eq!(respostas.len(), 1);
     assert_eq!(respostas[0]["type"], "control_response");
     assert_eq!(respostas[0]["response"]["subtype"], "success");
