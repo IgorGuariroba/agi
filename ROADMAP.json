@@ -1,7 +1,7 @@
 {
   "$schema": "./docs/roadmap.schema.json",
   "projeto": "agi",
-  "atualizado_em": "2026-12-10",
+  "atualizado_em": "2026-12-11",
   "legenda": {
     "feito": "Concluído e mergeado na master",
     "em_andamento": "Alguém está trabalhando nisso agora",
@@ -78,10 +78,10 @@
       "id": "Q",
       "titulo": "Qualidade quando houver mais código",
       "itens": [
-        { "id": "Q.1", "titulo": "cargo-nextest (mantendo cargo test --doc)", "status": "a_fazer" },
-        { "id": "Q.2", "titulo": "Cobertura com nota mínima", "status": "a_fazer", "depende_de": ["M1.1"] },
-        { "id": "Q.3", "titulo": "cargo-mutants semanal em módulos críticos", "status": "a_fazer" },
-        { "id": "Q.4", "titulo": "cargo-fuzz no parser do protocolo", "status": "a_fazer", "depende_de": ["M1.1"] },
+        { "id": "Q.1", "titulo": "cargo-nextest (mantendo cargo test --doc)", "status": "em_andamento", "refs": [".config/nextest.toml", ".github/workflows/ci.yml", ".githooks/pre-push"] },
+        { "id": "Q.2", "titulo": "Cobertura com nota mínima", "status": "em_andamento", "refs": [".github/workflows/ci.yml"], "depende_de": ["M1.1"] },
+        { "id": "Q.3", "titulo": "cargo-mutants semanal em módulos críticos", "status": "em_andamento", "refs": [".cargo/mutants.toml", ".github/workflows/mutants.yml"] },
+        { "id": "Q.4", "titulo": "cargo-fuzz no parser do protocolo", "status": "em_andamento", "refs": ["fuzz", ".github/workflows/fuzz.yml"], "depende_de": ["M1.1"] },
         { "id": "Q.5", "titulo": "Testes de UI com egui_kittest", "status": "a_fazer", "depende_de": ["M1.5"] },
         { "id": "Q.6", "titulo": "SBOM e cargo-auditable no release", "status": "a_fazer" }
       ]
