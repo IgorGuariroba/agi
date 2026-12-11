@@ -30,4 +30,4 @@ Lints do workspace (`[workspace.lints]` no `Cargo.toml`): `clippy::pedantic`, `u
 
 ## Release
 
-Uma tag `v*` roda o CI completo no mesmo commit; só se ele passar o release é publicado, com `.tar.gz`, `sha256` e atestado de origem (verifique com `gh attestation verify <arquivo> -R IgorGuariroba/agi`). Actions ficam fixadas por SHA e o Dependabot abre PRs semanais agrupados.
+Uma tag `v*` roda o CI completo no mesmo commit; só se ele passar o release é publicado, compilado com `cargo auditable`, com pacote `.tar.gz` (`agi-daemon`, `agi-ui`, `agi`, `agi-daemon.service`, `AGI.desktop`, `agi.svg`), script `install.sh` para instalação sem `sudo`, SBOM CycloneDX (`.cdx.json` por binário), `.sha256` e atestado de origem (verifique com `gh attestation verify <arquivo> -R IgorGuariroba/agi`). Tags com sufixo pré-release (como `v0.2.0-alfa.1`) são publicadas como pré-release para o canal `alfa`. Actions ficam fixadas por SHA e o Dependabot abre PRs semanais agrupados.
