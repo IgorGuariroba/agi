@@ -18,16 +18,31 @@ use tokio::net::{UnixListener, UnixStream};
 
 use crate::diario::{ErroDiario, Resultado};
 use crate::publicador::{Assinatura, Publicador};
+use crate::turnos::Turnos;
 
 #[derive(Debug)]
 pub struct Servidor {
     publicador: Publicador,
+    turnos: Option<Turnos>,
 }
 
 impl Servidor {
     #[must_use]
     pub fn new(publicador: Publicador) -> Self {
-        Self { publicador }
+        Self {
+            publicador,
+            turnos: None,
+        }
+    }
+
+    /// Servidor ligado ao orquestrador de **Turnos** (aceita `EnviarPedido`,
+    /// `Decidir` e `Interromper` além de `Assinar`).
+    #[must_use]
+    pub fn com_turnos(turnos: Turnos) -> Self {
+        Self {
+            publicador: turnos.publicador().clone(),
+            turnos: Some(turnos),
+        }
     }
 
     /// Aceita conexões para sempre; cada uma roda em sua própria tarefa.
@@ -35,8 +50,9 @@ impl Servidor {
         loop {
             let (conexao, _) = ouvinte.accept().await?;
             let publicador = self.publicador.clone();
+            let turnos = self.turnos.clone();
             tokio::spawn(async move {
-                if let Err(e) = atender(conexao, &publicador).await {
+                if let Err(e) = atender(conexao, &publicador, turnos.as_ref()).await {
                     eprintln!("conexão encerrada com erro: {e}");
                 }
             });
@@ -44,7 +60,11 @@ impl Servidor {
     }
 }
 
-async fn atender(conexao: UnixStream, publicador: &Publicador) -> io::Result<()> {
+async fn atender(
+    conexao: UnixStream,
+    publicador: &Publicador,
+    turnos: Option<&Turnos>,
+) -> io::Result<()> {
     let (leitura, mut escrita) = conexao.into_split();
     let mut leitura = BufReader::new(leitura);
     // Fica fora do laço: `read_until` acumula aqui se o `select!` cancelar no meio.
@@ -56,7 +76,7 @@ async fn atender(conexao: UnixStream, publicador: &Publicador) -> io::Result<()>
                 if lidos? == 0 {
                     return encerrar(escrita, assinatura, publicador).await;
                 }
-                if let Some(nova) = tratar(&linha, publicador).await? {
+                if let Some(nova) = tratar(&linha, publicador, turnos).await? {
                     assinatura = Some(nova);
                 }
                 linha.clear();
@@ -104,7 +124,11 @@ async fn proximo(
 
 /// Trata uma linha recebida; devolve a nova assinatura se for `Assinar`.
 /// Erro só quando o replay do `Assinar` falha: a conexão deve ser fechada.
-async fn tratar(bytes: &[u8], publicador: &Publicador) -> io::Result<Option<Assinatura>> {
+async fn tratar(
+    bytes: &[u8],
+    publicador: &Publicador,
+    turnos: Option<&Turnos>,
+) -> io::Result<Option<Assinatura>> {
     let Ok(texto) = std::str::from_utf8(bytes) else {
         eprintln!("linha descartada: não é UTF-8 válido");
         return Ok(None);
@@ -128,14 +152,41 @@ async fn tratar(bytes: &[u8], publicador: &Publicador) -> io::Result<Option<Assi
             comando,
             aprovacao,
             decisao,
-        } => match publicador.decidir(comando, &aprovacao, decisao).await {
-            Ok(Resultado::Registrada(_)) => {}
-            Ok(Resultado::Repetida) => eprintln!("decisão repetida para {aprovacao:?} ignorada"),
-            Err(e) => eprintln!("decisão para {aprovacao:?} recusada: {e}"),
-        },
-        Comando::EnviarPedido { .. } | Comando::Interromper { .. } => {
-            eprintln!("comando ainda não suportado: {comando:?}");
+        } => {
+            let res = match turnos {
+                Some(t) => t
+                    .decidir(comando, &aprovacao, decisao)
+                    .await
+                    .map_err(|e| e.to_string()),
+                None => publicador
+                    .decidir(comando, &aprovacao, decisao)
+                    .await
+                    .map_err(|e| e.to_string()),
+            };
+            match res {
+                Ok(Resultado::Registrada(_)) => {}
+                Ok(Resultado::Repetida) => {
+                    eprintln!("decisão repetida para {aprovacao:?} ignorada");
+                }
+                Err(e) => eprintln!("decisão para {aprovacao:?} recusada: {e}"),
+            }
         }
+        Comando::EnviarPedido { thread, texto, .. } => match turnos {
+            Some(t) => {
+                if let Err(e) = t.enviar_pedido(thread.clone(), texto).await {
+                    eprintln!("pedido para {thread:?} recusado: {e}");
+                }
+            }
+            None => eprintln!("comando ainda não suportado: EnviarPedido({thread:?})"),
+        },
+        Comando::Interromper { thread, .. } => match turnos {
+            Some(t) => {
+                if let Err(e) = t.interromper(&thread).await {
+                    eprintln!("interrupção para {thread:?} recusada: {e}");
+                }
+            }
+            None => eprintln!("comando ainda não suportado: Interromper({thread:?})"),
+        },
     }
     Ok(None)
 }
@@ -165,7 +216,7 @@ mod testes {
     ) {
         let (ui, daemon) = UnixStream::pair().expect("par de sockets");
         let publicador = publicador.clone();
-        let tarefa = tokio::spawn(async move { atender(daemon, &publicador).await });
+        let tarefa = tokio::spawn(async move { atender(daemon, &publicador, None).await });
         let (leitura, escrita) = ui.into_split();
         (BufReader::new(leitura).lines(), escrita, tarefa)
     }

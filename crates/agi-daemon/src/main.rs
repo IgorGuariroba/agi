@@ -3,11 +3,15 @@
 //! para encerrar; o protocolo fica em `agi_daemon::servidor`.
 
 use std::env;
+use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use agi_daemon::caminhos::{caminho_diario, caminho_diario_legado, caminho_socket};
 use agi_daemon::inicio::{Iniciado, iniciar};
+use agi_daemon::provedor::claude::Claude;
 use agi_daemon::servidor::Servidor;
+use agi_daemon::turnos::Turnos;
 use tokio::signal::unix::{SignalKind, signal};
 
 #[tokio::main]
@@ -37,9 +41,15 @@ async fn rodar() -> Result<(), Box<dyn std::error::Error>> {
         sock.display()
     );
 
+    let projeto = match env::var_os("AGI_PROJETO") {
+        Some(dir) => PathBuf::from(dir),
+        None => env::current_dir()?,
+    };
+    let turnos = Turnos::new(publicador, Arc::new(Claude::padrao()), projeto);
+
     let mut termino = signal(SignalKind::terminate())?;
     tokio::select! {
-        r = Servidor::new(publicador).servir(ouvinte) => r?,
+        r = Servidor::com_turnos(turnos).servir(ouvinte) => r?,
         r = tokio::signal::ctrl_c() => r?,
         _ = termino.recv() => {}
     }

@@ -7,10 +7,8 @@ publish.workspace = true
 [dependencies]
 agi-protocolo.workspace = true
 rusqlite.workspace = true
-tokio.workspace = true
-
-[dev-dependencies]
 serde_json.workspace = true
+tokio.workspace = true
 
 [lints]
 workspace = true

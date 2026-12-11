@@ -1,7 +1,7 @@
 {
   "$schema": "./docs/roadmap.schema.json",
   "projeto": "agi",
-  "atualizado_em": "2026-12-10",
+  "atualizado_em": "2026-12-11",
   "legenda": {
     "feito": "Concluído e mergeado na master",
     "em_andamento": "Alguém está trabalhando nisso agora",
@@ -33,8 +33,8 @@
       "itens": [
         { "id": "M1.1", "titulo": "Protocolo daemon↔UI: socket Unix, JSON Lines, sequência persistida", "status": "feito", "refs": ["ADR 0010", "PR #10"] },
         { "id": "M1.2", "titulo": "SQLite no daemon como fonte da verdade do histórico", "status": "feito", "refs": ["ADR 0008", "PR #12"] },
-        { "id": "M1.3", "titulo": "Interface comum de Provedor", "status": "a_fazer", "refs": ["ADR 0006"] },
-        { "id": "M1.4", "titulo": "provedor::claude (stream-json + --permission-prompt-tool stdio)", "status": "a_fazer", "depende_de": ["M1.3"] },
+        { "id": "M1.3", "titulo": "Interface comum de Provedor", "status": "em_andamento", "refs": ["ADR 0006"] },
+        { "id": "M1.4", "titulo": "provedor::claude (stream-json + --permission-prompt-tool stdio)", "status": "em_andamento", "depende_de": ["M1.3"] },
         { "id": "M1.5", "titulo": "Tela de Thread: streaming, envio, interromper, aprovar e recusar", "status": "a_fazer", "depende_de": ["M1.1", "M1.4"] },
         { "id": "M1.6", "titulo": "Reconexão da UI sem perda nem duplicata; aprovação pendente única", "status": "a_fazer", "depende_de": ["M1.1", "M1.2"] },
         { "id": "M1.7", "titulo": "Notificação desktop para aprovação pendente com UI fechada", "status": "a_fazer" },
