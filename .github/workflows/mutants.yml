@@ -1,0 +1,61 @@
+name: Testes de mutação
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mutants-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  mutantes:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup show active-toolchain
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-x64-mutants-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-x64-mutants-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        with:
+          tool: cargo-mutants@27.1.0,cargo-nextest@0.9.152
+      - name: Executar testes de mutação em módulos críticos
+        run: |
+          set -euo pipefail
+          status=0
+          cargo mutants --test-tool nextest -p agi-protocolo -p agi-daemon -o . || status=$?
+          {
+            echo '### Testes de mutação (cargo-mutants)'
+            for nome in caught missed timeout unviable; do
+              arquivo="mutants.out/${nome}.txt"
+              if [[ -f "$arquivo" ]]; then
+                total=$(wc -l < "$arquivo")
+                echo "- ${nome}: ${total}"
+              fi
+            done
+            if [[ -s mutants.out/missed.txt ]]; then
+              echo ''
+              echo '#### Mutantes sobreviventes'
+              echo '```'
+              cat mutants.out/missed.txt
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+      - name: Publicar relatório de mutação
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutants-out
+          path: mutants.out
+          retention-days: 14
+          if-no-files-found: ignore

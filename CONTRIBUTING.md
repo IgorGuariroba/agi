@@ -14,13 +14,16 @@ Lints do workspace (`[workspace.lints]` no `Cargo.toml`): `clippy::pedantic`, `u
 | --- | --- | --- |
 | Formatação (`cargo fmt`) | pre-commit | `rust` |
 | Clippy + pedantic, `-D warnings` | pre-push | `rust` |
-| Testes | pre-push | `rust` |
+| Testes (`cargo-nextest` + `cargo test --doc`) | pre-push (fallback `cargo test`) | `rust` |
 | Dependências não usadas (`cargo shear`) | pre-push | `qualidade` |
 | Ortografia em código (`typos`) | pre-push | `qualidade` |
 | Formatação de TOML (`taplo`) | pre-commit | `qualidade` |
-| Workflows (`actionlint`), docs sem avisos, cobertura | — | `qualidade` |
+| Workflows (`actionlint`), docs sem avisos | — | `qualidade` |
+| Cobertura mínima de 80% de linhas (`cargo-llvm-cov`, sem `src/main.rs`) | — | `qualidade` |
 | Markdown (`markdownlint`) e links locais (`lychee --offline`) | — | `qualidade` |
 | Segurança dos workflows (`zizmor`) | — | `seguranca` |
+| Testes de mutação em módulos críticos (`cargo-mutants`, `.cargo/mutants.toml`) | — | semanal (`mutants.yml`) |
+| Fuzzing no parser do protocolo (`cargo-fuzz`, `fuzz/`) | — | PR do protocolo e semanal (`fuzz.yml`) |
 | Links externos (`lychee`) | — | semanal (`links.yml`) |
 | Segredos (`gitleaks`) | pre-commit | `seguranca` |
 | Vulnerabilidades, licenças, banidos (`cargo deny`) | — | `seguranca` |

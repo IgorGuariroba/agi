@@ -1,0 +1,9 @@
+[profile.default]
+slow-timeout = { period = "30s", terminate-after = 2 }
+leak-timeout = "500ms"
+
+[profile.ci]
+fail-fast = false
+retries = 0
+slow-timeout = { period = "30s", terminate-after = 2 }
+leak-timeout = "500ms"

@@ -1,0 +1,270 @@
+#![no_main]
+
+use agi_protocolo::{
+    AprovacaoId, Comando, ComandoId, CorpoEvento, Decisao, Evento, Sequencia, ThreadId, codificar,
+    decodificar,
+};
+use agi_protocolo_fuzz::comandos_iguais;
+use arbitrary::{Arbitrary, Result as ArbResult, Unstructured};
+use libfuzzer_sys::fuzz_target;
+use serde_json::{Map, Number, Value};
+
+const MAX_PROFUNDIDADE: usize = 6;
+const MAX_ITENS: usize = 8;
+
+#[derive(Debug, Arbitrary)]
+enum DecisaoFuzz {
+    Aprovar,
+    Recusar,
+}
+
+impl From<DecisaoFuzz> for Decisao {
+    fn from(valor: DecisaoFuzz) -> Self {
+        match valor {
+            DecisaoFuzz::Aprovar => Self::Aprovar,
+            DecisaoFuzz::Recusar => Self::Recusar,
+        }
+    }
+}
+
+#[derive(Debug, Arbitrary)]
+enum ComandoFuzz {
+    Assinar {
+        desde: u64,
+    },
+    EnviarPedido {
+        comando: String,
+        thread: String,
+        texto: String,
+    },
+    Decidir {
+        comando: String,
+        aprovacao: String,
+        decisao: DecisaoFuzz,
+    },
+    Interromper {
+        comando: String,
+        thread: String,
+    },
+}
+
+impl From<ComandoFuzz> for Comando {
+    fn from(valor: ComandoFuzz) -> Self {
+        match valor {
+            ComandoFuzz::Assinar { desde } => Self::Assinar {
+                desde: Sequencia(desde),
+            },
+            ComandoFuzz::EnviarPedido {
+                comando,
+                thread,
+                texto,
+            } => Self::EnviarPedido {
+                comando: ComandoId(comando),
+                thread: ThreadId(thread),
+                texto,
+            },
+            ComandoFuzz::Decidir {
+                comando,
+                aprovacao,
+                decisao,
+            } => Self::Decidir {
+                comando: ComandoId(comando),
+                aprovacao: AprovacaoId(aprovacao),
+                decisao: decisao.into(),
+            },
+            ComandoFuzz::Interromper { comando, thread } => Self::Interromper {
+                comando: ComandoId(comando),
+                thread: ThreadId(thread),
+            },
+        }
+    }
+}
+
+#[derive(Debug, Arbitrary)]
+enum CorpoEventoFuzz {
+    TurnoIniciado,
+    TextoParcial {
+        texto: String,
+    },
+    AprovacaoPendente {
+        aprovacao: String,
+        ferramenta: String,
+        entrada: ValorExato,
+    },
+    AprovacaoDecidida {
+        aprovacao: String,
+        comando: String,
+        decisao: DecisaoFuzz,
+    },
+    AprovacaoCancelada {
+        aprovacao: String,
+    },
+    TurnoConcluido,
+    TurnoInterrompido,
+    TurnoFalhou {
+        motivo: String,
+    },
+}
+
+#[derive(Debug)]
+struct ValorExato(Value);
+
+#[derive(Debug)]
+struct ValorComFloat(Value);
+
+fn gerar_valor(
+    u: &mut Unstructured<'_>,
+    profundidade: usize,
+    permitir_float: bool,
+) -> ArbResult<Value> {
+    let limite_tipo = if profundidade >= MAX_PROFUNDIDADE {
+        if permitir_float { 6 } else { 5 }
+    } else if permitir_float {
+        8
+    } else {
+        7
+    };
+    let escolha = u.int_in_range(0..=limite_tipo)?;
+    match escolha {
+        0 => Ok(Value::Null),
+        1 => Ok(Value::Bool(bool::arbitrary(u)?)),
+        2 => Ok(Value::Number(Number::from(i64::arbitrary(u)?))),
+        3 => Ok(Value::Number(Number::from(u64::arbitrary(u)?))),
+        4 => Ok(Value::String(String::arbitrary(u)?)),
+        5 if permitir_float => {
+            let numero = f64::arbitrary(u)?;
+            Ok(Number::from_f64(numero).map_or(Value::Null, Value::Number))
+        }
+        x if (x == 5 && !permitir_float) || (x == 6 && permitir_float) => {
+            let qtd = u.int_in_range(0..=MAX_ITENS)?;
+            let mut lista = Vec::with_capacity(qtd);
+            for _ in 0..qtd {
+                lista.push(gerar_valor(u, profundidade + 1, permitir_float)?);
+            }
+            Ok(Value::Array(lista))
+        }
+        _ => {
+            let qtd = u.int_in_range(0..=MAX_ITENS)?;
+            let mut mapa = Map::with_capacity(qtd);
+            for _ in 0..qtd {
+                let chave = String::arbitrary(u)?;
+                let item = gerar_valor(u, profundidade + 1, permitir_float)?;
+                mapa.insert(chave, item);
+            }
+            Ok(Value::Object(mapa))
+        }
+    }
+}
+
+impl<'a> Arbitrary<'a> for ValorExato {
+    fn arbitrary(u: &mut Unstructured<'a>) -> ArbResult<Self> {
+        Ok(Self(gerar_valor(u, 0, false)?))
+    }
+}
+
+impl<'a> Arbitrary<'a> for ValorComFloat {
+    fn arbitrary(u: &mut Unstructured<'a>) -> ArbResult<Self> {
+        Ok(Self(gerar_valor(u, 0, true)?))
+    }
+}
+
+#[derive(Debug, Arbitrary)]
+struct EventoFuzz {
+    seq: u64,
+    thread: String,
+    corpo: CorpoEventoFuzz,
+}
+
+impl From<EventoFuzz> for Evento {
+    fn from(valor: EventoFuzz) -> Self {
+        let corpo = match valor.corpo {
+            CorpoEventoFuzz::TurnoIniciado => CorpoEvento::TurnoIniciado,
+            CorpoEventoFuzz::TextoParcial { texto } => CorpoEvento::TextoParcial { texto },
+            CorpoEventoFuzz::AprovacaoPendente {
+                aprovacao,
+                ferramenta,
+                entrada,
+            } => CorpoEvento::AprovacaoPendente {
+                aprovacao: AprovacaoId(aprovacao),
+                ferramenta,
+                entrada: entrada.0,
+            },
+            CorpoEventoFuzz::AprovacaoDecidida {
+                aprovacao,
+                comando,
+                decisao,
+            } => CorpoEvento::AprovacaoDecidida {
+                aprovacao: AprovacaoId(aprovacao),
+                comando: ComandoId(comando),
+                decisao: decisao.into(),
+            },
+            CorpoEventoFuzz::AprovacaoCancelada { aprovacao } => CorpoEvento::AprovacaoCancelada {
+                aprovacao: AprovacaoId(aprovacao),
+            },
+            CorpoEventoFuzz::TurnoConcluido => CorpoEvento::TurnoConcluido,
+            CorpoEventoFuzz::TurnoInterrompido => CorpoEvento::TurnoInterrompido,
+            CorpoEventoFuzz::TurnoFalhou { motivo } => CorpoEvento::TurnoFalhou { motivo },
+        };
+        Self {
+            seq: Sequencia(valor.seq),
+            thread: ThreadId(valor.thread),
+            corpo,
+        }
+    }
+}
+
+#[derive(Debug, Arbitrary)]
+struct EntradaFuzz {
+    comando: ComandoFuzz,
+    evento: EventoFuzz,
+    entrada_com_float: Option<(u64, String, String, String, ValorComFloat)>,
+}
+
+fuzz_target!(|entrada: EntradaFuzz| {
+    let cmd: Comando = entrada.comando.into();
+    let linha_cmd = codificar(&cmd).expect("comando precisa codificar");
+    assert!(linha_cmd.ends_with('\n'));
+    assert_eq!(linha_cmd.matches('\n').count(), 1);
+    let cmd_volta: Comando = decodificar(&linha_cmd).expect("comando precisa decodificar");
+    assert!(comandos_iguais(&cmd, &cmd_volta));
+
+    let ev: Evento = entrada.evento.into();
+    let linha_ev = codificar(&ev).expect("evento precisa codificar");
+    assert!(linha_ev.ends_with('\n'));
+    assert_eq!(linha_ev.matches('\n').count(), 1);
+    let ev_volta: Evento = decodificar(&linha_ev).expect("evento precisa decodificar");
+    assert_eq!(ev_volta, ev);
+
+    if let Some((seq, thread, aprovacao, ferramenta, valor)) = entrada.entrada_com_float {
+        let ev_float = Evento {
+            seq: Sequencia(seq),
+            thread: ThreadId(thread),
+            corpo: CorpoEvento::AprovacaoPendente {
+                aprovacao: AprovacaoId(aprovacao),
+                ferramenta,
+                entrada: valor.0,
+            },
+        };
+        let linha = codificar(&ev_float).expect("evento com float precisa codificar");
+        assert!(linha.ends_with('\n'));
+        assert_eq!(linha.matches('\n').count(), 1);
+        let volta: Evento = decodificar(&linha).expect("evento com float precisa decodificar");
+        assert_eq!(volta.seq, ev_float.seq);
+        assert_eq!(volta.thread, ev_float.thread);
+        assert!(matches!(
+            (&ev_float.corpo, &volta.corpo),
+            (
+                CorpoEvento::AprovacaoPendente {
+                    aprovacao: a_id,
+                    ferramenta: a_ferr,
+                    ..
+                },
+                CorpoEvento::AprovacaoPendente {
+                    aprovacao: b_id,
+                    ferramenta: b_ferr,
+                    ..
+                }
+            ) if a_id == b_id && a_ferr == b_ferr
+        ));
+    }
+});

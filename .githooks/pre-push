@@ -9,7 +9,12 @@ while read -r origem sha destino anterior; do
 done
 ativar_mise
 cargo clippy --locked --workspace --all-targets -- -D warnings
-cargo test --locked --workspace
+if command -v cargo-nextest >/dev/null; then
+    cargo nextest run --locked --workspace
+    cargo test --locked --doc --workspace
+else
+    cargo test --locked --workspace
+fi
 cargo shear
 typos
 echo 'Abra um PR para master e acompanhe checks e reviews até o merge. Nunca faça merge com checks vermelhos.'

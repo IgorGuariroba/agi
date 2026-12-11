@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/agi-protocolo", "crates/agi-daemon", "crates/agi-ui"]
+exclude = ["fuzz"]
 
 [workspace.package]
 edition = "2024"

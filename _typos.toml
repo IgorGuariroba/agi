@@ -1,7 +1,14 @@
 # Projeto em português: o dicionário do typos é inglês. Verifica código e
 # configuração; prosa em .md fica de fora para evitar falsos positivos.
 [files]
-extend-exclude = ["*.md", "docs/**", "spikes/**", "Cargo.lock"]
+extend-exclude = [
+  "*.md",
+  "docs/**",
+  "spikes/**",
+  "Cargo.lock",
+  "fuzz/Cargo.lock",
+  "fuzz/seeds/**",
+]
 
 [default.extend-words]
 # Palavras em português usadas em identificadores.
@@ -9,6 +16,7 @@ vai = "vai"
 argumentos = "argumentos"
 cliente = "cliente"
 comando = "comando"
+comandos = "comandos"
 erro = "erro"
 erros = "erros"
 fases = "fases"
