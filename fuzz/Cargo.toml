@@ -1,0 +1,30 @@
+[package]
+name = "agi-protocolo-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+agi-protocolo = { path = "../crates/agi-protocolo" }
+arbitrary = { version = "1", features = ["derive"] }
+libfuzzer-sys = "0.4"
+serde_json = "1"
+
+[[bin]]
+name = "decodificar_protocolo"
+path = "fuzz_targets/decodificar_protocolo.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "roundtrip_protocolo"
+path = "fuzz_targets/roundtrip_protocolo.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]
