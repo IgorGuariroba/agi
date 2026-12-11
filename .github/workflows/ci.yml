@@ -31,9 +31,15 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y pkg-config libwayland-dev libxkbcommon-dev libvulkan-dev
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        with:
+          tool: cargo-nextest@0.9.152
       - run: cargo fmt --check
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
-      - run: cargo test --locked --workspace
+      - name: Testes (cargo-nextest)
+        run: cargo nextest run --locked --workspace --profile ci
+      - name: Doctests
+        run: cargo test --locked --doc --workspace
   seguranca:
     runs-on: ubuntu-24.04
     steps:
