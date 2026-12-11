@@ -1,10 +1,21 @@
 [Unit]
 Description=Daemon do AGI
+Documentation=https://github.com/IgorGuariroba/agi
+After=basic.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
 
 [Service]
+Type=simple
 ExecStart=%h/.local/bin/agi-daemon
 Restart=on-failure
 RestartSec=2
+TimeoutStopSec=15
+KillMode=mixed
+UMask=0077
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=agi-daemon
 
 [Install]
 WantedBy=default.target

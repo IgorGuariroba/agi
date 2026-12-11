@@ -1,4 +1,6 @@
 /target
+/dist
+*.cdx.json
 
 # Skills instaladas (reinstaláveis a partir de skills-lock.json)
 .agents/

@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=AGI
+GenericName=Cliente de Agentes de Código
+Comment=Cliente desktop mínimo para conversar com agentes de código sobre projetos locais
+TryExec=agi-ui
+Exec=agi-ui
+Icon=agi
+Terminal=false
+Categories=Development;IDE;
+Keywords=agent;claude;codex;gemini;ai;code;
+StartupNotify=true
+StartupWMClass=agi
