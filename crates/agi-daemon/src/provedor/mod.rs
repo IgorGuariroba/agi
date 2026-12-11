@@ -145,7 +145,10 @@ impl Turno {
         eventos: mpsc::Receiver<EventoProvedor>,
     ) -> Self {
         Self {
-            controle: ControleTurno { comandos },
+            controle: ControleTurno {
+                comandos,
+                interrompido: std::sync::Arc::default(),
+            },
             eventos: EventosTurno { eventos },
         }
     }
@@ -189,6 +192,7 @@ impl Turno {
 #[derive(Debug, Clone)]
 pub struct ControleTurno {
     comandos: mpsc::Sender<ComandoTurno>,
+    interrompido: std::sync::Arc<tokio::sync::Mutex<bool>>,
 }
 
 impl ControleTurno {
@@ -198,8 +202,50 @@ impl ControleTurno {
         aprovacao: &AprovacaoId,
         decisao: Decisao,
     ) -> Result<ResultadoDecisao, ErroProvedor> {
+        self.reservar_decisao()
+            .await?
+            .enviar(aprovacao, decisao)
+            .await
+    }
+
+    // A interrupção não pode ultrapassar uma decisão entre o SQLite e a fila.
+    pub(crate) async fn reservar_decisao(&self) -> Result<EnvioDecisao<'_>, ErroProvedor> {
+        let guarda = self.interrompido.lock().await;
+        if *guarda {
+            return Err(ErroProvedor::AprovacaoCancelada);
+        }
+        Ok(EnvioDecisao {
+            controle: self,
+            _guarda: guarda,
+        })
+    }
+
+    /// Solicita a interrupção do **Turno** em andamento (idempotente enquanto ativo).
+    pub async fn interromper(&self) -> Result<(), ErroProvedor> {
         let (tx, rx) = oneshot::channel();
+        *self.interrompido.lock().await = true;
         self.comandos
+            .send(ComandoTurno::Interromper { resposta: tx })
+            .await
+            .map_err(|_| ErroProvedor::TurnoEncerrado)?;
+        rx.await.map_err(|_| ErroProvedor::TurnoEncerrado)?
+    }
+}
+
+pub(crate) struct EnvioDecisao<'a> {
+    controle: &'a ControleTurno,
+    _guarda: tokio::sync::MutexGuard<'a, bool>,
+}
+
+impl EnvioDecisao<'_> {
+    pub(crate) async fn enviar(
+        self,
+        aprovacao: &AprovacaoId,
+        decisao: Decisao,
+    ) -> Result<ResultadoDecisao, ErroProvedor> {
+        let (tx, rx) = oneshot::channel();
+        self.controle
+            .comandos
             .send(ComandoTurno::Decidir {
                 aprovacao: aprovacao.clone(),
                 decisao,
@@ -207,16 +253,7 @@ impl ControleTurno {
             })
             .await
             .map_err(|_| ErroProvedor::TurnoEncerrado)?;
-        rx.await.map_err(|_| ErroProvedor::TurnoEncerrado)?
-    }
-
-    /// Solicita a interrupção do **Turno** em andamento (idempotente enquanto ativo).
-    pub async fn interromper(&self) -> Result<(), ErroProvedor> {
-        let (tx, rx) = oneshot::channel();
-        self.comandos
-            .send(ComandoTurno::Interromper { resposta: tx })
-            .await
-            .map_err(|_| ErroProvedor::TurnoEncerrado)?;
+        drop(self);
         rx.await.map_err(|_| ErroProvedor::TurnoEncerrado)?
     }
 }

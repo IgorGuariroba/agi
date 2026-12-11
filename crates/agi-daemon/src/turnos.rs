@@ -165,8 +165,13 @@ impl EstadoTurnos {
         }
     }
 
-    fn iniciar_encerramento(&mut self, thread: &ThreadId, id_execucao: u64) -> watch::Sender<bool> {
+    fn iniciar_encerramento(
+        &mut self,
+        thread: &ThreadId,
+        id_execucao: u64,
+    ) -> (watch::Sender<bool>, Vec<AprovacaoId>) {
         let (tx, rx) = watch::channel(false);
+        let mut pendentes = Vec::new();
         if let Some(SlotTurno::Ativo {
             id_execucao: id,
             aprovacoes,
@@ -175,12 +180,14 @@ impl EstadoTurnos {
             && *id == id_execucao
         {
             for apr in aprovacoes.drain(..) {
-                self.aprovacoes.remove(&apr);
+                if self.aprovacoes.remove(&apr).is_some() {
+                    pendentes.push(apr);
+                }
             }
             self.ativos
                 .insert(thread.clone(), SlotTurno::Encerrando(rx));
         }
-        tx
+        (tx, pendentes)
     }
 
     fn concluir_encerramento(&mut self, thread: &ThreadId) {
@@ -326,10 +333,11 @@ impl Turnos {
                 Err(ErroTurno::SemTurnoAtivo)
             };
         };
+        let envio = controle.reservar_decisao().await?;
         let resultado = self.publicador.decidir(comando, aprovacao, decisao).await?;
         if matches!(resultado, Resultado::Registrada(_)) {
             travar(&self.estado).aprovacoes.remove(aprovacao);
-            controle.decidir(aprovacao, decisao).await?;
+            envio.enviar(aprovacao, decisao).await?;
         }
         Ok(resultado)
     }
@@ -453,13 +461,23 @@ async fn conduzir_turno(ctx: ContextoExecucao, mut eventos: EventosTurno) {
         });
     }
 
-    let tx_fim = travar(&ctx.estado).iniciar_encerramento(&ctx.thread, ctx.id_execucao);
+    let (tx_fim, pendentes) =
+        travar(&ctx.estado).iniciar_encerramento(&ctx.thread, ctx.id_execucao);
     let _guarda = GuardaEncerramento {
         estado: Arc::clone(&ctx.estado),
         thread: ctx.thread.clone(),
         tx_fim: Some(tx_fim),
     };
 
+    for aprovacao in pendentes {
+        if let PassoConducao::FalhaDiario =
+            processar_evento_turno(&ctx, EventoProvedor::AprovacaoCancelada { aprovacao }).await
+        {
+            corpo_final = Some(CorpoEvento::TurnoFalhou {
+                motivo: "falha ao cancelar aprovação no encerramento".into(),
+            });
+        }
+    }
     {
         let corpo = corpo_final.unwrap_or_else(|| CorpoEvento::TurnoFalhou {
             motivo: "provedor encerrou o turno sem evento final".into(),

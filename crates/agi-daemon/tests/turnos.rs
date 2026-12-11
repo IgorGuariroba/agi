@@ -771,3 +771,86 @@ async fn encerramento_aguarda_evento_final_e_recusa_novos_pedidos() {
     assert_eq!(publicador.ultima().await, Sequencia(3));
     assert!(turnos.enviar_pedido(thread, "tarde".into()).await.is_err());
 }
+
+#[derive(Debug)]
+struct ProvedorSemCancelamento;
+
+impl Provedor for ProvedorSemCancelamento {
+    fn id(&self) -> ProvedorId {
+        ProvedorId("sem-cancelamento".into())
+    }
+
+    fn iniciar_turno(&self, _: PedidoTurno) -> Result<Turno, ErroProvedor> {
+        let (eventos, rx) = mpsc::channel(1);
+        let (tx, mut comandos) = mpsc::channel(2);
+        tokio::spawn(async move {
+            eventos
+                .send(EventoProvedor::AprovacaoPendente {
+                    aprovacao: agi_protocolo::AprovacaoId("a".into()),
+                    ferramenta: "Write".into(),
+                    entrada: Value::Null,
+                })
+                .await
+                .expect("pendência");
+            if let Some(ComandoTurno::Interromper { resposta }) = comandos.recv().await {
+                let _ = resposta.send(Ok(()));
+                // O CLI fecha sem emitir control_cancel_request.
+            }
+        });
+        Ok(Turno::novo(tx, rx))
+    }
+}
+
+#[tokio::test]
+async fn fim_abrupto_cancela_pendencia_antes_do_evento_terminal() {
+    let publicador = Publicador::new(Diario::em_memoria().expect("diário"));
+    let turnos = Turnos::new(
+        publicador.clone(),
+        Arc::new(ProvedorSemCancelamento),
+        PathBuf::new(),
+    );
+    let thread = ThreadId("t".into());
+    turnos
+        .enviar_pedido(thread.clone(), "pedido".into())
+        .await
+        .expect("inicia");
+    let mut assinatura = publicador.assinar(Sequencia(1)).await.expect("assina");
+    let mut proximo = async || {
+        tokio::time::timeout(Duration::from_secs(2), assinatura.proximo())
+            .await
+            .expect("prazo")
+            .expect("diário")
+            .expect("evento")
+            .corpo
+    };
+    assert!(matches!(
+        proximo().await,
+        CorpoEvento::AprovacaoPendente { .. }
+    ));
+    turnos.interromper(&thread).await.expect("interrompe");
+    assert!(matches!(
+        proximo().await,
+        CorpoEvento::AprovacaoCancelada { .. }
+    ));
+    assert!(matches!(proximo().await, CorpoEvento::TurnoFalhou { .. }));
+}
+
+#[tokio::test]
+async fn decisao_apos_interrupcao_nao_entra_na_fila_do_provedor() {
+    let (tx, mut comandos) = mpsc::channel(2);
+    let (_eventos, rx) = mpsc::channel(1);
+    let turno = Turno::novo(tx, rx);
+    let controle = turno.controle();
+    let tarefa = tokio::spawn(async move { controle.interromper().await });
+    let Some(ComandoTurno::Interromper { resposta }) = comandos.recv().await else {
+        panic!("esperava interrupção");
+    };
+    resposta.send(Ok(())).expect("resposta");
+    tarefa.await.expect("tarefa").expect("interrupção");
+    let id = agi_protocolo::AprovacaoId("a".into());
+    assert!(matches!(
+        tokio::time::timeout(Duration::from_secs(1), turno.decidir(&id, Decisao::Aprovar)).await,
+        Ok(Err(ErroProvedor::AprovacaoCancelada))
+    ));
+    assert!(comandos.try_recv().is_err());
+}
