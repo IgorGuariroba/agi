@@ -861,4 +861,34 @@ mod testes {
         assert_eq!(lido, carregado);
         let _ = fs::remove_dir_all(dir);
     }
+
+    /// Nome, `parse`, `para_egui` e `de_egui` são tabelas escritas à mão: se
+    /// divergirem, o atalho salvo em disco não é o que o teclado dispara.
+    #[test]
+    fn toda_tecla_concorda_entre_nome_parse_e_egui() {
+        let teclas = [
+            "Enter", "Esc", "Tab", "Space", "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K",
+            "L", "M", "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z", "0", "1",
+            "2", "3", "4", "5", "6", "7", "8", "9", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8",
+            "F9", "F10", "F11", "F12", "Up", "Down", ",", ".", "/", "[", "]",
+        ];
+        let mut vistas = std::collections::HashSet::new();
+        for nome in teclas {
+            let tecla = TeclaAtalho::parse(nome).expect(nome);
+            assert_eq!(tecla.to_string(), nome);
+            assert_eq!(
+                TeclaAtalho::de_egui(tecla.para_egui()),
+                Some(tecla),
+                "{nome}"
+            );
+            assert!(vistas.insert(tecla), "{nome} repete outra tecla");
+
+            let comb = CombinacaoTeclas::ctrl_shift(tecla);
+            assert_eq!(CombinacaoTeclas::parse(&comb.to_string()), Ok(comb));
+            let mods = egui::Modifiers::CTRL | egui::Modifiers::SHIFT;
+            assert!(comb.corresponde_egui(mods, tecla.para_egui()), "{nome}");
+            assert!(!comb.corresponde_egui(egui::Modifiers::CTRL, tecla.para_egui()));
+        }
+        assert_eq!(TeclaAtalho::de_egui(egui::Key::Home), None);
+    }
 }

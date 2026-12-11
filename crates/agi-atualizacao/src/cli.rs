@@ -469,3 +469,80 @@ fn imprimir_desfecho_humano(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    fn rodar(args: &[&str]) -> (ExitCode, String, String) {
+        let args: Vec<String> = std::iter::once("agi")
+            .chain(args.iter().copied())
+            .map(str::to_owned)
+            .collect();
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let codigo = executar_cli(&args, &mut out, &mut err);
+        let texto = |b: Vec<u8>| String::from_utf8(b).expect("saída UTF-8");
+        (codigo, texto(out), texto(err))
+    }
+
+    #[test]
+    fn ajuda_sai_no_stdout_com_sucesso() {
+        for args in [&[][..], &["ajuda"], &["--help"], &["atualizar", "--ajuda"]] {
+            let (codigo, out, err) = rodar(args);
+            assert_eq!(codigo, ExitCode::SUCCESS, "{args:?}");
+            assert!(out.starts_with("Uso: agi <comando>"), "{args:?}: {out}");
+            assert_eq!(err, "", "{args:?}");
+        }
+    }
+
+    /// Todos falham na análise dos argumentos, antes de tocar na instalação.
+    #[test]
+    fn argumentos_invalidos_falham_com_motivo_no_stderr() {
+        let casos: [(&[&str], &str); 8] = [
+            (&["instalar"], "comando desconhecido 'instalar'"),
+            (&["atualizar", "--canal"], "falta valor para --canal"),
+            (&["atualizar", "--canal", "beta"], "canal inválido 'beta'"),
+            (&["atualizar", "--pacote"], "falta caminho para --pacote"),
+            (
+                &["atualizar", "--checksum"],
+                "falta caminho para --checksum",
+            ),
+            (&["atualizar", "--forca"], "opção desconhecida: --forca"),
+            (
+                &["atualizar", "canal", "alfa", "x"],
+                "argumento extra inesperado: x",
+            ),
+            (&["atualizar", "--json", "--canal", ""], "canal inválido ''"),
+        ];
+        for (args, motivo) in casos {
+            let (codigo, out, err) = rodar(args);
+            assert_eq!(codigo, ExitCode::FAILURE, "{args:?}");
+            assert_eq!(out, "", "{args:?}");
+            assert!(err.contains(motivo), "{args:?}: {err}");
+        }
+    }
+
+    #[test]
+    fn opcoes_validas_sao_todas_reconhecidas() {
+        let args = [
+            "aplicar",
+            "--canal",
+            "alfa",
+            "--agendar",
+            "--pacote",
+            "a.tar.gz",
+            "--checksum",
+            "a.sha256",
+            "--sem-systemd",
+            "--json",
+        ]
+        .map(str::to_owned);
+        let op = analisar_opcoes_atualizar(&args).expect("opções válidas");
+        assert_eq!(op.subcomando.as_deref(), Some("aplicar"));
+        assert_eq!(op.canal_flag, Some(Canal::Alfa));
+        assert!(op.espera == ModoEsperaCli::AgendarSemEsperar);
+        assert_eq!(op.pacote, Some(PathBuf::from("a.tar.gz")));
+        assert_eq!(op.checksum, Some(PathBuf::from("a.sha256")));
+        assert!(op.sem_systemd && op.json);
+    }
+}
