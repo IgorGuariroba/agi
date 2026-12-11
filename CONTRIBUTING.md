@@ -14,17 +14,30 @@ Lints do workspace (`[workspace.lints]` no `Cargo.toml`): `clippy::pedantic`, `u
 | --- | --- | --- |
 | Formatação (`cargo fmt`) | pre-commit | `rust` |
 | Clippy + pedantic, `-D warnings` | pre-push | `rust` |
-| Testes | pre-push | `rust` |
+| Testes (`cargo-nextest` + `cargo test --doc`) | pre-push (fallback `cargo test`) | `rust` |
 | Dependências não usadas (`cargo shear`) | pre-push | `qualidade` |
 | Ortografia em código (`typos`) | pre-push | `qualidade` |
 | Formatação de TOML (`taplo`) | pre-commit | `qualidade` |
-| Workflows (`actionlint`), docs sem avisos, cobertura | — | `qualidade` |
+| Workflows (`actionlint`), docs sem avisos | — | `qualidade` |
+| Cobertura mínima de 80% de linhas (`cargo-llvm-cov`, sem `src/main.rs`) | — | `qualidade` |
 | Markdown (`markdownlint`) e links locais (`lychee --offline`) | — | `qualidade` |
 | Segurança dos workflows (`zizmor`) | — | `seguranca` |
+| Testes de mutação em módulos críticos (`cargo-mutants`, `.cargo/mutants.toml`) | — | semanal (`mutants.yml`) |
+| Fuzzing no parser do protocolo (`cargo-fuzz`, `fuzz/`) | — | PR do protocolo e semanal (`fuzz.yml`) |
 | Links externos (`lychee`) | — | semanal (`links.yml`) |
 | Segredos (`gitleaks`) | pre-commit | `seguranca` |
 | Vulnerabilidades, licenças, banidos (`cargo deny`) | — | `seguranca` |
 
+### E2E com Agentes reais
+
+Os testes E2E determinísticos (daemon real, socket Unix, SQLite e CLI simulado) rodam em todo PR. A suíte com o Claude Code real fica ignorada por padrão, pois exige conta e rede, e é obrigatória antes de concluir um marco:
+
+```sh
+AGI_E2E_REAL=1 cargo test -p agi-daemon --test claude_real -- --ignored --test-threads=1
+```
+
+`AGI_CLAUDE_MODELO` troca o **Modelo** (padrão `haiku`).
+
 ## Release
 
-Uma tag `v*` roda o CI completo no mesmo commit; só se ele passar o release é publicado, com `.tar.gz`, `sha256` e atestado de origem (verifique com `gh attestation verify <arquivo> -R IgorGuariroba/agi`). Actions ficam fixadas por SHA e o Dependabot abre PRs semanais agrupados.
+Uma tag `v*` roda o CI completo no mesmo commit; só se ele passar o release é publicado, compilado com `cargo auditable`, com pacote `.tar.gz` (`agi-daemon`, `agi-ui`, `agi`, `agi-daemon.service`, `AGI.desktop`, `agi.svg`), script `install.sh` para instalação sem `sudo`, SBOM CycloneDX (`.cdx.json` por binário), `.sha256` e atestado de origem (verifique com `gh attestation verify <arquivo> -R IgorGuariroba/agi`). Tags com sufixo pré-release (como `v0.2.0-alfa.1`) são publicadas como pré-release para o canal `alfa`. Actions ficam fixadas por SHA e o Dependabot abre PRs semanais agrupados.

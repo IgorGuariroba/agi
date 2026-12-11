@@ -3,11 +3,16 @@
 //! para encerrar; o protocolo fica em `agi_daemon::servidor`.
 
 use std::env;
+use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use agi_daemon::caminhos::{caminho_diario, caminho_diario_legado, caminho_socket};
 use agi_daemon::inicio::{Iniciado, iniciar};
+use agi_daemon::notificacao::NotifySend;
+use agi_daemon::provedor::claude::Claude;
 use agi_daemon::servidor::Servidor;
+use agi_daemon::turnos::Turnos;
 use tokio::signal::unix::{SignalKind, signal};
 
 #[tokio::main]
@@ -37,12 +42,32 @@ async fn rodar() -> Result<(), Box<dyn std::error::Error>> {
         sock.display()
     );
 
-    let mut termino = signal(SignalKind::terminate())?;
-    tokio::select! {
-        r = Servidor::new(publicador).servir(ouvinte) => r?,
-        r = tokio::signal::ctrl_c() => r?,
-        _ = termino.recv() => {}
+    let projeto = match env::var_os("AGI_PROJETO") {
+        Some(dir) => PathBuf::from(dir),
+        None => env::current_dir()?,
+    };
+    let turnos = Turnos::new(publicador, Arc::new(Claude::padrao()), projeto)
+        .com_notificador(Arc::new(NotifySend::default()));
+    // ADR 0009: Turnos que a queda anterior deixou abertos seguem com --resume.
+    match turnos.retomar_abertos().await {
+        Ok(retomadas) if !retomadas.is_empty() => {
+            eprintln!(
+                "agi-daemon: {} turno(s) retomado(s) após queda",
+                retomadas.len()
+            );
+        }
+        Ok(_) => {}
+        Err(e) => eprintln!("agi-daemon: falha ao ler turnos abertos: {e}"),
     }
+
+    let mut termino = signal(SignalKind::terminate())?;
+    let resultado = tokio::select! {
+        r = Servidor::com_turnos(turnos.clone()).servir(ouvinte) => r,
+        r = tokio::signal::ctrl_c() => r,
+        _ = termino.recv() => Ok(())
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(10), turnos.encerrar()).await?;
+    resultado?;
     eprintln!("agi-daemon encerrando");
     Ok(())
 }

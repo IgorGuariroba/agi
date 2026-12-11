@@ -504,6 +504,12 @@ impl Diario {
         )
     }
 
+    pub(crate) fn ja_decidida(&self, id: &AprovacaoId) -> bool {
+        self.aprovacoes
+            .get(id)
+            .is_some_and(|a| matches!(a.estado, EstadoAprovacao::Decidida))
+    }
+
     /// Como [`Diario::decidir`], devolvendo o evento gravado (`None` se a
     /// decisão é repetida), para publicar sem ler o banco de novo.
     pub(crate) fn decidir_confirmado(

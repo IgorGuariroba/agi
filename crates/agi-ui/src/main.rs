@@ -1,23 +1,61 @@
-//! UI cliente em egui sobre wgpu (ADR 0003). Marco 1: janela vazia.
+//! Binário da interface desktop em `egui` sobre `wgpu` (ADR 0003 e ADR 0005).
+
+use std::env;
+use std::sync::Arc;
+
+use agi_ui::atalhos::MapaAtalhos;
+use agi_ui::caminhos;
+use agi_ui::tela::AppUi;
+use agi_ui::transporte::{ConfigConexao, TransporteDesativado, TransportePadrao, TransporteSocket};
+use eframe::egui;
 
 fn main() -> eframe::Result {
+    let opcoes = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([1120.0, 720.0])
+            .with_min_inner_size([640.0, 420.0]),
+        ..Default::default()
+    };
+
     eframe::run_native(
         "agi",
-        eframe::NativeOptions::default(),
-        Box::new(|_cc| Ok(Box::new(App))),
+        opcoes,
+        Box::new(|cc| Ok(Box::new(construir_app(&cc.egui_ctx)))),
     )
 }
 
-struct App;
+fn construir_app(ctx: &egui::Context) -> AppUi<TransportePadrao> {
+    let ctx_despertar = ctx.clone();
+    let despertar: Arc<dyn Fn() + Send + Sync> = Arc::new(move || ctx_despertar.request_repaint());
 
-impl eframe::App for App {
-    fn update(&mut self, ctx: &eframe::egui::Context, _frame: &mut eframe::Frame) {
-        eframe::egui::CentralPanel::default().show(ctx, |ui| {
-            ui.heading("agi");
-            ui.label(format!(
-                "Protocolo v{} · daemon: não conectado",
-                agi_protocolo::VERSAO
-            ));
-        });
+    let transporte = match caminhos::caminho_socket(env::var_os("XDG_RUNTIME_DIR")) {
+        Ok(caminho) => TransportePadrao::Socket(TransporteSocket::conectar(
+            ConfigConexao::padrao(caminho),
+            despertar,
+        )),
+        Err(e) => TransportePadrao::Desativado(TransporteDesativado::new(e.to_string())),
+    };
+
+    let caminho_atalhos =
+        caminhos::caminho_atalhos(env::var_os("XDG_CONFIG_HOME"), env::var_os("HOME")).ok();
+    let mut aviso_atalhos: Option<String> = None;
+    let atalhos = match &caminho_atalhos {
+        Some(caminho) => match MapaAtalhos::carregar_arquivo(caminho) {
+            Ok(mapa) => mapa,
+            Err(e) => {
+                aviso_atalhos = Some(format!(
+                    "Falha ao carregar atalhos em {}: {e}. Usando padrões.",
+                    caminho.display()
+                ));
+                MapaAtalhos::default()
+            }
+        },
+        None => MapaAtalhos::default(),
+    };
+
+    let mut app = AppUi::new(transporte, atalhos, caminho_atalhos);
+    if let Some(aviso) = aviso_atalhos {
+        app.estado_mut().registrar_aviso(aviso);
     }
+    app
 }

@@ -1,5 +1,7 @@
 //! Seam: API pública de codificação do protocolo (ADR 0010).
 
+use std::error::Error;
+
 use agi_protocolo::{
     AprovacaoId, Comando, ComandoId, CorpoEvento, Decisao, ErroProtocolo, Evento, Sequencia,
     ThreadId, codificar, decodificar,
@@ -73,4 +75,27 @@ fn recusa_linha_que_nao_e_json() {
     let r: Result<Comando, _> = decodificar("{isto não é json");
 
     assert!(matches!(r, Err(ErroProtocolo::Json(_))));
+}
+
+#[test]
+fn erro_de_versao_incompativel_formata_mensagem_sem_source() {
+    let linha = "{\"v\":2,\"dados\":{\"tipo\":\"assinar\",\"desde\":0}}";
+    let erro = decodificar::<Comando>(linha).expect_err("versão incompatível deve falhar");
+
+    let msg = erro.to_string();
+    assert!(msg.contains('2'), "mensagem inesperada: {msg}");
+    assert!(msg.contains('1'), "mensagem inesperada: {msg}");
+    assert!(erro.source().is_none());
+}
+
+#[test]
+fn erro_de_json_formata_mensagem_e_expoe_source() {
+    let erro = decodificar::<Comando>("{isto não é json").expect_err("JSON inválido deve falhar");
+
+    let msg = erro.to_string();
+    assert!(
+        msg.starts_with("JSON do protocolo: "),
+        "mensagem inesperada: {msg}"
+    );
+    assert!(erro.source().is_some());
 }

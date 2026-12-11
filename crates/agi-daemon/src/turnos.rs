@@ -1,0 +1,776 @@
+//! Ciclo de **Turnos** no daemon: garante no máximo um **Turno** ativo por
+//! **Thread**, persiste eventos no [`Publicador`] antes de encaminhar decisões
+//! ao **Provedor** (ADR 0008, ADR 0010) e guarda o id de sessão do CLI para
+//! `--resume`.
+
+use std::collections::HashMap;
+use std::fmt;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use agi_protocolo::{AprovacaoId, ComandoId, CorpoEvento, Decisao, Evento, ThreadId};
+use tokio::sync::watch;
+
+use crate::diario::{ErroCancelamento, ErroDiario, Resultado};
+use crate::notificacao::{AvisoAprovacao, Notificador, SemNotificacao};
+use crate::provedor::{
+    ControleTurno, ErroProvedor, EventoProvedor, EventosTurno, PedidoTurno, Provedor,
+};
+use crate::publicador::Publicador;
+
+/// Falha ao enviar pedido, decidir aprovação ou interromper um **Turno**.
+#[derive(Debug)]
+pub enum ErroTurno {
+    /// Já existe um **Turno** ativo nessa **Thread** (Marco 1).
+    TurnoJaAtivo,
+    /// Não há **Turno** ativo nessa **Thread** para interromper.
+    SemTurnoAtivo,
+    Diario(ErroDiario),
+    Provedor(ErroProvedor),
+}
+
+impl fmt::Display for ErroTurno {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::TurnoJaAtivo => write!(f, "já existe um turno ativo nesta thread"),
+            Self::SemTurnoAtivo => write!(f, "não há turno ativo nesta thread"),
+            Self::Diario(e) => write!(f, "{e}"),
+            Self::Provedor(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+impl std::error::Error for ErroTurno {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Diario(e) => Some(e),
+            Self::Provedor(e) => Some(e),
+            Self::TurnoJaAtivo | Self::SemTurnoAtivo => None,
+        }
+    }
+}
+
+impl From<ErroDiario> for ErroTurno {
+    fn from(e: ErroDiario) -> Self {
+        Self::Diario(e)
+    }
+}
+
+impl From<ErroProvedor> for ErroTurno {
+    fn from(e: ErroProvedor) -> Self {
+        Self::Provedor(e)
+    }
+}
+
+/// Instrução enviada ao **Agente** ao retomar um **Turno** após queda do
+/// daemon (ADR 0009): ações podem ter rodado ou não antes da queda.
+pub const TEXTO_RETOMADA: &str = "O daemon do AGI caiu e reiniciou no meio deste Turno. \
+Antes de continuar, verifique o estado atual do Projeto (arquivos, comandos já \
+executados, mudanças pela metade) e então prossiga com a tarefa a partir dele, \
+sem repetir ações que já tiveram efeito.";
+
+/// **Turno** que ficou aberto no diário (sem evento final) quando o daemon caiu.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TurnoAberto {
+    pub thread: ThreadId,
+    /// **Aprovações pendentes** do Turno: nunca decididas na retomada.
+    pub pendentes: Vec<AprovacaoId>,
+}
+
+/// **Turnos** abertos no histórico, na ordem do primeiro `TurnoIniciado`.
+#[must_use]
+pub fn turnos_abertos(eventos: &[Evento]) -> Vec<TurnoAberto> {
+    let mut abertos: Vec<TurnoAberto> = Vec::new();
+    for ev in eventos {
+        let pos = abertos.iter().position(|t| t.thread == ev.thread);
+        match (&ev.corpo, pos) {
+            (CorpoEvento::TurnoIniciado, None) => abertos.push(TurnoAberto {
+                thread: ev.thread.clone(),
+                pendentes: Vec::new(),
+            }),
+            (CorpoEvento::TurnoIniciado, Some(i)) => abertos[i].pendentes.clear(),
+            (CorpoEvento::AprovacaoPendente { aprovacao, .. }, Some(i)) => {
+                abertos[i].pendentes.push(aprovacao.clone());
+            }
+            (
+                CorpoEvento::AprovacaoDecidida { aprovacao, .. }
+                | CorpoEvento::AprovacaoCancelada { aprovacao },
+                Some(i),
+            ) => abertos[i].pendentes.retain(|a| a != aprovacao),
+            (
+                CorpoEvento::TurnoConcluido
+                | CorpoEvento::TurnoInterrompido
+                | CorpoEvento::TurnoFalhou { .. },
+                Some(i),
+            ) => {
+                abertos.remove(i);
+            }
+            _ => {}
+        }
+    }
+    abertos
+}
+
+#[derive(Debug)]
+enum SlotTurno {
+    Ativo {
+        id_execucao: u64,
+        controle: Option<ControleTurno>,
+        interromper_ao_iniciar: bool,
+        aprovacoes: Vec<AprovacaoId>,
+        /// Pendências do processo que morreu com o daemon: sem CLI para
+        /// recebê-las, ficam pendentes até a chamada recriada substituí-las.
+        orfas: Vec<AprovacaoId>,
+    },
+    Encerrando(watch::Receiver<bool>),
+}
+
+#[derive(Debug, Default)]
+struct EstadoTurnos {
+    encerrando: bool,
+    alteracao: Arc<tokio::sync::Notify>,
+    proximo_id: u64,
+    ativos: HashMap<ThreadId, SlotTurno>,
+    aprovacoes: HashMap<AprovacaoId, ControleTurno>,
+}
+
+impl EstadoTurnos {
+    fn reservar(&mut self, thread: &ThreadId) -> Result<u64, Option<watch::Receiver<bool>>> {
+        match self.ativos.get(thread) {
+            Some(SlotTurno::Encerrando(rx)) => Err(Some(rx.clone())),
+            Some(SlotTurno::Ativo { .. }) => Err(None),
+            None => {
+                self.proximo_id += 1;
+                let id_execucao = self.proximo_id;
+                self.ativos.insert(
+                    thread.clone(),
+                    SlotTurno::Ativo {
+                        id_execucao,
+                        controle: None,
+                        interromper_ao_iniciar: false,
+                        aprovacoes: Vec::new(),
+                        orfas: Vec::new(),
+                    },
+                );
+                Ok(id_execucao)
+            }
+        }
+    }
+
+    fn liberar_reserva(&mut self, thread: &ThreadId, id_execucao: u64) {
+        let mesmo_slot = matches!(
+            self.ativos.get(thread),
+            Some(SlotTurno::Ativo { id_execucao: id, .. }) if *id == id_execucao
+        );
+        if mesmo_slot {
+            self.ativos.remove(thread);
+        }
+    }
+
+    fn instalar_controle(
+        &mut self,
+        thread: &ThreadId,
+        id_execucao: u64,
+        controle: ControleTurno,
+    ) -> bool {
+        if let Some(SlotTurno::Ativo {
+            id_execucao: id,
+            controle: slot_controle,
+            interromper_ao_iniciar,
+            ..
+        }) = self.ativos.get_mut(thread)
+            && *id == id_execucao
+        {
+            *slot_controle = Some(controle);
+            return *interromper_ao_iniciar;
+        }
+        false
+    }
+
+    fn registrar_aprovacao(
+        &mut self,
+        thread: &ThreadId,
+        id_execucao: u64,
+        aprovacao: AprovacaoId,
+        controle: ControleTurno,
+    ) {
+        if let Some(SlotTurno::Ativo {
+            id_execucao: id,
+            aprovacoes,
+            ..
+        }) = self.ativos.get_mut(thread)
+            && *id == id_execucao
+        {
+            aprovacoes.push(aprovacao.clone());
+            self.aprovacoes.insert(aprovacao, controle);
+        }
+    }
+
+    fn definir_orfas(&mut self, thread: &ThreadId, id_execucao: u64, novas: Vec<AprovacaoId>) {
+        if let Some(SlotTurno::Ativo {
+            id_execucao: id,
+            orfas,
+            ..
+        }) = self.ativos.get_mut(thread)
+            && *id == id_execucao
+        {
+            *orfas = novas;
+        }
+    }
+
+    fn tomar_orfas(&mut self, thread: &ThreadId, id_execucao: u64) -> Vec<AprovacaoId> {
+        match self.ativos.get_mut(thread) {
+            Some(SlotTurno::Ativo {
+                id_execucao: id,
+                orfas,
+                ..
+            }) if *id == id_execucao => std::mem::take(orfas),
+            _ => Vec::new(),
+        }
+    }
+
+    fn remover_aprovacao(&mut self, thread: &ThreadId, id_execucao: u64, aprovacao: &AprovacaoId) {
+        self.aprovacoes.remove(aprovacao);
+        if let Some(SlotTurno::Ativo {
+            id_execucao: id,
+            aprovacoes,
+            ..
+        }) = self.ativos.get_mut(thread)
+            && *id == id_execucao
+        {
+            aprovacoes.retain(|a| a != aprovacao);
+        }
+    }
+
+    fn iniciar_encerramento(
+        &mut self,
+        thread: &ThreadId,
+        id_execucao: u64,
+    ) -> (watch::Sender<bool>, Vec<AprovacaoId>) {
+        let (tx, rx) = watch::channel(false);
+        let mut pendentes = Vec::new();
+        if let Some(SlotTurno::Ativo {
+            id_execucao: id,
+            aprovacoes,
+            orfas,
+            ..
+        }) = self.ativos.get_mut(thread)
+            && *id == id_execucao
+        {
+            pendentes.append(orfas);
+            for apr in aprovacoes.drain(..) {
+                if self.aprovacoes.remove(&apr).is_some() {
+                    pendentes.push(apr);
+                }
+            }
+            self.ativos
+                .insert(thread.clone(), SlotTurno::Encerrando(rx));
+        }
+        (tx, pendentes)
+    }
+
+    fn concluir_encerramento(&mut self, thread: &ThreadId) {
+        if matches!(self.ativos.get(thread), Some(SlotTurno::Encerrando(_))) {
+            self.ativos.remove(thread);
+        }
+    }
+}
+
+struct ReservaTurno {
+    estado: Arc<Mutex<EstadoTurnos>>,
+    thread: ThreadId,
+    id_execucao: u64,
+    ativa: bool,
+}
+
+impl ReservaTurno {
+    fn desarmar(&mut self) {
+        self.ativa = false;
+    }
+}
+
+impl Drop for ReservaTurno {
+    fn drop(&mut self) {
+        if self.ativa {
+            let mut estado = travar(&self.estado);
+            estado.liberar_reserva(&self.thread, self.id_execucao);
+            estado.alteracao.notify_one();
+        }
+    }
+}
+
+struct GuardaEncerramento {
+    estado: Arc<Mutex<EstadoTurnos>>,
+    thread: ThreadId,
+    tx_fim: Option<watch::Sender<bool>>,
+}
+
+impl Drop for GuardaEncerramento {
+    fn drop(&mut self) {
+        {
+            let mut estado = travar(&self.estado);
+            estado.concluir_encerramento(&self.thread);
+            estado.alteracao.notify_one();
+        }
+        if let Some(tx) = self.tx_fim.take() {
+            let _ = tx.send(true);
+        }
+    }
+}
+
+/// Orquestra o ciclo de **Turnos** entre [`Publicador`] (diário) e [`Provedor`].
+#[derive(Debug, Clone)]
+pub struct Turnos {
+    publicador: Publicador,
+    provedor: Arc<dyn Provedor>,
+    projeto: PathBuf,
+    notificador: Arc<dyn Notificador>,
+    estado: Arc<Mutex<EstadoTurnos>>,
+}
+
+impl Turnos {
+    #[must_use]
+    pub fn new(publicador: Publicador, provedor: Arc<dyn Provedor>, projeto: PathBuf) -> Self {
+        Self {
+            publicador,
+            provedor,
+            projeto,
+            notificador: Arc::new(SemNotificacao),
+            estado: Arc::new(Mutex::new(EstadoTurnos::default())),
+        }
+    }
+
+    /// Avisa por `notificador` cada **Aprovação pendente** que surgir sem
+    /// nenhuma UI conectada (M1.7).
+    #[must_use]
+    pub fn com_notificador(mut self, notificador: Arc<dyn Notificador>) -> Self {
+        self.notificador = notificador;
+        self
+    }
+
+    /// Acesso ao [`Publicador`] subjacente.
+    #[must_use]
+    pub fn publicador(&self) -> &Publicador {
+        &self.publicador
+    }
+
+    /// Inicia um **Turno** na **Thread** com o texto do usuário, usando o id
+    /// de sessão salvo (para `--resume`) se existir.
+    pub async fn enviar_pedido(&self, thread: ThreadId, texto: String) -> Result<(), ErroTurno> {
+        let id_execucao = self.reservar_slot(&thread).await?;
+        let reserva = ReservaTurno {
+            estado: Arc::clone(&self.estado),
+            thread: thread.clone(),
+            id_execucao,
+            ativa: true,
+        };
+
+        let provedor_id = self.provedor.id();
+        let sessao = self.publicador.sessao_cli(&thread, &provedor_id).await?;
+        self.publicador
+            .anexar(thread.clone(), CorpoEvento::TurnoIniciado)
+            .await?;
+
+        let turno = match self.provedor.iniciar_turno(PedidoTurno {
+            projeto: self.projeto.clone(),
+            texto,
+            sessao,
+        }) {
+            Ok(turno) => turno,
+            Err(e) => {
+                let motivo = e.to_string();
+                self.publicador
+                    .anexar(thread, CorpoEvento::TurnoFalhou { motivo })
+                    .await?;
+                return Err(ErroTurno::Provedor(e));
+            }
+        };
+
+        self.instalar_turno(thread, id_execucao, provedor_id, turno, Vec::new(), reserva)
+            .await
+    }
+
+    /// Retoma com `--resume` cada **Turno** que o diário mostra aberto (ADR
+    /// 0009) e devolve as **Threads** retomadas. Chamar na partida, antes de
+    /// aceitar pedidos. Falhas são por **Thread**: uma retomada que falha
+    /// encerra só aquele Turno.
+    pub async fn retomar_abertos(&self) -> Result<Vec<ThreadId>, ErroTurno> {
+        let historico = self.publicador.historico().await?;
+        let mut retomadas = Vec::new();
+        for aberto in turnos_abertos(&historico) {
+            let thread = aberto.thread.clone();
+            match self.retomar(aberto).await {
+                Ok(true) => retomadas.push(thread),
+                Ok(false) => {}
+                Err(e) => eprintln!("falha ao retomar turno de {thread:?}: {e}"),
+            }
+        }
+        Ok(retomadas)
+    }
+
+    /// `Ok(false)`: não havia sessão para retomar e o Turno foi encerrado como falho.
+    async fn retomar(&self, aberto: TurnoAberto) -> Result<bool, ErroTurno> {
+        let TurnoAberto { thread, pendentes } = aberto;
+        let id_execucao = self.reservar_slot(&thread).await?;
+        let reserva = ReservaTurno {
+            estado: Arc::clone(&self.estado),
+            thread: thread.clone(),
+            id_execucao,
+            ativa: true,
+        };
+        let provedor_id = self.provedor.id();
+        let falhar = |motivo: String| async {
+            for aprovacao in &pendentes {
+                self.publicador
+                    .anexar(
+                        thread.clone(),
+                        CorpoEvento::AprovacaoCancelada {
+                            aprovacao: aprovacao.clone(),
+                        },
+                    )
+                    .await?;
+            }
+            self.publicador
+                .anexar(thread.clone(), CorpoEvento::TurnoFalhou { motivo })
+                .await?;
+            Ok::<bool, ErroTurno>(false)
+        };
+
+        let Some(sessao) = self.publicador.sessao_cli(&thread, &provedor_id).await? else {
+            // Sem id de sessão o CLI não tem o que retomar.
+            return falhar(
+                "daemon caiu antes de o Agente identificar a sessão; não há como retomar".into(),
+            )
+            .await;
+        };
+        let turno = match self.provedor.iniciar_turno(PedidoTurno {
+            projeto: self.projeto.clone(),
+            texto: TEXTO_RETOMADA.into(),
+            sessao: Some(sessao),
+        }) {
+            Ok(turno) => turno,
+            Err(e) => {
+                falhar(format!("falha ao retomar após queda do daemon: {e}")).await?;
+                return Err(e.into());
+            }
+        };
+        self.instalar_turno(thread, id_execucao, provedor_id, turno, pendentes, reserva)
+            .await?;
+        Ok(true)
+    }
+
+    async fn instalar_turno(
+        &self,
+        thread: ThreadId,
+        id_execucao: u64,
+        provedor_id: crate::diario::ProvedorId,
+        turno: crate::provedor::Turno,
+        orfas: Vec<AprovacaoId>,
+        mut reserva: ReservaTurno,
+    ) -> Result<(), ErroTurno> {
+        let (controle, eventos) = turno.dividir();
+        let interromper = {
+            let mut estado = travar(&self.estado);
+            estado.definir_orfas(&thread, id_execucao, orfas);
+            estado.instalar_controle(&thread, id_execucao, controle.clone())
+        };
+        let contexto = ContextoExecucao {
+            publicador: self.publicador.clone(),
+            notificador: Arc::clone(&self.notificador),
+            provedor_id,
+            estado: Arc::clone(&self.estado),
+            thread,
+            id_execucao,
+            controle: controle.clone(),
+        };
+        tokio::spawn(conduzir_turno(contexto, eventos));
+        reserva.desarmar();
+        if interromper {
+            controle.interromper().await?;
+        }
+        Ok(())
+    }
+
+    /// Persiste a decisão no diário primeiro (ADR 0010) e, somente na primeira
+    /// decisão registrada, encaminha ao **Provedor** ativo.
+    pub async fn decidir(
+        &self,
+        comando: ComandoId,
+        aprovacao: &AprovacaoId,
+        decisao: Decisao,
+    ) -> Result<Resultado, ErroTurno> {
+        let controle = travar(&self.estado).aprovacoes.get(aprovacao).cloned();
+        let Some(controle) = controle else {
+            // Reenvios continuam idempotentes mesmo após o fim do Turno.
+            return if self.publicador.ja_decidida(aprovacao).await {
+                Ok(Resultado::Repetida)
+            } else {
+                Err(ErroTurno::SemTurnoAtivo)
+            };
+        };
+        let envio = controle.reservar_decisao().await?;
+        let resultado = self.publicador.decidir(comando, aprovacao, decisao).await?;
+        if matches!(resultado, Resultado::Registrada(_)) {
+            travar(&self.estado).aprovacoes.remove(aprovacao);
+            envio.enviar(aprovacao, decisao).await?;
+        }
+        Ok(resultado)
+    }
+
+    /// Solicita a interrupção do **Turno** ativo na **Thread**.
+    pub async fn interromper(&self, thread: &ThreadId) -> Result<(), ErroTurno> {
+        let controle = {
+            let mut g = travar(&self.estado);
+            match g.ativos.get_mut(thread) {
+                Some(SlotTurno::Ativo {
+                    controle: Some(ctrl),
+                    ..
+                }) => Some(ctrl.clone()),
+                Some(SlotTurno::Ativo {
+                    controle: None,
+                    interromper_ao_iniciar,
+                    ..
+                }) => {
+                    *interromper_ao_iniciar = true;
+                    return Ok(());
+                }
+                Some(SlotTurno::Encerrando(_)) | None => None,
+            }
+        };
+        let Some(controle) = controle else {
+            return Err(ErroTurno::SemTurnoAtivo);
+        };
+        controle.interromper().await?;
+        Ok(())
+    }
+
+    /// Bloqueia novos pedidos e aguarda a persistência dos eventos finais.
+    pub async fn encerrar(&self) {
+        let (threads, alteracao) = {
+            let mut estado = travar(&self.estado);
+            estado.encerrando = true;
+            (
+                estado.ativos.keys().cloned().collect::<Vec<_>>(),
+                Arc::clone(&estado.alteracao),
+            )
+        };
+        let mut pedidos = tokio::task::JoinSet::new();
+        for thread in threads {
+            let turnos = self.clone();
+            pedidos.spawn(async move {
+                if let Err(ErroTurno::Provedor(e)) = turnos.interromper(&thread).await {
+                    eprintln!("erro ao encerrar {thread:?}: {e}");
+                }
+            });
+        }
+        while let Some(res) = pedidos.join_next().await {
+            if let Err(e) = res {
+                eprintln!("falha na tarefa de interrupção: {e}");
+            }
+        }
+        while !travar(&self.estado).ativos.is_empty() {
+            alteracao.notified().await;
+        }
+    }
+
+    async fn reservar_slot(&self, thread: &ThreadId) -> Result<u64, ErroTurno> {
+        loop {
+            let resultado = {
+                let mut estado = travar(&self.estado);
+                if estado.encerrando {
+                    return Err(ErroProvedor::TurnoEncerrado.into());
+                }
+                estado.reservar(thread)
+            };
+            match resultado {
+                Ok(id) => return Ok(id),
+                Err(None) => return Err(ErroTurno::TurnoJaAtivo),
+                Err(Some(mut rx)) => {
+                    let _ = rx.wait_for(|&fim| fim).await;
+                }
+            }
+        }
+    }
+}
+
+struct ContextoExecucao {
+    publicador: Publicador,
+    notificador: Arc<dyn Notificador>,
+    provedor_id: crate::diario::ProvedorId,
+    estado: Arc<Mutex<EstadoTurnos>>,
+    thread: ThreadId,
+    id_execucao: u64,
+    controle: ControleTurno,
+}
+
+enum PassoConducao {
+    Continuar,
+    Encerrar(CorpoEvento),
+    FalhaDiario,
+}
+
+async fn conduzir_turno(ctx: ContextoExecucao, mut eventos: EventosTurno) {
+    let mut corpo_final = None;
+    let mut falha_diario = false;
+
+    while let Some(ev) = eventos.proximo().await {
+        match processar_evento_turno(&ctx, ev).await {
+            PassoConducao::Continuar => {}
+            PassoConducao::Encerrar(corpo) => {
+                corpo_final = Some(corpo);
+                break;
+            }
+            PassoConducao::FalhaDiario => {
+                falha_diario = true;
+                break;
+            }
+        }
+    }
+
+    if falha_diario {
+        drop(eventos);
+        if let Err(e) = ctx.controle.interromper().await {
+            eprintln!("falha ao interromper provedor após erro de persistência: {e}");
+        }
+        corpo_final = Some(CorpoEvento::TurnoFalhou {
+            motivo: "falha ao persistir evento ou sessão do turno".into(),
+        });
+    }
+
+    let (tx_fim, pendentes) =
+        travar(&ctx.estado).iniciar_encerramento(&ctx.thread, ctx.id_execucao);
+    let _guarda = GuardaEncerramento {
+        estado: Arc::clone(&ctx.estado),
+        thread: ctx.thread.clone(),
+        tx_fim: Some(tx_fim),
+    };
+
+    for aprovacao in pendentes {
+        if let PassoConducao::FalhaDiario =
+            processar_evento_turno(&ctx, EventoProvedor::AprovacaoCancelada { aprovacao }).await
+        {
+            corpo_final = Some(CorpoEvento::TurnoFalhou {
+                motivo: "falha ao cancelar aprovação no encerramento".into(),
+            });
+        }
+    }
+    {
+        let corpo = corpo_final.unwrap_or_else(|| CorpoEvento::TurnoFalhou {
+            motivo: "provedor encerrou o turno sem evento final".into(),
+        });
+        if let Err(e) = ctx.publicador.anexar(ctx.thread, corpo).await {
+            eprintln!("falha ao persistir fim do turno: {e}");
+        }
+    }
+}
+
+async fn processar_evento_turno(ctx: &ContextoExecucao, ev: EventoProvedor) -> PassoConducao {
+    match ev {
+        EventoProvedor::SessaoIdentificada(sessao) => {
+            if let Err(e) = ctx
+                .publicador
+                .guardar_sessao_cli(&ctx.thread, &ctx.provedor_id, &sessao)
+                .await
+            {
+                eprintln!("falha ao salvar sessão do CLI: {e}");
+                return PassoConducao::FalhaDiario;
+            }
+        }
+        EventoProvedor::TextoParcial(texto) => {
+            if let Err(e) = ctx
+                .publicador
+                .anexar(ctx.thread.clone(), CorpoEvento::TextoParcial { texto })
+                .await
+            {
+                eprintln!("falha ao persistir texto parcial: {e}");
+                return PassoConducao::FalhaDiario;
+            }
+        }
+        EventoProvedor::AprovacaoPendente {
+            aprovacao,
+            ferramenta,
+            entrada,
+        } => {
+            // A chamada recriada pelo --resume substitui as pendências órfãs:
+            // a UI nunca vê duas pendentes para a mesma chamada.
+            let orfas = travar(&ctx.estado).tomar_orfas(&ctx.thread, ctx.id_execucao);
+            for orfa in orfas {
+                if let PassoConducao::FalhaDiario = Box::pin(processar_evento_turno(
+                    ctx,
+                    EventoProvedor::AprovacaoCancelada { aprovacao: orfa },
+                ))
+                .await
+                {
+                    return PassoConducao::FalhaDiario;
+                }
+            }
+            travar(&ctx.estado).registrar_aprovacao(
+                &ctx.thread,
+                ctx.id_execucao,
+                aprovacao.clone(),
+                ctx.controle.clone(),
+            );
+            let aviso = AvisoAprovacao::novo(ctx.thread.clone(), ferramenta.clone(), &entrada);
+            if let Err(e) = ctx
+                .publicador
+                .anexar(
+                    ctx.thread.clone(),
+                    CorpoEvento::AprovacaoPendente {
+                        aprovacao: aprovacao.clone(),
+                        ferramenta,
+                        entrada,
+                    },
+                )
+                .await
+            {
+                travar(&ctx.estado).remover_aprovacao(&ctx.thread, ctx.id_execucao, &aprovacao);
+                eprintln!("falha ao persistir aprovação pendente: {e}");
+                return PassoConducao::FalhaDiario;
+            }
+            // Persistida antes de avisar (ADR 0010): com a UI fechada, a
+            // notificação é o único jeito de saber que o Turno espera você.
+            if !ctx.publicador.tem_assinantes() {
+                ctx.notificador.aprovacao_pendente(aviso);
+            }
+        }
+        EventoProvedor::AprovacaoCancelada { aprovacao } => {
+            let res = ctx
+                .publicador
+                .anexar(
+                    ctx.thread.clone(),
+                    CorpoEvento::AprovacaoCancelada {
+                        aprovacao: aprovacao.clone(),
+                    },
+                )
+                .await;
+            travar(&ctx.estado).remover_aprovacao(&ctx.thread, ctx.id_execucao, &aprovacao);
+            match res {
+                Ok(_)
+                | Err(ErroDiario::Cancelamento(
+                    ErroCancelamento::JaDecidida | ErroCancelamento::JaCancelada,
+                )) => {}
+                Err(e) => {
+                    eprintln!("falha ao persistir cancelamento de aprovação: {e}");
+                    return PassoConducao::FalhaDiario;
+                }
+            }
+        }
+        EventoProvedor::Uso(_) => {}
+        EventoProvedor::TurnoConcluido => {
+            return PassoConducao::Encerrar(CorpoEvento::TurnoConcluido);
+        }
+        EventoProvedor::TurnoInterrompido => {
+            return PassoConducao::Encerrar(CorpoEvento::TurnoInterrompido);
+        }
+        EventoProvedor::TurnoFalhou { motivo } => {
+            return PassoConducao::Encerrar(CorpoEvento::TurnoFalhou { motivo });
+        }
+    }
+    PassoConducao::Continuar
+}
+
+fn travar<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}

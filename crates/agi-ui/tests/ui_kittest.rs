@@ -1,0 +1,665 @@
+//! Testes headless de UI com `egui_kittest` (Q.5, M1.5, M1.6, M2.1 e M2.7).
+
+use std::time::Duration;
+
+use agi_protocolo::{AprovacaoId, Comando, CorpoEvento, Decisao, Evento, Sequencia, ThreadId};
+use agi_ui::atalhos::{AcaoAtalho, MapaAtalhos};
+use agi_ui::estado::{EstadoConexao, ProjetoId, ProjetoResumo};
+use agi_ui::tela::AppUi;
+use agi_ui::transporte::{ConfigConexao, TransporteMemoria, TransporteSocket};
+use eframe::egui;
+use eframe::egui::accesskit::Role;
+use egui_kittest::Harness;
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
+
+fn ev(seq: u64, thread: &str, corpo: CorpoEvento) -> Evento {
+    Evento {
+        seq: Sequencia(seq),
+        thread: ThreadId(thread.into()),
+        corpo,
+    }
+}
+
+fn pendente(id: &str, ferramenta: &str, arquivo: &str) -> CorpoEvento {
+    CorpoEvento::AprovacaoPendente {
+        aprovacao: AprovacaoId(id.into()),
+        ferramenta: ferramenta.into(),
+        entrada: serde_json::json!({"file_path": arquivo}),
+    }
+}
+
+fn criar_harness() -> Harness<'static, AppUi<TransporteMemoria>> {
+    let app = AppUi::new(TransporteMemoria::new(true), MapaAtalhos::default(), None);
+    Harness::builder()
+        .with_size(egui::vec2(1120.0, 720.0))
+        .build_state(|ctx, app| app.desenhar(ctx), app)
+}
+
+#[test]
+fn streaming_mostra_texto_parcial_antes_do_fim_do_turno() {
+    let mut harness = criar_harness();
+    harness
+        .state_mut()
+        .transporte_mut()
+        .empurrar_evento(ev(1, "t1", CorpoEvento::TurnoIniciado));
+    harness.state_mut().transporte_mut().empurrar_evento(ev(
+        2,
+        "t1",
+        CorpoEvento::TextoParcial {
+            texto: "Analisando ".into(),
+        },
+    ));
+    harness.run();
+
+    assert!(harness.query_by_label("Analisando ").is_some());
+    assert!(
+        !harness
+            .get_by_label("Interromper")
+            .accesskit_node()
+            .is_disabled()
+    );
+    assert!(
+        harness
+            .get_by_label("Enviar")
+            .accesskit_node()
+            .is_disabled()
+    );
+
+    harness.state_mut().transporte_mut().empurrar_evento(ev(
+        3,
+        "t1",
+        CorpoEvento::TextoParcial {
+            texto: "arquivos...".into(),
+        },
+    ));
+    harness.run();
+    assert!(harness.query_by_label("Analisando arquivos...").is_some());
+
+    harness
+        .state_mut()
+        .transporte_mut()
+        .empurrar_evento(ev(4, "t1", CorpoEvento::TurnoConcluido));
+    harness.run();
+
+    assert!(
+        harness
+            .get_by_label("Interromper")
+            .accesskit_node()
+            .is_disabled()
+    );
+    assert!(harness.query_by_label("Concluído").is_some());
+    assert!(harness.query_by_label("seq 4").is_some());
+}
+
+#[test]
+fn enviar_pedido_envia_comando_e_limpa_compositor() {
+    let mut harness = criar_harness();
+
+    let campo = harness.get_by_role_and_label(Role::MultilineTextInput, "Pedido");
+    campo.click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Pedido")
+        .type_text("Corrigir erro no parser");
+    harness.run();
+
+    assert!(
+        !harness
+            .get_by_label("Enviar")
+            .accesskit_node()
+            .is_disabled()
+    );
+    harness.get_by_label("Enviar").click();
+    harness.run();
+
+    let enviados = harness.state().transporte().comandos_enviados();
+    assert_eq!(enviados.len(), 1);
+    assert!(matches!(
+        &enviados[0],
+        Comando::EnviarPedido { texto, .. } if texto == "Corrigir erro no parser"
+    ));
+
+    let valor = harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Pedido")
+        .value();
+    assert_eq!(valor.as_deref(), Some(""));
+    assert!(
+        harness
+            .query_by_label("Enviado ao daemon — aguardando início do Turno")
+            .is_some()
+    );
+    assert!(
+        harness
+            .query_all_by_label("Corrigir erro no parser")
+            .count()
+            >= 1
+    );
+}
+
+#[test]
+fn interromper_turno_envia_comando_e_libera_thread() {
+    let mut harness = criar_harness();
+    harness
+        .state_mut()
+        .transporte_mut()
+        .empurrar_evento(ev(1, "t1", CorpoEvento::TurnoIniciado));
+    harness.run();
+
+    harness.get_by_label("Interromper").click();
+    harness.run();
+
+    let enviados = harness.state().transporte().comandos_enviados();
+    assert_eq!(enviados.len(), 1);
+    assert!(matches!(
+        &enviados[0],
+        Comando::Interromper { thread, .. } if thread == &ThreadId("t1".into())
+    ));
+    assert!(
+        harness
+            .get_by_label("Interromper")
+            .accesskit_node()
+            .is_disabled()
+    );
+    assert!(harness.query_by_label("Interrompendo...").is_some());
+
+    harness.state_mut().transporte_mut().empurrar_evento(ev(
+        2,
+        "t1",
+        CorpoEvento::TurnoInterrompido,
+    ));
+    harness.run();
+
+    assert!(harness.query_by_label("Interrompido").is_some());
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Pedido")
+        .click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Pedido")
+        .type_text("Novo pedido");
+    harness.run();
+    assert!(
+        !harness
+            .get_by_label("Enviar")
+            .accesskit_node()
+            .is_disabled()
+    );
+}
+
+#[test]
+fn aprovar_pendencia_envia_decisao_unica_e_atualiza_cartao() {
+    let mut harness = criar_harness();
+    harness
+        .state_mut()
+        .transporte_mut()
+        .empurrar_evento(ev(1, "t1", CorpoEvento::TurnoIniciado));
+    harness.state_mut().transporte_mut().empurrar_evento(ev(
+        2,
+        "t1",
+        pendente("a1", "Write", "x.txt"),
+    ));
+    harness.run();
+
+    assert!(harness.query_all_by_label("Aprovação pendente").count() >= 1);
+    assert!(harness.query_by_label("Ferramenta: Write").is_some());
+    assert!(harness.query_by_label_contains("x.txt").is_some());
+    assert!(
+        harness
+            .query_by_label("Sem prazo — aguardando sua decisão")
+            .is_some()
+    );
+    assert_eq!(harness.query_all_by_label("Aprovar").count(), 1);
+
+    harness.get_by_label("Aprovar").click();
+    harness.run();
+
+    // Segundo clique ou clique em Recusar deve ser ignorado porque botões ficam desabilitados.
+    assert!(
+        harness
+            .get_by_label("Aprovar")
+            .accesskit_node()
+            .is_disabled()
+    );
+    assert!(
+        harness
+            .get_by_label("Recusar")
+            .accesskit_node()
+            .is_disabled()
+    );
+
+    let enviados = harness.state().transporte().comandos_enviados();
+    assert_eq!(enviados.len(), 1);
+    let Comando::Decidir {
+        comando: cmd_id,
+        aprovacao,
+        decisao,
+    } = enviados[0].clone()
+    else {
+        panic!("esperado Comando::Decidir");
+    };
+    assert_eq!(aprovacao, AprovacaoId("a1".into()));
+    assert_eq!(decisao, Decisao::Aprovar);
+
+    harness.state_mut().transporte_mut().empurrar_evento(ev(
+        3,
+        "t1",
+        CorpoEvento::AprovacaoDecidida {
+            aprovacao,
+            comando: cmd_id,
+            decisao: Decisao::Aprovar,
+        },
+    ));
+    harness.run();
+
+    assert!(harness.query_by_label("Aprovada").is_some());
+    assert_eq!(harness.query_all_by_label("Aprovar").count(), 0);
+}
+
+#[test]
+fn recusar_pendencia_envia_decisao_recusar() {
+    let mut harness = criar_harness();
+    harness
+        .state_mut()
+        .transporte_mut()
+        .empurrar_evento(ev(1, "t1", CorpoEvento::TurnoIniciado));
+    harness.state_mut().transporte_mut().empurrar_evento(ev(
+        2,
+        "t1",
+        pendente("a2", "Bash", "apagar.sh"),
+    ));
+    harness.run();
+
+    harness.get_by_label("Recusar").click();
+    harness.run();
+
+    let enviados = harness.state().transporte().comandos_enviados();
+    assert_eq!(enviados.len(), 1);
+    let Comando::Decidir {
+        comando: cmd_id,
+        aprovacao,
+        decisao,
+    } = enviados[0].clone()
+    else {
+        panic!("esperado Comando::Decidir");
+    };
+    assert_eq!(aprovacao, AprovacaoId("a2".into()));
+    assert_eq!(decisao, Decisao::Recusar);
+
+    harness.state_mut().transporte_mut().empurrar_evento(ev(
+        3,
+        "t1",
+        CorpoEvento::AprovacaoDecidida {
+            aprovacao,
+            comando: cmd_id,
+            decisao: Decisao::Recusar,
+        },
+    ));
+    harness.run();
+
+    assert!(harness.query_by_label("Recusada").is_some());
+}
+
+#[test]
+fn reconexao_e_replay_sem_duplicata_e_aprovacao_unica() {
+    let mut harness = criar_harness();
+    harness
+        .state_mut()
+        .transporte_mut()
+        .empurrar_evento(ev(1, "t1", CorpoEvento::TurnoIniciado));
+    harness.state_mut().transporte_mut().empurrar_evento(ev(
+        2,
+        "t1",
+        CorpoEvento::TextoParcial {
+            texto: "Parte 1 ".into(),
+        },
+    ));
+    harness.state_mut().transporte_mut().empurrar_evento(ev(
+        3,
+        "t1",
+        pendente("a1", "Write", "doc.md"),
+    ));
+    harness.run();
+
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Pedido")
+        .click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Pedido")
+        .type_text("rascunho preservado");
+    harness.run();
+
+    // Clica em Aprovar antes da queda (decisão em voo sem confirmação do daemon).
+    harness.get_by_label("Aprovar").click();
+    harness.run();
+    let comando_original = match &harness.state().transporte().comandos_enviados()[0] {
+        Comando::Decidir { comando, .. } => comando.clone(),
+        other => panic!("esperado Decidir, recebido {other:?}"),
+    };
+    harness.state_mut().transporte_mut().limpar_comandos();
+
+    // Queda simulada preserva rascunho e exibe faixa de reconexão.
+    harness
+        .state_mut()
+        .transporte_mut()
+        .empurrar_conexao(EstadoConexao::Reconectando {
+            tentativa: 1,
+            motivo: "queda simulada".into(),
+        });
+    harness.run();
+    assert!(
+        harness
+            .query_by_label_contains("Desconectado do daemon")
+            .is_some()
+    );
+    assert_eq!(
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, "Pedido")
+            .value()
+            .as_deref(),
+        Some("rascunho preservado")
+    );
+
+    // Reconecta e recebe replay sobreposto (seq 2 e 3 duplicadas) + seq 4 novo.
+    harness
+        .state_mut()
+        .transporte_mut()
+        .empurrar_conexao(EstadoConexao::Conectado);
+    harness.state_mut().transporte_mut().empurrar_evento(ev(
+        2,
+        "t1",
+        CorpoEvento::TextoParcial {
+            texto: "Parte 1 ".into(),
+        },
+    ));
+    harness.state_mut().transporte_mut().empurrar_evento(ev(
+        3,
+        "t1",
+        pendente("a1", "Write", "doc.md"),
+    ));
+    harness.state_mut().transporte_mut().empurrar_evento(ev(
+        4,
+        "t1",
+        CorpoEvento::TextoParcial {
+            texto: "Parte 2".into(),
+        },
+    ));
+    harness.run();
+
+    assert!(harness.query_by_label("Parte 1 Parte 2").is_some());
+    assert_eq!(harness.query_all_by_label("Aprovar").count(), 1);
+    assert_eq!(
+        harness.state().transporte().ultima_seq_registrada(),
+        Sequencia(4)
+    );
+    // Decisão em voo é reenviada com o mesmo ComandoId idempotente ao reconectar.
+    assert!(matches!(
+        harness.state().transporte().comandos_enviados(),
+        [Comando::Decidir { comando, .. }] if comando == &comando_original
+    ));
+
+    // Lacuna de sequência (salta para seq 10) aciona reconexão.
+    harness
+        .state_mut()
+        .transporte_mut()
+        .empurrar_evento(ev(10, "t1", CorpoEvento::TurnoConcluido));
+    harness.run();
+    assert_eq!(harness.state().transporte().reconexoes_solicitadas(), 1);
+    assert!(
+        harness
+            .query_by_label_contains("Lacuna de eventos")
+            .is_some()
+    );
+}
+
+fn digitar_em(
+    harness: &mut Harness<'_, AppUi<TransporteMemoria>>,
+    role: Role,
+    rotulo: &str,
+    texto: &str,
+) {
+    harness.get_by_role_and_label(role, rotulo).click();
+    harness.run();
+    harness.get_by_role_and_label(role, rotulo).type_text(texto);
+    harness.run();
+}
+
+fn botao_thread_visivel(harness: &Harness<'_, AppUi<TransporteMemoria>>, titulo: &str) -> bool {
+    harness
+        .query_by_role_and_label(Role::Button, titulo)
+        .is_some()
+}
+
+#[test]
+fn barra_lateral_multiplas_threads_busca_e_filtros_de_estado() {
+    let mut harness = criar_harness();
+    harness
+        .state_mut()
+        .estado_mut()
+        .registrar_projeto(ProjetoResumo {
+            id: ProjetoId("backend".into()),
+            nome: "Backend".into(),
+            caminho: None,
+        });
+    let eventos = [
+        ev(1, "t1", CorpoEvento::TurnoIniciado),
+        ev(2, "t1", pendente("a1", "Write", "a.rs")),
+        ev(3, "t2", CorpoEvento::TurnoIniciado),
+        ev(
+            4,
+            "t2",
+            CorpoEvento::TextoParcial {
+                texto: "otimizando consulta".into(),
+            },
+        ),
+        ev(
+            5,
+            "t3",
+            CorpoEvento::TurnoFalhou {
+                motivo: "erro no teste".into(),
+            },
+        ),
+        ev(6, "t4", CorpoEvento::TurnoConcluido),
+    ];
+    for e in eventos {
+        harness.state_mut().transporte_mut().empurrar_evento(e);
+    }
+    harness.run();
+
+    harness
+        .state_mut()
+        .estado_mut()
+        .associar_thread_projeto(&ThreadId("t3".into()), ProjetoId("backend".into()));
+    harness.run();
+
+    // Rascunho é preservado por Thread ao alternar na barra lateral.
+    digitar_em(&mut harness, Role::MultilineTextInput, "Pedido", "nota t1");
+    harness
+        .get_by_role_and_label(Role::Button, "Thread t2")
+        .click();
+    harness.run();
+    assert_eq!(
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, "Pedido")
+            .value()
+            .as_deref(),
+        Some("")
+    );
+
+    harness
+        .get_by_role_and_label(Role::Button, "Thread t1")
+        .click();
+    harness.run();
+    assert_eq!(
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, "Pedido")
+            .value()
+            .as_deref(),
+        Some("nota t1")
+    );
+
+    // Filtros de estado.
+    harness.get_by_label("Aprovação (1)").click();
+    harness.run();
+    assert!(botao_thread_visivel(&harness, "Thread t1"));
+    assert!(!botao_thread_visivel(&harness, "Thread t2"));
+
+    harness.get_by_label("Falhas (1)").click();
+    harness.run();
+    assert!(botao_thread_visivel(&harness, "Thread t3"));
+    assert!(!botao_thread_visivel(&harness, "Thread t1"));
+
+    harness.get_by_label("Todas (4)").click();
+    harness.run();
+
+    // Busca textual + botão Limpar.
+    digitar_em(&mut harness, Role::TextInput, "Buscar threads", "consulta");
+    assert!(botao_thread_visivel(&harness, "Thread t2"));
+    assert!(!botao_thread_visivel(&harness, "Thread t1"));
+
+    harness.get_by_label("Limpar").click();
+    harness.run();
+    assert!(botao_thread_visivel(&harness, "Thread t1"));
+
+    // Botão + Nova thread.
+    harness.get_by_label("+ Nova thread").click();
+    harness.run();
+    assert_eq!(harness.state().estado().ordem_threads.len(), 5);
+}
+
+fn editar_atalho(harness: &mut Harness<'_, AppUi<TransporteMemoria>>, rotulo: &str, novo: &str) {
+    harness
+        .get_by_role_and_label(Role::TextInput, rotulo)
+        .click();
+    harness.run();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TextInput, rotulo)
+        .type_text(novo);
+    harness.run();
+    harness.get_by_label("Aplicar").click();
+    harness.run();
+}
+
+#[test]
+fn atalhos_padrao_e_reconfiguracao_na_janela_de_atalhos() {
+    let mut harness = criar_harness();
+
+    // Ctrl+N cria Thread local e foca compositor.
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::N);
+    harness.run();
+    assert_eq!(harness.state().estado().ordem_threads.len(), 1);
+
+    // Ctrl+B alterna visibilidade da barra lateral.
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::B);
+    harness.run();
+    assert!(!harness.state().barra_lateral_visivel());
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::B);
+    harness.run();
+    assert!(harness.state().barra_lateral_visivel());
+
+    // Digitar e usar Ctrl+Enter envia pedido sem inserir quebra de linha.
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Pedido")
+        .click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Pedido")
+        .type_text("via atalho");
+    harness.run();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Enter);
+    harness.run();
+    assert!(matches!(
+        harness.state().transporte().comandos_enviados().last(),
+        Some(Comando::EnviarPedido { texto, .. }) if texto == "via atalho"
+    ));
+
+    // Esc interrompe Turno ativo na thread selecionada.
+    let tid = harness
+        .state()
+        .estado()
+        .thread_ativa
+        .clone()
+        .expect("thread ativa");
+    harness
+        .state_mut()
+        .transporte_mut()
+        .empurrar_evento(ev(1, &tid.0, CorpoEvento::TurnoIniciado));
+    harness.run();
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    assert!(matches!(
+        harness.state().transporte().comandos_enviados().last(),
+        Some(Comando::Interromper { thread, .. }) if thread == &tid
+    ));
+
+    // Ctrl+Shift+A aprova pendência ativa.
+    harness.state_mut().transporte_mut().empurrar_evento(ev(
+        2,
+        &tid.0,
+        pendente("a1", "Write", "z.txt"),
+    ));
+    harness.run();
+    harness.key_press_modifiers(
+        egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
+        egui::Key::A,
+    );
+    harness.run();
+    assert!(matches!(
+        harness.state().transporte().comandos_enviados().last(),
+        Some(Comando::Decidir {
+            decisao: Decisao::Aprovar,
+            ..
+        })
+    ));
+
+    // Abre janela de configuração de atalhos e rejeita conflito.
+    harness.get_by_label("Atalhos").click();
+    harness.run();
+    assert!(harness.state().editor_atalhos_aberto());
+
+    let rotulo_nova = AcaoAtalho::NovaThread.rotulo();
+    editar_atalho(&mut harness, rotulo_nova, "Ctrl+K");
+    assert!(
+        harness
+            .query_by_label_contains("conflito de atalho")
+            .is_some()
+    );
+
+    // Reconfigura Nova Thread para Ctrl+Shift+N.
+    editar_atalho(&mut harness, rotulo_nova, "Ctrl+Shift+N");
+    assert!(harness.query_by_label("Atalhos aplicados.").is_some());
+
+    harness.get_by_label("Fechar").click();
+    harness.run();
+    assert!(!harness.state().editor_atalhos_aberto());
+
+    let antes = harness.state().estado().ordem_threads.len();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::N);
+    harness.run();
+    assert_eq!(harness.state().estado().ordem_threads.len(), antes);
+
+    harness.key_press_modifiers(
+        egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
+        egui::Key::N,
+    );
+    harness.run();
+    assert_eq!(harness.state().estado().ordem_threads.len(), antes + 1);
+}
+
+#[test]
+fn drop_do_transporte_socket_nao_trava_mesmo_sem_servidor() {
+    let caminho = std::env::temp_dir().join(format!("agi-drop-{}", std::process::id()));
+    let transporte = TransporteSocket::conectar(
+        ConfigConexao {
+            caminho_socket: caminho,
+            backoff_inicial: Duration::from_millis(200),
+            backoff_maximo: Duration::from_millis(500),
+        },
+        std::sync::Arc::new(|| {}),
+    );
+    let inicio = std::time::Instant::now();
+    drop(transporte);
+    assert!(inicio.elapsed() < Duration::from_secs(1));
+}

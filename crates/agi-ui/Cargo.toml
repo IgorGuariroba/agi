@@ -11,11 +11,20 @@ eframe = { version = "0.33", default-features = false, features = [
   "wayland",
   "default_fonts",
 ] }
+serde.workspace = true
+serde_json.workspace = true
 # eframe sem default-features não liga nenhum backend do wgpu; Vulkan no Linux.
 wgpu = { version = "27", default-features = false, features = [
   "vulkan",
   "wgsl",
 ] }
+
+[dev-dependencies]
+agi-daemon = { path = "../agi-daemon" }
+egui_kittest = { version = "0.33.3", default-features = false, features = [
+  "eframe",
+] }
+tokio.workspace = true
 
 [lints]
 workspace = true

@@ -1,0 +1,13 @@
+# Módulos críticos do protocolo e do núcleo do daemon (ADRs 0005, 0008 e 0010).
+examine_globs = [
+  "crates/agi-protocolo/src/lib.rs",
+  "crates/agi-daemon/src/caminhos.rs",
+  "crates/agi-daemon/src/diario.rs",
+  "crates/agi-daemon/src/ouvinte.rs",
+  "crates/agi-daemon/src/publicador.rs",
+  "crates/agi-daemon/src/servidor.rs",
+]
+additional_cargo_args = ["--locked"]
+cap_lints = true
+minimum_test_timeout = 30.0
+timeout_multiplier = 5.0

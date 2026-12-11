@@ -1,0 +1,67 @@
+name: Fuzzing do protocolo
+on:
+  schedule:
+    - cron: '0 7 * * 1'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'crates/agi-protocolo/**'
+      - 'fuzz/**'
+      - '.github/workflows/fuzz.yml'
+permissions:
+  contents: read
+concurrency:
+  group: fuzz-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  fuzz:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Instalar toolchain nightly fixada
+        run: rustup toolchain install nightly-2026-12-11 --profile minimal
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/bin/cargo-fuzz
+            ~/.cargo/registry
+            ~/.cargo/git
+            fuzz/target
+          key: ${{ runner.os }}-x64-fuzz-nightly-2026-12-11-0.13.2-${{ hashFiles('fuzz/Cargo.lock') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-x64-fuzz-nightly-2026-12-11-0.13.2-${{ hashFiles('fuzz/Cargo.lock') }}-
+      - name: Instalar cargo-fuzz
+        run: |
+          if ! command -v cargo-fuzz >/dev/null || [[ "$(cargo-fuzz --version)" != "cargo-fuzz 0.13.2" ]]; then
+            cargo +nightly-2026-12-11 install --locked cargo-fuzz --version 0.13.2
+          fi
+      - name: Verificar manifesto de fuzzing
+        run: cargo +nightly-2026-12-11 check --locked --manifest-path fuzz/Cargo.toml
+      - name: Executar alvos de fuzzing do protocolo
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "pull_request" ]]; then
+            segundos=30
+          else
+            segundos=120
+          fi
+          mkdir -p fuzz/corpus/decodificar_protocolo fuzz/corpus/roundtrip_protocolo
+          cargo +nightly-2026-12-11 fuzz run decodificar_protocolo \
+            fuzz/corpus/decodificar_protocolo \
+            fuzz/seeds/decodificar_protocolo \
+            -- -max_total_time="$segundos"
+          cargo +nightly-2026-12-11 fuzz run roundtrip_protocolo \
+            fuzz/corpus/roundtrip_protocolo \
+            -- -max_total_time="$segundos"
+      - name: Publicar artefatos em caso de falha
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-artifacts
+          path: fuzz/artifacts
+          retention-days: 14
+          if-no-files-found: ignore
