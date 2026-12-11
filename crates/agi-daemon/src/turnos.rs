@@ -74,6 +74,8 @@ enum SlotTurno {
 
 #[derive(Debug, Default)]
 struct EstadoTurnos {
+    encerrando: bool,
+    alteracao: Arc<tokio::sync::Notify>,
     proximo_id: u64,
     ativos: HashMap<ThreadId, SlotTurno>,
     aprovacoes: HashMap<AprovacaoId, ControleTurno>,
@@ -204,7 +206,9 @@ impl ReservaTurno {
 impl Drop for ReservaTurno {
     fn drop(&mut self) {
         if self.ativa {
-            travar(&self.estado).liberar_reserva(&self.thread, self.id_execucao);
+            let mut estado = travar(&self.estado);
+            estado.liberar_reserva(&self.thread, self.id_execucao);
+            estado.alteracao.notify_one();
         }
     }
 }
@@ -217,7 +221,11 @@ struct GuardaEncerramento {
 
 impl Drop for GuardaEncerramento {
     fn drop(&mut self) {
-        travar(&self.estado).concluir_encerramento(&self.thread);
+        {
+            let mut estado = travar(&self.estado);
+            estado.concluir_encerramento(&self.thread);
+            estado.alteracao.notify_one();
+        }
         if let Some(tx) = self.tx_fim.take() {
             let _ = tx.send(true);
         }
@@ -275,10 +283,9 @@ impl Turnos {
             Ok(turno) => turno,
             Err(e) => {
                 let motivo = e.to_string();
-                let _ = self
-                    .publicador
+                self.publicador
                     .anexar(thread, CorpoEvento::TurnoFalhou { motivo })
-                    .await;
+                    .await?;
                 return Err(ErroTurno::Provedor(e));
             }
         };
@@ -286,21 +293,19 @@ impl Turnos {
         let (controle, eventos) = turno.dividir();
         let interromper =
             travar(&self.estado).instalar_controle(&thread, id_execucao, controle.clone());
-        reserva.desarmar();
-
-        if interromper {
-            let _ = controle.interromper().await;
-        }
-
         let contexto = ContextoExecucao {
             publicador: self.publicador.clone(),
             provedor_id,
             estado: Arc::clone(&self.estado),
             thread,
             id_execucao,
-            controle,
+            controle: controle.clone(),
         };
         tokio::spawn(conduzir_turno(contexto, eventos));
+        reserva.desarmar();
+        if interromper {
+            controle.interromper().await?;
+        }
         Ok(())
     }
 
@@ -312,16 +317,19 @@ impl Turnos {
         aprovacao: &AprovacaoId,
         decisao: Decisao,
     ) -> Result<Resultado, ErroTurno> {
+        let controle = travar(&self.estado).aprovacoes.get(aprovacao).cloned();
+        let Some(controle) = controle else {
+            // Reenvios continuam idempotentes mesmo após o fim do Turno.
+            return if self.publicador.ja_decidida(aprovacao).await {
+                Ok(Resultado::Repetida)
+            } else {
+                Err(ErroTurno::SemTurnoAtivo)
+            };
+        };
         let resultado = self.publicador.decidir(comando, aprovacao, decisao).await?;
         if matches!(resultado, Resultado::Registrada(_)) {
-            let controle = travar(&self.estado).aprovacoes.remove(aprovacao);
-            if let Some(controle) = controle
-                && let Err(e) = controle.decidir(aprovacao, decisao).await
-            {
-                eprintln!(
-                    "decisão para {aprovacao:?} persistida, mas envio ao provedor falhou: {e}"
-                );
-            }
+            travar(&self.estado).aprovacoes.remove(aprovacao);
+            controle.decidir(aprovacao, decisao).await?;
         }
         Ok(resultado)
     }
@@ -353,9 +361,44 @@ impl Turnos {
         Ok(())
     }
 
+    /// Bloqueia novos pedidos e aguarda a persistência dos eventos finais.
+    pub async fn encerrar(&self) {
+        let (threads, alteracao) = {
+            let mut estado = travar(&self.estado);
+            estado.encerrando = true;
+            (
+                estado.ativos.keys().cloned().collect::<Vec<_>>(),
+                Arc::clone(&estado.alteracao),
+            )
+        };
+        let mut pedidos = tokio::task::JoinSet::new();
+        for thread in threads {
+            let turnos = self.clone();
+            pedidos.spawn(async move {
+                if let Err(ErroTurno::Provedor(e)) = turnos.interromper(&thread).await {
+                    eprintln!("erro ao encerrar {thread:?}: {e}");
+                }
+            });
+        }
+        while let Some(res) = pedidos.join_next().await {
+            if let Err(e) = res {
+                eprintln!("falha na tarefa de interrupção: {e}");
+            }
+        }
+        while !travar(&self.estado).ativos.is_empty() {
+            alteracao.notified().await;
+        }
+    }
+
     async fn reservar_slot(&self, thread: &ThreadId) -> Result<u64, ErroTurno> {
         loop {
-            let resultado = travar(&self.estado).reservar(thread);
+            let resultado = {
+                let mut estado = travar(&self.estado);
+                if estado.encerrando {
+                    return Err(ErroProvedor::TurnoEncerrado.into());
+                }
+                estado.reservar(thread)
+            };
             match resultado {
                 Ok(id) => return Ok(id),
                 Err(None) => return Err(ErroTurno::TurnoJaAtivo),
@@ -401,7 +444,13 @@ async fn conduzir_turno(ctx: ContextoExecucao, mut eventos: EventosTurno) {
     }
 
     if falha_diario {
-        let _ = ctx.controle.interromper().await;
+        drop(eventos);
+        if let Err(e) = ctx.controle.interromper().await {
+            eprintln!("falha ao interromper provedor após erro de persistência: {e}");
+        }
+        corpo_final = Some(CorpoEvento::TurnoFalhou {
+            motivo: "falha ao persistir evento ou sessão do turno".into(),
+        });
     }
 
     let tx_fim = travar(&ctx.estado).iniciar_encerramento(&ctx.thread, ctx.id_execucao);
@@ -411,7 +460,7 @@ async fn conduzir_turno(ctx: ContextoExecucao, mut eventos: EventosTurno) {
         tx_fim: Some(tx_fim),
     };
 
-    if !falha_diario {
+    {
         let corpo = corpo_final.unwrap_or_else(|| CorpoEvento::TurnoFalhou {
             motivo: "provedor encerrou o turno sem evento final".into(),
         });

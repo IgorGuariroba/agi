@@ -718,3 +718,56 @@ else:
     assert_eq!(ui2.receber().await.corpo, CorpoEvento::TurnoConcluido);
     daemon2.derrubar().await;
 }
+
+#[tokio::test]
+async fn aprovacao_sem_provedor_apos_reinicio_permanece_pendente() {
+    let publicador = Publicador::new(Diario::em_memoria().expect("diário"));
+    let aprovacao = agi_protocolo::AprovacaoId("anterior".into());
+    publicador
+        .anexar(
+            ThreadId("t".into()),
+            CorpoEvento::AprovacaoPendente {
+                aprovacao: aprovacao.clone(),
+                ferramenta: "Write".into(),
+                entrada: Value::Null,
+            },
+        )
+        .await
+        .expect("pendência");
+    let turnos = Turnos::new(
+        publicador.clone(),
+        Arc::new(Claude::padrao()),
+        PathBuf::new(),
+    );
+    assert!(matches!(
+        turnos
+            .decidir(ComandoId("c".into()), &aprovacao, Decisao::Aprovar)
+            .await,
+        Err(ErroTurno::SemTurnoAtivo)
+    ));
+    assert_eq!(publicador.ultima().await, Sequencia(1));
+}
+
+#[tokio::test]
+async fn encerramento_aguarda_evento_final_e_recusa_novos_pedidos() {
+    let (_tx, liberar) = watch::channel(false);
+    let publicador = Publicador::new(Diario::em_memoria().expect("diário"));
+    let turnos = Turnos::new(
+        publicador.clone(),
+        Arc::new(ProvedorMemoria {
+            liberar,
+            inicios: AtomicUsize::new(0),
+        }),
+        PathBuf::new(),
+    );
+    let thread = ThreadId("t".into());
+    turnos
+        .enviar_pedido(thread.clone(), "pedido".into())
+        .await
+        .expect("inicia");
+    tokio::time::timeout(Duration::from_secs(2), turnos.encerrar())
+        .await
+        .expect("encerra");
+    assert_eq!(publicador.ultima().await, Sequencia(3));
+    assert!(turnos.enviar_pedido(thread, "tarde".into()).await.is_err());
+}

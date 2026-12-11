@@ -102,6 +102,10 @@ impl Publicador {
         })
     }
 
+    pub(crate) async fn ja_decidida(&self, id: &AprovacaoId) -> bool {
+        self.diario.lock().await.ja_decidida(id)
+    }
+
     /// Sequência do último evento persistido.
     pub async fn ultima(&self) -> Sequencia {
         self.diario.lock().await.ultima()

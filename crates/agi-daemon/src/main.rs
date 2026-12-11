@@ -48,11 +48,13 @@ async fn rodar() -> Result<(), Box<dyn std::error::Error>> {
     let turnos = Turnos::new(publicador, Arc::new(Claude::padrao()), projeto);
 
     let mut termino = signal(SignalKind::terminate())?;
-    tokio::select! {
-        r = Servidor::com_turnos(turnos).servir(ouvinte) => r?,
-        r = tokio::signal::ctrl_c() => r?,
-        _ = termino.recv() => {}
-    }
+    let resultado = tokio::select! {
+        r = Servidor::com_turnos(turnos.clone()).servir(ouvinte) => r,
+        r = tokio::signal::ctrl_c() => r,
+        _ = termino.recv() => Ok(())
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(10), turnos.encerrar()).await?;
+    resultado?;
     eprintln!("agi-daemon encerrando");
     Ok(())
 }
