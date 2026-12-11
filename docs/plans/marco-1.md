@@ -34,7 +34,9 @@ Sem `--permission-prompt-tool stdio`, o CLI nega sozinho (`system/permission_den
 
 Queda do daemon (critério 5, ADR 0009): na partida, `Turnos::retomar_abertos` acha no diário os **Turnos** sem evento final e os retoma com `--resume` e a instrução de verificar o estado do **Projeto**. A **Aprovação pendente** antiga continua pendente, mas decidi-la não tem efeito (não há CLI para recebê-la). Ela é cancelada quando a chamada recriada chega, que exige nova decisão, ou quando o Turno retomado termina. Sem id de sessão, o Turno é encerrado como falho. Teste: `e2e_daemon::queda_do_daemon_com_aprovacao_pendente_retoma_com_resume_e_exige_nova_decisao` (`SIGKILL` no binário real).
 
-Risco residual medido com Claude Code 2.1.345: o CLI órfão do daemon morto sai sozinho cerca de 6 s depois de perder os pipes, sem executar a ferramenta pendente. Uma retomada mais rápida que isso convive brevemente com ele na mesma sessão.
+Risco residual medido com Claude Code 2.1.345: o CLI órfão do daemon morto sai sozinho cerca de 6 s depois de perder os pipes, sem executar a ferramenta pendente. Sob a unidade systemd (`KillMode=mixed`), o cgroup inteiro morre antes do `Restart=`, então não sobra órfão. Fora do systemd, uma retomada mais rápida que isso convive brevemente com ele na mesma sessão.
+
+Notificação (critério 2, M1.7): cada **Aprovação pendente** persistida sem nenhuma UI assinando o fluxo chama `notify-send` (ADR 0007). Testes: `e2e_daemon::ui_fechada_notifica_aprovacao_e_ao_reabrir_mostra_uma_unica_pendente` e `ui_aberta_nao_gera_notificacao`.
 
 ## Resultado do spike Codex (2026-12-10, codex-cli 0.175.0)
 

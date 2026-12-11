@@ -151,6 +151,15 @@ impl AmbienteE2e {
         }
     }
 
+    /// Põe outro executável Python simulado no `PATH` do daemon.
+    fn instalar_no_path(&self, nome: &str, corpo_python: &str) {
+        let caminho = self.bin.join(nome);
+        std::fs::write(&caminho, format!("#!/usr/bin/env python3\n{corpo_python}"))
+            .expect("grava executável simulado");
+        std::fs::set_permissions(&caminho, std::fs::Permissions::from_mode(0o700))
+            .expect("marca executável simulado");
+    }
+
     fn projeto(&self) -> &Path {
         &self.projeto
     }
@@ -1186,4 +1195,137 @@ emit({{"type": "result", "subtype": "success", "is_error": False}})
         amb.ler_sessao_sqlite("t-queda"),
         Some(SessaoCliId("ses-queda".into()))
     );
+}
+
+// M1.7 (critério 2 do Marco 1): com a UI fechada, um pedido de ferramenta gera
+// notificação desktop; ao reabrir, aparece uma única Aprovação pendente.
+#[tokio::test]
+async fn ui_fechada_notifica_aprovacao_e_ao_reabrir_mostra_uma_unica_pendente() {
+    let dir_sinais = DirTemp::novo();
+    let notificacoes = dir_sinais.caminho("notificacoes.jsonl");
+    let amb = AmbienteE2e::novo(
+        r#"
+ler_handshake()
+emit({"type": "system", "subtype": "init", "session_id": "ses-notif"})
+emit({
+    "type": "control_request",
+    "request_id": "req-notif",
+    "request": {
+        "subtype": "can_use_tool",
+        "tool_name": "Bash",
+        "input": {"command": "touch feito.txt"}
+    }
+})
+resp = json.loads(ler_linha_bloqueante())
+if resp["response"]["response"]["behavior"] == "allow":
+    open("feito.txt", "w").close()
+emit({"type": "result", "subtype": "success", "is_error": False})
+"#,
+    );
+    amb.instalar_no_path(
+        "notify-send",
+        &format!(
+            "import json, sys\nwith open({:?}, 'a') as f:\n    f.write(json.dumps(sys.argv[1:]) + '\\n')\n",
+            notificacoes.display().to_string()
+        ),
+    );
+    let daemon = amb.subir_daemon().await;
+
+    // UI só envia o pedido e fecha, sem assinar o fluxo.
+    let mut enviar = daemon.conectar().await;
+    enviar
+        .enviar(&Comando::EnviarPedido {
+            comando: ComandoId("c-notif".into()),
+            thread: ThreadId("t-notif".into()),
+            texto: "toque feito.txt".into(),
+        })
+        .await;
+    enviar.fechar_sem_sobras().await;
+
+    esperar_arquivo(&notificacoes).await;
+    let avisos = ler_linhas_json(&notificacoes);
+    assert_eq!(avisos.len(), 1, "{avisos:?}");
+    let args: Vec<&str> = avisos[0]
+        .as_array()
+        .expect("argv")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(args.contains(&"AGI: aprovação pendente (Bash)"), "{args:?}");
+    assert!(
+        args.contains(&"Thread t-notif: touch feito.txt"),
+        "{args:?}"
+    );
+
+    // Reabrir: replay com exatamente uma pendência, que continua decidível.
+    let mut ui = daemon.conectar().await;
+    ui.assinar(0).await;
+    assert_eq!(ui.receber().await.corpo, CorpoEvento::TurnoIniciado);
+    let aprovacao = extrair_aprovacao(ui.receber().await);
+    ui.enviar(&Comando::Decidir {
+        comando: ComandoId("d-notif".into()),
+        aprovacao: aprovacao.clone(),
+        decisao: Decisao::Aprovar,
+    })
+    .await;
+    assert!(matches!(
+        ui.receber().await.corpo,
+        CorpoEvento::AprovacaoDecidida { aprovacao: a, .. } if a == aprovacao
+    ));
+    assert_eq!(ui.receber().await.corpo, CorpoEvento::TurnoConcluido);
+    ui.fechar_sem_sobras().await;
+    daemon.encerrar().await;
+    assert!(amb.projeto().join("feito.txt").exists());
+    assert_eq!(
+        ler_linhas_json(&notificacoes).len(),
+        1,
+        "notificou mais de uma vez"
+    );
+}
+
+// Com uma UI assinando, a pendência aparece na tela e não vira notificação.
+#[tokio::test]
+async fn ui_aberta_nao_gera_notificacao() {
+    let dir_sinais = DirTemp::novo();
+    let notificacoes = dir_sinais.caminho("notificacoes.jsonl");
+    let amb = AmbienteE2e::novo(
+        r#"
+ler_handshake()
+emit({"type": "control_request", "request_id": "r", "request": {"subtype": "can_use_tool", "tool_name": "Bash", "input": {"command": "true"}}})
+ler_linha_bloqueante()
+emit({"type": "result", "subtype": "success", "is_error": False})
+"#,
+    );
+    amb.instalar_no_path(
+        "notify-send",
+        &format!(
+            "open({:?}, 'a').write('x\\n')\n",
+            notificacoes.display().to_string()
+        ),
+    );
+    let daemon = amb.subir_daemon().await;
+    let mut ui = daemon.conectar().await;
+    ui.assinar(0).await;
+    ui.enviar(&Comando::EnviarPedido {
+        comando: ComandoId("c".into()),
+        thread: ThreadId("t".into()),
+        texto: "x".into(),
+    })
+    .await;
+    assert_eq!(ui.receber().await.corpo, CorpoEvento::TurnoIniciado);
+    let aprovacao = extrair_aprovacao(ui.receber().await);
+    ui.enviar(&Comando::Decidir {
+        comando: ComandoId("d".into()),
+        aprovacao,
+        decisao: Decisao::Recusar,
+    })
+    .await;
+    assert!(matches!(
+        ui.receber().await.corpo,
+        CorpoEvento::AprovacaoDecidida { .. }
+    ));
+    assert_eq!(ui.receber().await.corpo, CorpoEvento::TurnoConcluido);
+    ui.fechar_sem_sobras().await;
+    daemon.encerrar().await;
+    assert!(!notificacoes.exists(), "notificou com a UI aberta");
 }

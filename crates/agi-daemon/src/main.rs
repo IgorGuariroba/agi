@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use agi_daemon::caminhos::{caminho_diario, caminho_diario_legado, caminho_socket};
 use agi_daemon::inicio::{Iniciado, iniciar};
+use agi_daemon::notificacao::NotifySend;
 use agi_daemon::provedor::claude::Claude;
 use agi_daemon::servidor::Servidor;
 use agi_daemon::turnos::Turnos;
@@ -45,7 +46,8 @@ async fn rodar() -> Result<(), Box<dyn std::error::Error>> {
         Some(dir) => PathBuf::from(dir),
         None => env::current_dir()?,
     };
-    let turnos = Turnos::new(publicador, Arc::new(Claude::padrao()), projeto);
+    let turnos = Turnos::new(publicador, Arc::new(Claude::padrao()), projeto)
+        .com_notificador(Arc::new(NotifySend::default()));
     // ADR 0009: Turnos que a queda anterior deixou abertos seguem com --resume.
     match turnos.retomar_abertos().await {
         Ok(retomadas) if !retomadas.is_empty() => {

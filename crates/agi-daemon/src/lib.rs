@@ -3,6 +3,7 @@
 pub mod caminhos;
 pub mod diario;
 pub mod inicio;
+pub mod notificacao;
 pub mod ouvinte;
 pub mod provedor;
 pub mod publicador;

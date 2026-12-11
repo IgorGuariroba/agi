@@ -12,6 +12,7 @@ use agi_protocolo::{AprovacaoId, ComandoId, CorpoEvento, Decisao, Evento, Thread
 use tokio::sync::watch;
 
 use crate::diario::{ErroCancelamento, ErroDiario, Resultado};
+use crate::notificacao::{AvisoAprovacao, Notificador, SemNotificacao};
 use crate::provedor::{
     ControleTurno, ErroProvedor, EventoProvedor, EventosTurno, PedidoTurno, Provedor,
 };
@@ -323,6 +324,7 @@ pub struct Turnos {
     publicador: Publicador,
     provedor: Arc<dyn Provedor>,
     projeto: PathBuf,
+    notificador: Arc<dyn Notificador>,
     estado: Arc<Mutex<EstadoTurnos>>,
 }
 
@@ -333,8 +335,17 @@ impl Turnos {
             publicador,
             provedor,
             projeto,
+            notificador: Arc::new(SemNotificacao),
             estado: Arc::new(Mutex::new(EstadoTurnos::default())),
         }
+    }
+
+    /// Avisa por `notificador` cada **Aprovação pendente** que surgir sem
+    /// nenhuma UI conectada (M1.7).
+    #[must_use]
+    pub fn com_notificador(mut self, notificador: Arc<dyn Notificador>) -> Self {
+        self.notificador = notificador;
+        self
     }
 
     /// Acesso ao [`Publicador`] subjacente.
@@ -465,6 +476,7 @@ impl Turnos {
         };
         let contexto = ContextoExecucao {
             publicador: self.publicador.clone(),
+            notificador: Arc::clone(&self.notificador),
             provedor_id,
             estado: Arc::clone(&self.estado),
             thread,
@@ -583,6 +595,7 @@ impl Turnos {
 
 struct ContextoExecucao {
     publicador: Publicador,
+    notificador: Arc<dyn Notificador>,
     provedor_id: crate::diario::ProvedorId,
     estado: Arc<Mutex<EstadoTurnos>>,
     thread: ThreadId,
@@ -697,6 +710,7 @@ async fn processar_evento_turno(ctx: &ContextoExecucao, ev: EventoProvedor) -> P
                 aprovacao.clone(),
                 ctx.controle.clone(),
             );
+            let aviso = AvisoAprovacao::novo(ctx.thread.clone(), ferramenta.clone(), &entrada);
             if let Err(e) = ctx
                 .publicador
                 .anexar(
@@ -712,6 +726,11 @@ async fn processar_evento_turno(ctx: &ContextoExecucao, ev: EventoProvedor) -> P
                 travar(&ctx.estado).remover_aprovacao(&ctx.thread, ctx.id_execucao, &aprovacao);
                 eprintln!("falha ao persistir aprovação pendente: {e}");
                 return PassoConducao::FalhaDiario;
+            }
+            // Persistida antes de avisar (ADR 0010): com a UI fechada, a
+            // notificação é o único jeito de saber que o Turno espera você.
+            if !ctx.publicador.tem_assinantes() {
+                ctx.notificador.aprovacao_pendente(aviso);
             }
         }
         EventoProvedor::AprovacaoCancelada { aprovacao } => {

@@ -102,6 +102,12 @@ impl Publicador {
         })
     }
 
+    /// Há alguma UI assinando o fluxo de eventos agora?
+    #[must_use]
+    pub fn tem_assinantes(&self) -> bool {
+        self.novos.receiver_count() > 0
+    }
+
     /// Histórico completo persistido, em ordem de sequência.
     pub async fn historico(&self) -> Result<Vec<Evento>, ErroDiario> {
         self.diario.lock().await.desde(Sequencia(0))
