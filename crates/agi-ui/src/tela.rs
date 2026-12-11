@@ -1,0 +1,929 @@
+//! Camada visual em `egui` para M1.5, barra lateral M2.1 e atalhos M2.7.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+use agi_protocolo::{AprovacaoId, Decisao, ThreadId};
+use eframe::egui;
+
+use crate::atalhos::{AcaoAtalho, MapaAtalhos};
+use crate::estado::{
+    AprovacaoUi, EstadoApp, EstadoAprovacao, EstadoConexao, EstadoThread, EstadoTurno,
+    FiltroEstado, ProjetoResumo, ResultadoAplicacao, SituacaoThread, TurnoUi,
+};
+use crate::transporte::{MensagemTransporte, TransporteDaemon};
+
+#[derive(Debug, Default)]
+struct EditorAtalhos {
+    aberto: bool,
+    campos: BTreeMap<AcaoAtalho, String>,
+    erro: Option<String>,
+    status: Option<String>,
+}
+
+impl EditorAtalhos {
+    fn abrir(&mut self, atalhos: &MapaAtalhos) {
+        self.sincronizar(atalhos);
+        self.erro = None;
+        self.status = None;
+        self.aberto = true;
+    }
+
+    fn sincronizar(&mut self, atalhos: &MapaAtalhos) {
+        self.campos = AcaoAtalho::TODAS
+            .into_iter()
+            .map(|acao| (acao, atalhos.combinacao(acao).to_string()))
+            .collect();
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FocoPendente {
+    Busca,
+    Compositor,
+}
+
+struct ItemThread {
+    id: ThreadId,
+    titulo: String,
+    situacao: SituacaoThread,
+    pendentes: usize,
+}
+
+struct GrupoProjeto {
+    projeto: ProjetoResumo,
+    threads: Vec<ItemThread>,
+}
+
+/// Aplicação principal da interface conectada a um [`TransporteDaemon`].
+#[derive(Debug)]
+pub struct AppUi<T: TransporteDaemon> {
+    estado: EstadoApp,
+    transporte: T,
+    atalhos: MapaAtalhos,
+    caminho_atalhos: Option<PathBuf>,
+    barra_lateral_visivel: bool,
+    foco_pendente: Option<FocoPendente>,
+    editor_atalhos: EditorAtalhos,
+    conectado_antes: bool,
+}
+
+impl<T: TransporteDaemon> AppUi<T> {
+    /// Cria a interface com o transporte, mapa de atalhos e caminho opcional de
+    /// persistência em disco.
+    #[must_use]
+    pub fn new(transporte: T, atalhos: MapaAtalhos, caminho_atalhos: Option<PathBuf>) -> Self {
+        Self {
+            estado: EstadoApp::new(),
+            transporte,
+            atalhos,
+            caminho_atalhos,
+            barra_lateral_visivel: true,
+            foco_pendente: None,
+            editor_atalhos: EditorAtalhos::default(),
+            conectado_antes: false,
+        }
+    }
+
+    /// Estado puro da aplicação (útil para inspeção em testes).
+    #[must_use]
+    pub const fn estado(&self) -> &EstadoApp {
+        &self.estado
+    }
+
+    /// Acesso mutável ao estado puro da aplicação.
+    pub const fn estado_mut(&mut self) -> &mut EstadoApp {
+        &mut self.estado
+    }
+
+    /// Transporte configurado na aplicação.
+    #[must_use]
+    pub const fn transporte(&self) -> &T {
+        &self.transporte
+    }
+
+    /// Acesso mutável ao transporte (útil para injetar eventos em testes).
+    pub const fn transporte_mut(&mut self) -> &mut T {
+        &mut self.transporte
+    }
+
+    /// Mapa de atalhos atualmente ativo.
+    #[must_use]
+    pub const fn atalhos(&self) -> &MapaAtalhos {
+        &self.atalhos
+    }
+
+    /// Indica se a barra lateral esquerda está visível.
+    #[must_use]
+    pub const fn barra_lateral_visivel(&self) -> bool {
+        self.barra_lateral_visivel
+    }
+
+    /// Indica se a janela de configuração de atalhos está aberta.
+    #[must_use]
+    pub const fn editor_atalhos_aberto(&self) -> bool {
+        self.editor_atalhos.aberto
+    }
+
+    /// Drena todas as mensagens pendentes do transporte e atualiza o estado.
+    pub fn processar_transporte(&mut self) {
+        while let Some(msg) = self.transporte.receber() {
+            match msg {
+                MensagemTransporte::Conexao(estado_conexao) => {
+                    let conectado_agora = matches!(estado_conexao, EstadoConexao::Conectado);
+                    let virou_conectado = conectado_agora && !self.conectado_antes;
+                    self.conectado_antes = conectado_agora;
+                    self.estado.conexao = estado_conexao;
+                    if virou_conectado {
+                        for cmd in self.estado.comandos_decisao_pendentes() {
+                            if let Err(e) = self.transporte.enviar(cmd) {
+                                self.estado.registrar_aviso(format!(
+                                    "Falha ao reenviar decisão pendente: {e}"
+                                ));
+                            }
+                        }
+                    }
+                }
+                MensagemTransporte::Evento(evento) => match self.estado.aplicar_evento(evento) {
+                    ResultadoAplicacao::Aplicado => {
+                        self.transporte
+                            .registrar_sequencia_aplicada(self.estado.ultima_seq);
+                    }
+                    ResultadoAplicacao::Duplicado => {}
+                    ResultadoAplicacao::Lacuna { .. } => {
+                        self.transporte.reconectar_agora();
+                    }
+                },
+                MensagemTransporte::AvisoProtocolo(aviso) => {
+                    self.estado.registrar_aviso(aviso);
+                }
+            }
+        }
+    }
+
+    /// Processa novidades do daemon, atalhos e desenha todos os painéis.
+    pub fn desenhar(&mut self, ctx: &egui::Context) {
+        self.processar_transporte();
+        self.processar_atalhos(ctx);
+
+        self.desenhar_barra_superior(ctx);
+        if self.barra_lateral_visivel {
+            self.desenhar_barra_lateral(ctx);
+        }
+        self.desenhar_compositor(ctx);
+        self.desenhar_painel_central(ctx);
+        if self.editor_atalhos.aberto {
+            self.desenhar_editor_atalhos(ctx);
+        }
+    }
+
+    fn processar_atalhos(&mut self, ctx: &egui::Context) {
+        if self.editor_atalhos.aberto {
+            let fechou_por_esc = ctx.input_mut(|input| {
+                let pos = input.events.iter().position(|ev| {
+                    matches!(
+                        ev,
+                        egui::Event::Key {
+                            key: egui::Key::Escape,
+                            pressed: true,
+                            repeat: false,
+                            modifiers,
+                            ..
+                        } if modifiers.is_none()
+                    )
+                });
+                if let Some(idx) = pos {
+                    input.events.remove(idx);
+                    true
+                } else {
+                    false
+                }
+            });
+            if fechou_por_esc {
+                self.editor_atalhos.aberto = false;
+            }
+            return;
+        }
+
+        let em_campo_texto = ctx.wants_keyboard_input();
+        if let Some(acao) = self
+            .atalhos
+            .consumir_acao(ctx, em_campo_texto, |acao| self.pode_executar_atalho(acao))
+        {
+            self.executar_acao_atalho(acao);
+        }
+    }
+
+    fn pode_executar_atalho(&self, acao: AcaoAtalho) -> bool {
+        let conectado = self.estado.conectado();
+        let ativa = self.estado.thread_ativa();
+        match acao {
+            AcaoAtalho::EnviarPedido => {
+                let rascunho = ativa.map_or(self.estado.rascunho_inicial.as_str(), |t| {
+                    t.rascunho.as_str()
+                });
+                let turno_ativo = ativa.is_some_and(EstadoThread::turno_em_andamento);
+                conectado && !turno_ativo && !rascunho.trim().is_empty()
+            }
+            AcaoAtalho::InterromperTurno => {
+                conectado
+                    && ativa.is_some_and(|t| t.turno_em_andamento() && !t.interrupcao_solicitada())
+            }
+            AcaoAtalho::AprovarPendente | AcaoAtalho::RecusarPendente => {
+                conectado
+                    && ativa
+                        .and_then(EstadoThread::aprovacao_pendente_ativa)
+                        .is_some_and(|a| {
+                            matches!(
+                                a.estado,
+                                EstadoAprovacao::Pendente {
+                                    decisao_enviada: None
+                                }
+                            )
+                        })
+            }
+            AcaoAtalho::NovaThread
+            | AcaoAtalho::FocarBusca
+            | AcaoAtalho::AlternarBarraLateral
+            | AcaoAtalho::AbrirAtalhos => true,
+            AcaoAtalho::ProximaThread | AcaoAtalho::ThreadAnterior => {
+                !self.estado.threads_filtradas().is_empty()
+            }
+        }
+    }
+
+    fn executar_acao_atalho(&mut self, acao: AcaoAtalho) {
+        match acao {
+            AcaoAtalho::EnviarPedido => self.enviar_pedido_ativo(),
+            AcaoAtalho::InterromperTurno => self.interromper_turno_ativo(),
+            AcaoAtalho::AprovarPendente => self.decidir_aprovacao_ativa(Decisao::Aprovar),
+            AcaoAtalho::RecusarPendente => self.decidir_aprovacao_ativa(Decisao::Recusar),
+            AcaoAtalho::NovaThread => {
+                self.estado.criar_thread_local(None);
+                self.foco_pendente = Some(FocoPendente::Compositor);
+            }
+            AcaoAtalho::FocarBusca => {
+                self.barra_lateral_visivel = true;
+                self.foco_pendente = Some(FocoPendente::Busca);
+            }
+            AcaoAtalho::AlternarBarraLateral => {
+                self.barra_lateral_visivel = !self.barra_lateral_visivel;
+            }
+            AcaoAtalho::ProximaThread => {
+                self.estado.navegar_thread(1);
+            }
+            AcaoAtalho::ThreadAnterior => {
+                self.estado.navegar_thread(-1);
+            }
+            AcaoAtalho::AbrirAtalhos => {
+                self.editor_atalhos.abrir(&self.atalhos);
+            }
+        }
+    }
+
+    fn enviar_pedido_ativo(&mut self) {
+        if !self.estado.conectado() {
+            return;
+        }
+        let thread = self.estado.thread_ativa.clone();
+        let texto = self.estado.thread_ativa().map_or_else(
+            || self.estado.rascunho_inicial.clone(),
+            |t| t.rascunho.clone(),
+        );
+        if let Some(cmd) = self.estado.preparar_envio_pedido(thread, &texto)
+            && let Err(e) = self.transporte.enviar(cmd)
+        {
+            self.estado
+                .registrar_aviso(format!("Falha ao enviar pedido: {e}"));
+        }
+    }
+
+    fn interromper_turno_ativo(&mut self) {
+        if !self.estado.conectado() {
+            return;
+        }
+        let Some(thread) = self.estado.thread_ativa.clone() else {
+            return;
+        };
+        if let Some(cmd) = self.estado.preparar_interrupcao(&thread)
+            && let Err(e) = self.transporte.enviar(cmd)
+        {
+            self.estado
+                .registrar_aviso(format!("Falha ao enviar interrupção: {e}"));
+        }
+    }
+
+    fn decidir_aprovacao_ativa(&mut self, decisao: Decisao) {
+        let Some(aprov_id) = self
+            .estado
+            .thread_ativa()
+            .and_then(EstadoThread::aprovacao_pendente_ativa)
+            .map(|a| a.id.clone())
+        else {
+            return;
+        };
+        self.enviar_decisao(&aprov_id, decisao);
+    }
+
+    fn enviar_decisao(&mut self, aprovacao: &AprovacaoId, decisao: Decisao) {
+        if !self.estado.conectado() {
+            return;
+        }
+        if let Some(cmd) = self.estado.preparar_decisao(aprovacao, decisao)
+            && let Err(e) = self.transporte.enviar(cmd)
+        {
+            self.estado
+                .registrar_aviso(format!("Falha ao enviar decisão: {e}"));
+        }
+    }
+
+    fn desenhar_barra_superior(&mut self, ctx: &egui::Context) {
+        egui::TopBottomPanel::top("barra_superior").show(ctx, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.heading("agi");
+                ui.separator();
+
+                if ui
+                    .button("Barra lateral")
+                    .on_hover_text(format!(
+                        "Alternar barra lateral ({})",
+                        self.atalhos.combinacao(AcaoAtalho::AlternarBarraLateral)
+                    ))
+                    .clicked()
+                {
+                    self.barra_lateral_visivel = !self.barra_lateral_visivel;
+                }
+
+                ui.separator();
+                let texto_conexao = match &self.estado.conexao {
+                    EstadoConexao::Conectado => "Daemon: conectado".to_owned(),
+                    EstadoConexao::Conectando => "Daemon: conectando...".to_owned(),
+                    EstadoConexao::Reconectando { tentativa, .. } => {
+                        format!("Daemon: reconectando (tentativa {tentativa})")
+                    }
+                    EstadoConexao::ErroConfiguracao(_) => "Daemon: indisponível".to_owned(),
+                };
+                ui.label(texto_conexao);
+                ui.label(format!("seq {}", self.estado.ultima_seq.0));
+
+                if !self.estado.conectado()
+                    && !matches!(self.estado.conexao, EstadoConexao::ErroConfiguracao(_))
+                    && ui.button("Reconectar").clicked()
+                {
+                    self.transporte.reconectar_agora();
+                }
+
+                ui.separator();
+                if ui
+                    .button("Atalhos")
+                    .on_hover_text(format!(
+                        "Configurar atalhos ({})",
+                        self.atalhos.combinacao(AcaoAtalho::AbrirAtalhos)
+                    ))
+                    .clicked()
+                {
+                    self.editor_atalhos.abrir(&self.atalhos);
+                }
+            });
+        });
+    }
+
+    fn desenhar_barra_lateral(&mut self, ctx: &egui::Context) {
+        egui::SidePanel::left("barra_lateral")
+            .default_width(270.0)
+            .min_width(220.0)
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.heading("Threads");
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui
+                            .button("+ Nova thread")
+                            .on_hover_text(format!(
+                                "Criar Thread ({})",
+                                self.atalhos.combinacao(AcaoAtalho::NovaThread)
+                            ))
+                            .clicked()
+                        {
+                            self.estado.criar_thread_local(None);
+                            self.foco_pendente = Some(FocoPendente::Compositor);
+                        }
+                    });
+                });
+
+                ui.add_space(4.0);
+                let rotulo_busca = ui.label("Buscar threads");
+                ui.horizontal(|ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if !self.estado.busca.is_empty() && ui.button("Limpar").clicked() {
+                            self.estado.busca.clear();
+                        }
+                        let largura = ui.available_width().max(80.0);
+                        let resp_busca = ui
+                            .add(
+                                egui::TextEdit::singleline(&mut self.estado.busca)
+                                    .id_salt("busca_threads")
+                                    .hint_text("Filtrar por título, texto ou projeto...")
+                                    .desired_width(largura),
+                            )
+                            .labelled_by(rotulo_busca.id);
+                        if self.foco_pendente == Some(FocoPendente::Busca) {
+                            resp_busca.request_focus();
+                            self.foco_pendente = None;
+                        }
+                    });
+                });
+
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    for filtro in FiltroEstado::TODAS {
+                        let qtd = self.estado.contar_por_filtro(filtro);
+                        let selecionado = self.estado.filtro_estado == filtro;
+                        if ui
+                            .selectable_label(selecionado, format!("{} ({qtd})", filtro.rotulo()))
+                            .clicked()
+                        {
+                            self.estado.filtro_estado = filtro;
+                        }
+                    }
+                });
+
+                ui.separator();
+                self.desenhar_lista_threads(ui);
+            });
+    }
+
+    fn desenhar_lista_threads(&mut self, ui: &mut egui::Ui) {
+        let grupos: Vec<GrupoProjeto> = self
+            .estado
+            .threads_por_projeto()
+            .into_iter()
+            .map(|(projeto, lista)| GrupoProjeto {
+                projeto: projeto.clone(),
+                threads: lista
+                    .into_iter()
+                    .map(|t| ItemThread {
+                        id: t.id.clone(),
+                        titulo: t.titulo_exibido(),
+                        situacao: t.situacao(),
+                        pendentes: t.total_aprovacoes_pendentes(),
+                    })
+                    .collect(),
+            })
+            .collect();
+
+        let total_visiveis: usize = grupos.iter().map(|g| g.threads.len()).sum();
+        let ativa = self.estado.thread_ativa.clone();
+        let mut selecionada_clique: Option<ThreadId> = None;
+
+        egui::ScrollArea::vertical()
+            .id_salt("lista_threads")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                if total_visiveis == 0 {
+                    ui.label("Nenhuma thread encontrada");
+                    return;
+                }
+                for grupo in grupos {
+                    ui.push_id(&grupo.projeto.id.0, |ui| {
+                        ui.strong(&grupo.projeto.nome);
+                        if grupo.threads.is_empty() {
+                            ui.weak("Sem threads neste filtro");
+                        }
+                        for item in grupo.threads {
+                            ui.push_id(&item.id.0, |ui| {
+                                let selecionada = ativa.as_ref() == Some(&item.id);
+                                if ui.selectable_label(selecionada, &item.titulo).clicked() {
+                                    selecionada_clique = Some(item.id.clone());
+                                }
+                                ui.horizontal(|ui| {
+                                    ui.small(item.situacao.rotulo());
+                                    if item.pendentes > 0 {
+                                        ui.small(format!("· {} pend.", item.pendentes));
+                                    }
+                                });
+                            });
+                        }
+                        ui.add_space(6.0);
+                    });
+                }
+            });
+
+        if let Some(tid) = selecionada_clique {
+            self.estado.selecionar_thread(&tid);
+        }
+    }
+
+    fn desenhar_compositor(&mut self, ctx: &egui::Context) {
+        let conectado = self.estado.conectado();
+        let turno_ativo = self
+            .estado
+            .thread_ativa()
+            .is_some_and(EstadoThread::turno_em_andamento);
+        let interrupcao_solicitada = self
+            .estado
+            .thread_ativa()
+            .is_some_and(EstadoThread::interrupcao_solicitada);
+        let salt_thread = self
+            .estado
+            .thread_ativa
+            .as_ref()
+            .map_or_else(String::new, |id| id.0.clone());
+
+        let mut clicou_enviar = false;
+        let mut clicou_interromper = false;
+
+        egui::TopBottomPanel::bottom("compositor_thread").show(ctx, |ui| {
+            ui.add_space(4.0);
+            let rotulo_pedido = ui.label("Pedido");
+            let rascunho = match self
+                .estado
+                .thread_ativa
+                .as_ref()
+                .and_then(|id| self.estado.threads.get_mut(id))
+            {
+                Some(t) => &mut t.rascunho,
+                None => &mut self.estado.rascunho_inicial,
+            };
+
+            let resp_pedido = ui
+                .add(
+                    egui::TextEdit::multiline(rascunho)
+                        .id_salt(("campo_pedido", salt_thread))
+                        .hint_text("Escreva o pedido para o Agente...")
+                        .desired_rows(3)
+                        .desired_width(f32::INFINITY),
+                )
+                .labelled_by(rotulo_pedido.id);
+            if self.foco_pendente == Some(FocoPendente::Compositor) {
+                resp_pedido.request_focus();
+                self.foco_pendente = None;
+            }
+            let rascunho_vazio = rascunho.trim().is_empty();
+
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                let pode_enviar = conectado && !turno_ativo && !rascunho_vazio;
+                if ui
+                    .add_enabled(pode_enviar, egui::Button::new("Enviar"))
+                    .on_hover_text(format!(
+                        "Atalho: {}",
+                        self.atalhos.combinacao(AcaoAtalho::EnviarPedido)
+                    ))
+                    .clicked()
+                {
+                    clicou_enviar = true;
+                }
+
+                let pode_interromper = conectado && turno_ativo && !interrupcao_solicitada;
+                if ui
+                    .add_enabled(pode_interromper, egui::Button::new("Interromper"))
+                    .on_hover_text(format!(
+                        "Atalho: {}",
+                        self.atalhos.combinacao(AcaoAtalho::InterromperTurno)
+                    ))
+                    .clicked()
+                {
+                    clicou_interromper = true;
+                }
+
+                ui.weak(format!(
+                    "{} para enviar · {} para interromper",
+                    self.atalhos.combinacao(AcaoAtalho::EnviarPedido),
+                    self.atalhos.combinacao(AcaoAtalho::InterromperTurno)
+                ));
+            });
+            ui.add_space(4.0);
+        });
+
+        if clicou_enviar {
+            self.enviar_pedido_ativo();
+        }
+        if clicou_interromper {
+            self.interromper_turno_ativo();
+        }
+    }
+
+    fn desenhar_painel_central(&mut self, ctx: &egui::Context) {
+        let conectado = self.estado.conectado();
+        let mut decisao_clicada: Option<(AprovacaoId, Decisao)> = None;
+        let mut limpar_avisos = false;
+
+        egui::CentralPanel::default().show(ctx, |ui| {
+            self.desenhar_faixas_aviso(ui, &mut limpar_avisos);
+
+            let Some(thread) = self.estado.thread_ativa().cloned() else {
+                ui.heading("Nenhuma Thread selecionada");
+                ui.label(
+                    "Envie um pedido abaixo ou crie uma nova Thread na barra lateral para começar.",
+                );
+                return;
+            };
+
+            ui.horizontal_wrapped(|ui| {
+                ui.heading(thread.titulo_exibido());
+                ui.separator();
+                ui.label(format!("Thread: {}", thread.id.0));
+                ui.separator();
+                ui.strong(thread.situacao().rotulo());
+            });
+            ui.separator();
+
+            egui::ScrollArea::vertical()
+                .id_salt("historico_thread")
+                .auto_shrink([false, false])
+                .stick_to_bottom(true)
+                .show(ui, |ui| {
+                    if thread.turnos.is_empty() && thread.pedidos_aguardando_inicio.is_empty() {
+                        ui.label("Envie um pedido abaixo para iniciar um Turno nesta Thread.");
+                        return;
+                    }
+                    for turno in &thread.turnos {
+                        desenhar_turno(ui, turno, conectado, &mut decisao_clicada);
+                        ui.add_space(8.0);
+                    }
+                    for (idx, pedido) in thread.pedidos_aguardando_inicio.iter().enumerate() {
+                        ui.push_id(("aguardando", idx), |ui| {
+                            egui::Frame::group(ui.style()).show(ui, |ui| {
+                                ui.weak("Enviado ao daemon — aguardando início do Turno");
+                                ui.label(pedido);
+                            });
+                        });
+                    }
+                });
+        });
+
+        if limpar_avisos {
+            self.estado.limpar_avisos();
+        }
+        if let Some((aprov_id, decisao)) = decisao_clicada {
+            self.enviar_decisao(&aprov_id, decisao);
+        }
+    }
+
+    fn desenhar_faixas_aviso(&self, ui: &mut egui::Ui, limpar_avisos: &mut bool) {
+        match &self.estado.conexao {
+            EstadoConexao::Conectado => {}
+            EstadoConexao::Conectando => {
+                egui::Frame::group(ui.style()).show(ui, |ui| {
+                    ui.label("Conectando ao agi-daemon...");
+                });
+            }
+            EstadoConexao::Reconectando { tentativa, motivo } => {
+                egui::Frame::group(ui.style()).show(ui, |ui| {
+                    ui.colored_label(
+                        ui.visuals().warn_fg_color,
+                        format!(
+                            "Desconectado do daemon (tentativa {tentativa}): {motivo}. \
+                             Reconectando automaticamente..."
+                        ),
+                    );
+                });
+            }
+            EstadoConexao::ErroConfiguracao(motivo) => {
+                egui::Frame::group(ui.style()).show(ui, |ui| {
+                    ui.colored_label(
+                        ui.visuals().error_fg_color,
+                        format!("Socket do daemon indisponível: {motivo}"),
+                    );
+                });
+            }
+        }
+
+        if !self.estado.avisos.is_empty() {
+            egui::Frame::group(ui.style()).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.strong("Avisos");
+                    if ui.button("Dispensar").clicked() {
+                        *limpar_avisos = true;
+                    }
+                });
+                for aviso in &self.estado.avisos {
+                    ui.label(aviso);
+                }
+            });
+        }
+    }
+
+    fn desenhar_editor_atalhos(&mut self, ctx: &egui::Context) {
+        let mut aplicar = false;
+        let mut restaurar = false;
+        let mut fechar = false;
+
+        egui::Window::new("Atalhos de teclado")
+            .collapsible(false)
+            .resizable(true)
+            .show(ctx, |ui| {
+                ui.label("Use combinações como Ctrl+Enter, Ctrl+Shift+A, Alt+Down ou Esc.");
+                ui.add_space(6.0);
+
+                egui::Grid::new("grade_atalhos")
+                    .num_columns(2)
+                    .spacing([12.0, 6.0])
+                    .show(ui, |ui| {
+                        for acao in AcaoAtalho::TODAS {
+                            let rotulo = ui.label(acao.rotulo());
+                            if let Some(valor) = self.editor_atalhos.campos.get_mut(&acao) {
+                                ui.add(egui::TextEdit::singleline(valor).desired_width(180.0))
+                                    .labelled_by(rotulo.id);
+                            }
+                            ui.end_row();
+                        }
+                    });
+
+                ui.add_space(6.0);
+                if let Some(erro) = &self.editor_atalhos.erro {
+                    ui.colored_label(ui.visuals().error_fg_color, erro);
+                } else if let Some(status) = &self.editor_atalhos.status {
+                    ui.label(status);
+                }
+
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if ui.button("Aplicar").clicked() {
+                        aplicar = true;
+                    }
+                    if ui.button("Restaurar padrões").clicked() {
+                        restaurar = true;
+                    }
+                    if ui.button("Fechar").clicked() {
+                        fechar = true;
+                    }
+                });
+            });
+
+        if aplicar {
+            let entradas: Vec<(AcaoAtalho, String)> = AcaoAtalho::TODAS
+                .into_iter()
+                .map(|acao| {
+                    let valor = self
+                        .editor_atalhos
+                        .campos
+                        .get(&acao)
+                        .cloned()
+                        .unwrap_or_default();
+                    (acao, valor)
+                })
+                .collect();
+            match self.atalhos.aplicar_lote(&entradas) {
+                Ok(()) => {
+                    self.editor_atalhos.sincronizar(&self.atalhos);
+                    self.editor_atalhos.erro = None;
+                    self.editor_atalhos.status = Some("Atalhos aplicados.".into());
+                    self.persistir_atalhos();
+                }
+                Err(e) => {
+                    self.editor_atalhos.erro = Some(e.to_string());
+                    self.editor_atalhos.status = None;
+                }
+            }
+        }
+        if restaurar {
+            self.atalhos.restaurar_padroes();
+            self.editor_atalhos.sincronizar(&self.atalhos);
+            self.editor_atalhos.erro = None;
+            self.editor_atalhos.status = Some("Padrões restaurados.".into());
+            self.persistir_atalhos();
+        }
+        if fechar {
+            self.editor_atalhos.aberto = false;
+        }
+    }
+
+    fn persistir_atalhos(&mut self) {
+        if let Some(caminho) = &self.caminho_atalhos
+            && let Err(e) = self.atalhos.salvar_arquivo(caminho)
+        {
+            self.estado.registrar_aviso(format!(
+                "Falha ao salvar atalhos em {}: {e}",
+                caminho.display()
+            ));
+        }
+    }
+}
+
+impl<T: TransporteDaemon + 'static> eframe::App for AppUi<T> {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.desenhar(ctx);
+    }
+}
+
+fn desenhar_turno(
+    ui: &mut egui::Ui,
+    turno: &TurnoUi,
+    conectado: bool,
+    decisao_clicada: &mut Option<(AprovacaoId, Decisao)>,
+) {
+    ui.push_id(turno.numero, |ui| {
+        egui::Frame::group(ui.style()).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.strong(format!("Turno #{}", turno.numero));
+                ui.separator();
+                ui.label(rotulo_estado_turno(&turno.estado));
+            });
+
+            if let Some(pedido) = &turno.pedido {
+                ui.add_space(4.0);
+                ui.weak("Você:");
+                ui.label(pedido);
+            }
+
+            ui.add_space(4.0);
+            if !turno.resposta.is_empty() {
+                ui.weak("Agente:");
+                ui.label(&turno.resposta);
+            } else if matches!(turno.estado, EstadoTurno::EmAndamento { .. }) {
+                ui.weak("Aguardando resposta do Agente...");
+            }
+
+            for aprov in &turno.aprovacoes {
+                ui.add_space(6.0);
+                desenhar_aprovacao(ui, aprov, conectado, decisao_clicada);
+            }
+
+            if let EstadoTurno::Falhou { motivo } = &turno.estado {
+                ui.add_space(4.0);
+                ui.colored_label(
+                    ui.visuals().error_fg_color,
+                    format!("Falha no Turno: {motivo}"),
+                );
+            }
+        });
+    });
+}
+
+fn desenhar_aprovacao(
+    ui: &mut egui::Ui,
+    aprov: &AprovacaoUi,
+    conectado: bool,
+    decisao_clicada: &mut Option<(AprovacaoId, Decisao)>,
+) {
+    ui.push_id(&aprov.id.0, |ui| {
+        egui::Frame::group(ui.style()).show(ui, |ui| {
+            let titulo = match aprov.estado {
+                EstadoAprovacao::Pendente { .. } => "Aprovação pendente",
+                EstadoAprovacao::Decidida { .. } => "Aprovação decidida",
+                EstadoAprovacao::Cancelada => "Aprovação cancelada",
+            };
+            ui.strong(titulo);
+            ui.label(format!("Ferramenta: {}", aprov.ferramenta));
+            ui.small(format!("ID: {}", aprov.id.0));
+            ui.monospace(aprov.entrada_formatada());
+
+            match &aprov.estado {
+                EstadoAprovacao::Pendente { decisao_enviada } => {
+                    ui.label("Sem prazo — aguardando sua decisão");
+                    let pode_decidir = conectado && decisao_enviada.is_none();
+                    ui.horizontal(|ui| {
+                        if ui
+                            .add_enabled(pode_decidir, egui::Button::new("Aprovar"))
+                            .clicked()
+                        {
+                            *decisao_clicada = Some((aprov.id.clone(), Decisao::Aprovar));
+                        }
+                        if ui
+                            .add_enabled(pode_decidir, egui::Button::new("Recusar"))
+                            .clicked()
+                        {
+                            *decisao_clicada = Some((aprov.id.clone(), Decisao::Recusar));
+                        }
+                    });
+                    if let Some((_, dec)) = decisao_enviada {
+                        let txt = match dec {
+                            Decisao::Aprovar => {
+                                "Decisão enviada: aprovar (aguardando confirmação do daemon)"
+                            }
+                            Decisao::Recusar => {
+                                "Decisão enviada: recusar (aguardando confirmação do daemon)"
+                            }
+                        };
+                        ui.weak(txt);
+                    }
+                }
+                EstadoAprovacao::Decidida { decisao, .. } => {
+                    let rotulo = match decisao {
+                        Decisao::Aprovar => "Aprovada",
+                        Decisao::Recusar => "Recusada",
+                    };
+                    ui.strong(rotulo);
+                }
+                EstadoAprovacao::Cancelada => {
+                    ui.weak("Cancelada");
+                }
+            }
+        });
+    });
+}
+
+const fn rotulo_estado_turno(estado: &EstadoTurno) -> &'static str {
+    match estado {
+        EstadoTurno::EmAndamento {
+            interrupcao_solicitada: true,
+        } => "Interrompendo...",
+        EstadoTurno::EmAndamento {
+            interrupcao_solicitada: false,
+        } => "Em andamento",
+        EstadoTurno::Concluido => "Concluído",
+        EstadoTurno::Interrompido => "Interrompido",
+        EstadoTurno::Falhou { .. } => "Falhou",
+    }
+}
