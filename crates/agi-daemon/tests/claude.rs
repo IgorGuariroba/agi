@@ -242,13 +242,16 @@ async fn aprovar_envia_updated_input_uma_unica_vez_e_cria_arquivo() {
     let projeto = dir.caminho("proj");
     std::fs::create_dir(&projeto).expect("cria projeto");
     let log_respostas = dir.caminho("respostas.jsonl");
+    // O CLI só conclui depois que o teste reenviar as decisões: sem essa trava
+    // o Turno pode encerrar antes e os reenvios virariam TurnoEncerrado.
+    let liberar = dir.caminho("liberar");
 
     let script = criar_cli_falso(
         &dir,
         "claude-aprovar",
         &format!(
             r#"
-import json, os, sys
+import json, os, sys, time
 sys.stdin.readline()
 sys.stdin.readline()
 print(json.dumps({{
@@ -271,10 +274,13 @@ if decisao["behavior"] == "allow":
     inp = decisao["updatedInput"]
     with open(inp["file_path"], "w") as f:
         f.write(inp["content"])
+    while not os.path.exists({liberar:?}):
+        time.sleep(0.01)
     print(json.dumps({{"type": "assistant", "message": {{"content": [{{"type": "text", "text": "DONE"}}]}}}}), flush=True)
 print(json.dumps({{"type": "result", "subtype": "success", "is_error": False}}), flush=True)
 "#,
             respostas = log_respostas.to_string_lossy(),
+            liberar = liberar.to_string_lossy(),
         ),
     );
 
@@ -322,6 +328,7 @@ print(json.dumps({{"type": "result", "subtype": "success", "is_error": False}}),
             .expect("repetida 2"),
         ResultadoDecisao::Repetida
     );
+    std::fs::write(&liberar, "").expect("libera o CLI");
 
     let restantes = coletar_todos(&mut turno).await;
     assert_eq!(
@@ -875,4 +882,125 @@ print(json.dumps({"type": "result", "subtype": "success", "is_error": False}), f
         );
     }
     assert_eq!(ids.len(), 2);
+}
+
+/// Processo vivo (nem ausente nem zumbi) segundo `/proc/<pid>/stat`.
+fn processo_vivo(pid: u32) -> bool {
+    std::fs::read_to_string(format!("/proc/{pid}/stat"))
+        .ok()
+        .and_then(|stat| {
+            let depois = stat.rsplit_once(')')?.1;
+            depois.split_whitespace().next().map(|s| s != "Z")
+        })
+        .unwrap_or(false)
+}
+
+async fn esperar_morte(pid: u32) -> bool {
+    for _ in 0..50 {
+        if !processo_vivo(pid) {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    false
+}
+
+fn ler_pid(caminho: &Path) -> u32 {
+    std::fs::read_to_string(caminho)
+        .expect("lê pid do neto")
+        .trim()
+        .parse()
+        .expect("pid numérico")
+}
+
+// Adversarial: um neto (ferramenta lançada pelo CLI) herda o stdout e o mantém
+// aberto depois que o CLI morre. Sem vigiar a saída do processo, o Turno nunca
+// veria EOF e ficaria preso para sempre.
+#[tokio::test]
+async fn cli_morre_com_neto_segurando_stdout_encerra_turno_e_mata_neto() {
+    let dir = DirTemp::novo();
+    let pid_neto = dir.caminho("neto.pid");
+    let script = criar_cli_falso(
+        &dir,
+        "claude-neto",
+        &format!(
+            r#"
+import subprocess, sys
+p = subprocess.Popen(["sleep", "60"])
+open({pid:?}, "w").write(str(p.pid))
+sys.exit(3)
+"#,
+            pid = pid_neto.display().to_string()
+        ),
+    );
+
+    let provedor = Claude::padrao()
+        .com_binario(script)
+        .com_prazo_interrupcao(Duration::from_millis(200));
+    let mut turno = provedor
+        .iniciar_turno(PedidoTurno {
+            projeto: dir.caminho("."),
+            texto: "lance neto".into(),
+            sessao: None,
+        })
+        .expect("inicia");
+
+    let eventos = coletar_todos(&mut turno).await;
+    assert!(
+        matches!(eventos.as_slice(), [EventoProvedor::TurnoFalhou { motivo }] if motivo.contains('3')),
+        "{eventos:?}"
+    );
+    assert!(
+        esperar_morte(ler_pid(&pid_neto)).await,
+        "neto do CLI sobreviveu ao fim do Turno"
+    );
+}
+
+// Adversarial: interromper um CLI travado precisa encerrar também as
+// ferramentas que ele lançou, não só o processo direto.
+#[tokio::test]
+async fn interromper_cli_travado_mata_grupo_de_processos() {
+    let dir = DirTemp::novo();
+    let pid_neto = dir.caminho("neto.pid");
+    let script = criar_cli_falso(
+        &dir,
+        "claude-neto-travado",
+        &format!(
+            r#"
+import json, subprocess, sys, time
+sys.stdin.readline()
+sys.stdin.readline()
+p = subprocess.Popen(["sleep", "60"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+open({pid:?}, "w").write(str(p.pid))
+print(json.dumps({{"type": "system", "session_id": "s-neto"}}), flush=True)
+time.sleep(30)
+"#,
+            pid = pid_neto.display().to_string()
+        ),
+    );
+
+    let provedor = Claude::padrao()
+        .com_binario(script)
+        .com_prazo_interrupcao(Duration::from_millis(100));
+    let mut turno = provedor
+        .iniciar_turno(PedidoTurno {
+            projeto: dir.caminho("."),
+            texto: "trave".into(),
+            sessao: None,
+        })
+        .expect("inicia");
+
+    assert_eq!(
+        proximo(&mut turno).await,
+        Some(EventoProvedor::SessaoIdentificada(SessaoCliId(
+            "s-neto".into()
+        )))
+    );
+    turno.interromper().await.expect("interrompe");
+    let eventos = coletar_todos(&mut turno).await;
+    assert_eq!(eventos, vec![EventoProvedor::TurnoInterrompido]);
+    assert!(
+        esperar_morte(ler_pid(&pid_neto)).await,
+        "ferramenta lançada pelo CLI sobreviveu à interrupção"
+    );
 }

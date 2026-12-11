@@ -17,6 +17,7 @@ publish = false
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["full"] }
+rustix = { version = "1", features = ["process"] }
 # SQLite embutido: o daemon não depende da versão instalada no sistema (ADR 0008).
 rusqlite = { version = "0.44", features = ["bundled"] }
 agi-protocolo = { path = "crates/agi-protocolo" }

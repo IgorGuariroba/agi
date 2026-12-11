@@ -31,6 +31,11 @@ const CAPACIDADE_EVENTOS: usize = 256;
 const CAPACIDADE_COMANDOS: usize = 32;
 const REQUEST_ID_INIT: &str = "init-1";
 const REQUEST_ID_INTERRUPT: &str = "int-1";
+/// Depois que o CLI sai, quanto esperar o EOF do stdout antes de encerrar o
+/// **Turno** mesmo assim (um neto que escapou do grupo pode segurar o pipe).
+const PRAZO_EOF_APOS_SAIDA: Duration = Duration::from_millis(500);
+/// Escrever no stdin do CLI não pode travar o ator indefinidamente.
+const PRAZO_ESCRITA: Duration = Duration::from_secs(30);
 
 /// Adaptador do **Agente** Claude Code (`claude` CLI).
 #[derive(Debug, Clone)]
@@ -105,6 +110,9 @@ impl Claude {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
+            // Grupo próprio: interromper ou encerrar o **Turno** mata também
+            // as ferramentas que o CLI lançou (netos), não só o processo direto.
+            .process_group(0)
             .kill_on_drop(true);
         cmd
     }
@@ -116,10 +124,7 @@ impl Provedor for Claude {
     }
 
     fn iniciar_turno(&self, pedido: PedidoTurno) -> Result<Turno, ErroProvedor> {
-        let mut filho = self
-            .montar_comando(&pedido)
-            .spawn()
-            .map_err(ErroProvedor::Iniciar)?;
+        let mut filho = lancar(&mut self.montar_comando(&pedido)).map_err(ErroProvedor::Iniciar)?;
         let stdin = filho
             .stdin
             .take()
@@ -136,9 +141,12 @@ impl Provedor for Claude {
         let (tx_eventos, rx_eventos) = mpsc::channel(CAPACIDADE_EVENTOS);
         let (tx_comandos, rx_comandos) = mpsc::channel(CAPACIDADE_COMANDOS);
         let tarefa_stderr = tokio::spawn(drenar_stderr(stderr));
+        let grupo = GrupoProcessos::do_lider(filho.id());
 
         let ator = AtorClaude {
             filho,
+            grupo,
+            prazo_eof: None,
             stdin: Some(stdin),
             tarefa_stderr: Some(tarefa_stderr),
             tx_eventos,
@@ -177,8 +185,38 @@ enum PassoFluxo {
     Encerrar,
 }
 
+/// Grupo de processos do CLI; mata o grupo inteiro ao ser descartado, para
+/// que nenhuma ferramenta sobreviva ao **Turno** (nem a um pânico do ator).
+#[derive(Debug)]
+struct GrupoProcessos(Option<rustix::process::Pid>);
+
+impl GrupoProcessos {
+    fn do_lider(pid: Option<u32>) -> Self {
+        Self(
+            pid.and_then(|p| i32::try_from(p).ok())
+                .and_then(rustix::process::Pid::from_raw),
+        )
+    }
+
+    fn matar(&self) {
+        if let Some(pgid) = self.0 {
+            // ESRCH (grupo já vazio) é o caso comum e não importa.
+            let _ = rustix::process::kill_process_group(pgid, rustix::process::Signal::KILL);
+        }
+    }
+}
+
+impl Drop for GrupoProcessos {
+    fn drop(&mut self) {
+        self.matar();
+    }
+}
+
 struct AtorClaude {
     filho: Child,
+    grupo: GrupoProcessos,
+    /// Prazo para o EOF do stdout; `Some` assim que o processo direto do CLI sai.
+    prazo_eof: Option<Instant>,
     stdin: Option<ChildStdin>,
     tarefa_stderr: Option<JoinHandle<String>>,
     tx_eventos: mpsc::Sender<EventoProvedor>,
@@ -222,6 +260,16 @@ impl AtorClaude {
                 }
                 () = esperar_prazo(self.prazo_fim), if self.prazo_fim.is_some() => {
                     self.encerrar_por_prazo_interrupcao().await;
+                    return;
+                }
+                _ = self.filho.wait(), if self.prazo_eof.is_none() => {
+                    // O CLI saiu: netos ainda podem segurar o stdout. Mata o
+                    // grupo e lê o que restou no pipe até o EOF ou o prazo.
+                    self.grupo.matar();
+                    self.prazo_eof = Some(Instant::now() + PRAZO_EOF_APOS_SAIDA);
+                }
+                () = esperar_prazo(self.prazo_eof), if self.prazo_eof.is_some() => {
+                    self.encerrar_sem_result().await;
                     return;
                 }
             }
@@ -644,7 +692,16 @@ impl AtorClaude {
         };
         let mut linha = serde_json::to_string(valor).map_err(std::io::Error::other)?;
         linha.push('\n');
-        stdin.write_all(linha.as_bytes()).await
+        // Um CLI que parou de ler o stdin enche o pipe; sem prazo o ator
+        // travaria e nem a interrupção seria atendida.
+        tokio::time::timeout(PRAZO_ESCRITA, stdin.write_all(linha.as_bytes()))
+            .await
+            .map_err(|_| {
+                std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    "CLI não consumiu o stdin dentro do prazo",
+                )
+            })?
     }
 
     async fn emitir(&mut self, evento: EventoProvedor) -> bool {
@@ -696,7 +753,7 @@ impl AtorClaude {
 
     async fn falhar_com_motivo(&mut self, motivo: String) {
         self.stdin.take();
-        let _ = self.filho.start_kill();
+        self.grupo.matar();
         let _ = self.aguardar_saida().await;
         if let Some(tarefa) = self.tarefa_stderr.take() {
             tarefa.abort();
@@ -708,7 +765,7 @@ impl AtorClaude {
 
     async fn encerrar_por_prazo_interrupcao(&mut self) {
         self.stdin.take();
-        let _ = self.filho.start_kill();
+        self.grupo.matar();
         let _ = self.aguardar_saida().await;
         if let Some(tarefa) = self.tarefa_stderr.take() {
             tarefa.abort();
@@ -727,13 +784,18 @@ impl AtorClaude {
     }
 
     async fn aguardar_saida(&mut self) -> Option<ExitStatus> {
-        if let Ok(Ok(status)) =
+        let status = if let Ok(Ok(status)) =
             tokio::time::timeout(self.prazo_interrupcao, self.filho.wait()).await
         {
-            return Some(status);
-        }
-        let _ = self.filho.kill().await;
-        self.filho.wait().await.ok()
+            Some(status)
+        } else {
+            self.grupo.matar();
+            let _ = self.filho.kill().await;
+            self.filho.wait().await.ok()
+        };
+        // Sobras do **Turno** (ferramentas ainda rodando) morrem com ele.
+        self.grupo.matar();
+        status
     }
 
     async fn recolher_stderr(&mut self) -> String {
@@ -746,6 +808,25 @@ impl AtorClaude {
                 tarefa.abort();
                 String::new()
             }
+        }
+    }
+}
+
+/// `spawn` com novas tentativas para `ETXTBSY`: um `fork` concorrente (outro
+/// **Turno**, ou o binário recém-gravado por uma atualização) pode ainda
+/// segurar o executável aberto para escrita por alguns milissegundos.
+fn lancar(cmd: &mut Command) -> std::io::Result<Child> {
+    const TENTATIVAS: u32 = 20;
+    let mut tentativa = 1;
+    loop {
+        match cmd.spawn() {
+            Err(e)
+                if e.kind() == std::io::ErrorKind::ExecutableFileBusy && tentativa < TENTATIVAS =>
+            {
+                tentativa += 1;
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            resultado => return resultado,
         }
     }
 }
