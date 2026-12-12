@@ -2,6 +2,7 @@ name: Release
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
 permissions: {}
 jobs:
   origem:
@@ -17,6 +18,10 @@ jobs:
           persist-credentials: false
       - name: Exigir que a tag aponte para um commit da master
         run: |
+          if [[ "$GITHUB_REF" != refs/tags/v* ]]; then
+            echo "::error::Release só pode ser executado a partir de uma tag v* (ref atual: $GITHUB_REF)."
+            exit 1
+          fi
           git fetch --no-tags origin +refs/heads/master:refs/remotes/origin/master
           commit="$(git rev-parse "${GITHUB_SHA}^{commit}")"
           if ! git merge-base --is-ancestor "$commit" origin/master; then

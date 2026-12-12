@@ -1,0 +1,41 @@
+name: Tag automática
+on:
+  push:
+    branches: [master]
+permissions: {}
+concurrency:
+  group: tag-automatica
+  cancel-in-progress: false
+jobs:
+  tag:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write  # criar a tag
+      actions: write   # disparar o release.yml
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Criar tag a partir da versão do workspace
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          versao="$(sed -n '/^\[workspace\.package\]/,/^\[/ s/^version = "\(.*\)"/\1/p' Cargo.toml)"
+          if [[ ! "$versao" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Versão inválida em [workspace.package] no Cargo.toml: '${versao}'"
+            exit 1
+          fi
+          tag="v${versao}"
+          existe="$(gh api "repos/${GITHUB_REPOSITORY}/git/matching-refs/tags/${tag}" \
+            | jq -r --arg ref "refs/tags/${tag}" 'any(.[]; .ref == $ref)')"
+          if [[ "$existe" == "true" ]]; then
+            echo "Tag ${tag} já existe; nada a publicar."
+            exit 0
+          fi
+          gh api "repos/${GITHUB_REPOSITORY}/git/refs" \
+            -f ref="refs/tags/${tag}" \
+            -f sha="${GITHUB_SHA}" >/dev/null
+          echo "Tag ${tag} criada em ${GITHUB_SHA}."
+          gh workflow run release.yml --ref "${tag}"
+          echo "Workflow release.yml disparado para ${tag}."
