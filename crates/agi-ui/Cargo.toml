@@ -7,8 +7,8 @@ publish.workspace = true
 [dependencies]
 tempfile = "3"
 portable-pty = "0.9"
-vt100 = "0.16"
-base64 = "0.22"
+vt100 = "0.18"
+base64 = "0.23"
 arboard = { version = "3", features = ["wayland-data-control"] }
 image = { version = "0.25", default-features = false, features = [
   "png",
@@ -17,7 +17,7 @@ image = { version = "0.25", default-features = false, features = [
 ] }
 agi-protocolo.workspace = true
 agi-atualizacao = { path = "../agi-atualizacao" }
-eframe = { version = "0.33", default-features = false, features = [
+eframe = { version = "0.38", default-features = false, features = [
   "wgpu",
   "wayland",
   "default_fonts",
@@ -25,14 +25,14 @@ eframe = { version = "0.33", default-features = false, features = [
 serde.workspace = true
 serde_json.workspace = true
 # eframe sem default-features não liga nenhum backend do wgpu; Vulkan no Linux.
-wgpu = { version = "27", default-features = false, features = [
+wgpu = { version = "30", default-features = false, features = [
   "vulkan",
   "wgsl",
 ] }
 
 [dev-dependencies]
 agi-daemon = { path = "../agi-daemon" }
-egui_kittest = { version = "0.33.3", default-features = false, features = [
+egui_kittest = { version = "0.38.0", default-features = false, features = [
   "eframe",
 ] }
 tokio.workspace = true
