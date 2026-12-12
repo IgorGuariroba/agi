@@ -663,3 +663,49 @@ fn drop_do_transporte_socket_nao_trava_mesmo_sem_servidor() {
     drop(transporte);
     assert!(inicio.elapsed() < Duration::from_secs(1));
 }
+
+#[test]
+fn atalhos_persistem_ao_reabrir_e_restaurar_padroes() {
+    let pasta = std::env::temp_dir().join(format!(
+        "agi-atalhos-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("relógio")
+            .as_nanos()
+    ));
+    std::fs::create_dir(&pasta).expect("pasta exclusiva");
+    let arquivo = pasta.join("atalhos.json");
+    let abrir = || {
+        let mapa = MapaAtalhos::carregar_arquivo(&arquivo).expect("configuração válida");
+        let app = AppUi::new(TransporteMemoria::new(true), mapa, Some(arquivo.clone()));
+        Harness::builder()
+            .with_size(egui::vec2(1120.0, 720.0))
+            .build_state(|ctx, app| app.desenhar(ctx), app)
+    };
+    let mut janela = abrir();
+    janela.get_by_label("Atalhos").click();
+    janela.run();
+    editar_atalho(&mut janela, AcaoAtalho::NovaThread.rotulo(), "Ctrl+Shift+N");
+    drop(janela);
+    let mut janela = abrir();
+    janela.key_press_modifiers(
+        egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
+        egui::Key::N,
+    );
+    janela.run();
+    assert_eq!(janela.state().estado().ordem_threads.len(), 1);
+    janela.get_by_label("Atalhos").click();
+    janela.run();
+    janela.get_by_label("Restaurar padrões").click();
+    janela.run();
+    drop(janela);
+    let janela = abrir();
+    for acao in AcaoAtalho::TODAS {
+        assert_eq!(
+            janela.state().atalhos().combinacao(acao),
+            MapaAtalhos::default().combinacao(acao)
+        );
+    }
+    std::fs::remove_dir_all(pasta).expect("limpa configuração temporária");
+}
