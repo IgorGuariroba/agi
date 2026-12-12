@@ -4,7 +4,6 @@ use agi_protocolo::{
     AprovacaoId, Comando, ComandoId, CorpoEvento, Decisao, Evento, Sequencia, ThreadId, codificar,
     decodificar,
 };
-use agi_protocolo_fuzz::comandos_iguais;
 use arbitrary::{Arbitrary, Result as ArbResult, Unstructured};
 use libfuzzer_sys::fuzz_target;
 use serde_json::{Map, Number, Value};
@@ -253,7 +252,7 @@ fuzz_target!(|entrada: EntradaFuzz| {
     assert!(linha_cmd.ends_with('\n'));
     assert_eq!(linha_cmd.matches('\n').count(), 1);
     let cmd_volta: Comando = decodificar(&linha_cmd).expect("comando precisa decodificar");
-    assert!(comandos_iguais(&cmd, &cmd_volta));
+    assert_eq!(cmd, cmd_volta);
 
     let ev: Evento = entrada.evento.into();
     let linha_ev = codificar(&ev).expect("evento precisa codificar");
