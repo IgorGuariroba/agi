@@ -597,6 +597,15 @@ impl TransporteMemoria {
         self.entrada.push_back(MensagemTransporte::Recusa(recusa));
     }
 
+    /// Enfileira a notícia de que um comando não saiu para o daemon.
+    pub fn empurrar_nao_enviado(&mut self, comando: Comando, motivo: impl Into<String>) {
+        self.entrada
+            .push_back(MensagemTransporte::ComandoNaoEnviado(
+                comando,
+                motivo.into(),
+            ));
+    }
+
     /// Enfileira um aviso de protocolo para a UI exibir.
     pub fn empurrar_aviso(&mut self, aviso: impl Into<String>) {
         self.entrada

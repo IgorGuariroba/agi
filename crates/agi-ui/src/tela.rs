@@ -5,13 +5,13 @@ use std::path::PathBuf;
 mod atualizacoes;
 use atualizacoes::Painel;
 
-use agi_protocolo::{AprovacaoId, Comando, Decisao, Esforco, ThreadId};
+use agi_protocolo::{AprovacaoId, Comando, ComandoId, Decisao, Esforco, ThreadId};
 use eframe::egui;
 
 use crate::atalhos::{AcaoAtalho, MapaAtalhos};
 use crate::estado::{
     AprovacaoUi, EstadoApp, EstadoAprovacao, EstadoConexao, EstadoThread, EstadoTurno,
-    FiltroEstado, ProjetoResumo, ResultadoAplicacao, SituacaoThread, TurnoUi,
+    FiltroEstado, ProjetoResumo, ResultadoAplicacao, SituacaoThread, TurnoUi, id_do_pedido,
 };
 use crate::transporte::{MensagemTransporte, TransporteDaemon};
 
@@ -179,18 +179,10 @@ impl<T: TransporteDaemon> AppUi<T> {
                     }
                 },
                 MensagemTransporte::Recusa(r) => {
-                    if let Some(cmd) = self
-                        .estado
-                        .threads
-                        .get(&r.thread)
-                        .and_then(|t| t.envio.clone())
-                        && matches!(&cmd,Comando::EnviarPedido{comando,..}|Comando::EnviarPedidoConfigurado{comando,..} if comando==&r.recusado)
-                    {
-                        self.devolver_pedido(cmd, &r.motivo);
-                    }
+                    self.devolver_pedido(&r.thread, &r.recusado, &r.motivo);
                 }
                 MensagemTransporte::ComandoNaoEnviado(cmd, erro) => {
-                    self.devolver_pedido(cmd, &erro);
+                    self.tratar_nao_enviado(&cmd, &erro);
                 }
                 MensagemTransporte::AvisoProtocolo(aviso) => {
                     self.estado.registrar_aviso(aviso);
@@ -205,7 +197,7 @@ impl<T: TransporteDaemon> AppUi<T> {
         if self.estado.conectado() {
             for id in self.estado.ordem_threads.clone() {
                 if let Some(cmd) = self.estado.proximo_da_fila(&id) {
-                    self.despachar(cmd);
+                    self.despachar(&cmd);
                 }
             }
         }
@@ -351,45 +343,35 @@ impl<T: TransporteDaemon> AppUi<T> {
             .estado
             .preparar_envio_configurado(thread, &texto, modelo, esforco)
         {
-            self.despachar(cmd);
+            self.despachar(&cmd);
         }
     }
 
-    fn despachar(&mut self, cmd: Comando) {
+    fn despachar(&mut self, cmd: &Comando) {
         if let Comando::EnviarPedido { thread, .. }
-        | Comando::EnviarPedidoConfigurado { thread, .. } = &cmd
+        | Comando::EnviarPedidoConfigurado { thread, .. } = cmd
             && let Some(t) = self.estado.threads.get_mut(thread)
         {
             t.envio = Some(cmd.clone());
         }
         if let Err(e) = self.transporte.enviar(cmd.clone()) {
-            self.devolver_pedido(cmd, &e);
+            self.tratar_nao_enviado(cmd, &e);
         }
     }
 
-    fn devolver_pedido(&mut self, cmd: Comando, e: &str) {
-        self.estado
-            .registrar_aviso(format!("Falha ao enviar comando: {e}"));
-        let (thread, texto, modelo, esforco) = match cmd {
-            Comando::EnviarPedido { thread, texto, .. } => (thread, texto, None, None),
-            Comando::EnviarPedidoConfigurado {
-                thread,
-                texto,
-                modelo,
-                esforco,
-                ..
-            } => (thread, texto, modelo, esforco),
-            _ => return,
-        };
-        if let Some(t) = self.estado.threads.get_mut(&thread) {
-            t.envio = None;
-            t.pedidos_aguardando_inicio.pop_back();
-            t.fila.push_front(crate::estado::PedidoNaFila {
-                texto,
-                modelo,
-                esforco,
-            });
-            t.fila_pausada = true;
+    fn tratar_nao_enviado(&mut self, cmd: &Comando, erro: &str) {
+        if let Some((id, thread)) = id_do_pedido(cmd) {
+            self.devolver_pedido(thread, id, erro);
+        } else {
+            self.estado
+                .registrar_aviso(format!("Falha ao enviar comando: {erro}"));
+        }
+    }
+
+    fn devolver_pedido(&mut self, thread: &ThreadId, id: &ComandoId, motivo: &str) {
+        if self.estado.devolver_pedido(thread, id) {
+            self.estado
+                .registrar_aviso(format!("Pedido devolvido à Fila: {motivo}"));
         }
     }
 
@@ -785,9 +767,10 @@ impl<T: TransporteDaemon> AppUi<T> {
                 });
         });
 
-        if let Some(cmd) = recuperar {
+        if let Some((id, thread)) = recuperar.as_ref().and_then(id_do_pedido) {
             self.devolver_pedido(
-                cmd,
+                thread,
+                id,
                 "Sem confirmação. Verifique o histórico antes de retomar a fila.",
             );
         }
@@ -1072,7 +1055,13 @@ fn desenhar_fila(ui: &mut egui::Ui, t: &mut EstadoThread) {
         return;
     }
     ui.heading("Fila desta Thread");
-    if t.fila_pausada && ui.button("Retomar fila").clicked() {
+    let primeiro_vazio = t.fila.front().is_some_and(|p| p.texto.trim().is_empty());
+    if t.fila_pausada
+        && ui
+            .add_enabled(!primeiro_vazio, egui::Button::new("Retomar fila"))
+            .on_disabled_hover_text("Preencha ou exclua o primeiro pedido para retomar.")
+            .clicked()
+    {
         t.fila_pausada = false;
         ui.ctx().request_repaint();
     }

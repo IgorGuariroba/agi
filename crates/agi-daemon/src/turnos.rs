@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use agi_protocolo::{AprovacaoId, ComandoId, CorpoEvento, Decisao, Evento, ThreadId};
 use tokio::sync::watch;
 
-use crate::diario::{ErroCancelamento, ErroDiario, Resultado};
+use crate::diario::{ErroCancelamento, ErroDiario, OpcoesTurno, Resultado};
 use crate::notificacao::{AvisoAprovacao, Notificador, SemNotificacao};
 use crate::provedor::{
     ControleTurno, ErroProvedor, EventoProvedor, EventosTurno, PedidoTurno, Provedor,
@@ -373,10 +373,18 @@ impl Turnos {
         modelo: Option<String>,
         esforco: Option<agi_protocolo::Esforco>,
     ) -> Result<(), ErroTurno> {
-        let (reserva, sessao) = self.abrir_turno(&thread).await.map_err(|e| match e {
-            ErroTurno::TurnoJaAtivo => e,
-            e => ErroTurno::NaoIniciado(Box::new(e)),
-        })?;
+        // Em branco equivale a não escolher: vale o padrão do Provedor.
+        let modelo = modelo
+            .map(|m| m.trim().to_owned())
+            .filter(|m| !m.is_empty());
+        let opcoes = OpcoesTurno { modelo, esforco };
+        let (reserva, sessao) = self
+            .abrir_turno(&thread, &opcoes)
+            .await
+            .map_err(|e| match e {
+                ErroTurno::TurnoJaAtivo => e,
+                e => ErroTurno::NaoIniciado(Box::new(e)),
+            })?;
         let id_execucao = reserva.id_execucao;
         let provedor_id = self.provedor.id();
 
@@ -384,8 +392,8 @@ impl Turnos {
             projeto: self.projeto.clone(),
             texto,
             sessao,
-            modelo,
-            esforco,
+            modelo: opcoes.modelo,
+            esforco: opcoes.esforco,
         }) {
             Ok(turno) => turno,
             Err(e) => {
@@ -406,6 +414,7 @@ impl Turnos {
     async fn abrir_turno(
         &self,
         thread: &ThreadId,
+        opcoes: &OpcoesTurno,
     ) -> Result<(ReservaTurno, Option<crate::diario::SessaoCliId>), ErroTurno> {
         let id_execucao = self.reservar_slot(thread).await?;
         let reserva = ReservaTurno {
@@ -418,6 +427,7 @@ impl Turnos {
             .publicador
             .sessao_cli(thread, &self.provedor.id())
             .await?;
+        self.publicador.guardar_opcoes_turno(thread, opcoes).await?;
         self.publicador
             .anexar(thread.clone(), CorpoEvento::TurnoIniciado)
             .await?;
@@ -477,12 +487,13 @@ impl Turnos {
             )
             .await;
         };
+        let opcoes = self.publicador.opcoes_turno(&thread).await?;
         let turno = match self.provedor.iniciar_turno(PedidoTurno {
             projeto: self.projeto.clone(),
             texto: TEXTO_RETOMADA.into(),
             sessao: Some(sessao),
-            modelo: None,
-            esforco: None,
+            modelo: opcoes.modelo,
+            esforco: opcoes.esforco,
         }) {
             Ok(turno) => turno,
             Err(e) => {

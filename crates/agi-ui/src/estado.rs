@@ -164,6 +164,43 @@ pub struct PedidoNaFila {
     pub esforco: Option<agi_protocolo::Esforco>,
 }
 
+impl PedidoNaFila {
+    /// Conteúdo de um comando de envio; `None` para os demais comandos.
+    pub(crate) fn do_comando(comando: &Comando) -> Option<Self> {
+        match comando {
+            Comando::EnviarPedido { texto, .. } => Some(Self {
+                texto: texto.clone(),
+                modelo: None,
+                esforco: None,
+            }),
+            Comando::EnviarPedidoConfigurado {
+                texto,
+                modelo,
+                esforco,
+                ..
+            } => Some(Self {
+                texto: texto.clone(),
+                modelo: modelo.clone(),
+                esforco: *esforco,
+            }),
+            _ => None,
+        }
+    }
+}
+
+/// Identificação de um comando de envio; `None` para os demais comandos.
+pub(crate) const fn id_do_pedido(comando: &Comando) -> Option<(&ComandoId, &ThreadId)> {
+    match comando {
+        Comando::EnviarPedido {
+            comando, thread, ..
+        }
+        | Comando::EnviarPedidoConfigurado {
+            comando, thread, ..
+        } => Some((comando, thread)),
+        _ => None,
+    }
+}
+
 /// Estado completo de uma **Thread** aberta ou observada pelo daemon.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EstadoThread {
@@ -174,6 +211,9 @@ pub struct EstadoThread {
     pub fila: VecDeque<PedidoNaFila>,
     pub fila_pausada: bool,
     pub(crate) envio: Option<Comando>,
+    /// Último envio atribuído a um **Turno** (índice em `turnos`). Uma recusa
+    /// posterior revela que o Turno era de outro pedido.
+    envio_atribuido: Option<(Comando, usize)>,
     pub pedidos_aguardando_inicio: VecDeque<String>,
     pub rascunho: String,
     pub ultima_atividade_seq: Sequencia,
@@ -189,6 +229,7 @@ impl EstadoThread {
             fila: VecDeque::new(),
             fila_pausada: false,
             envio: None,
+            envio_atribuido: None,
             pedidos_aguardando_inicio: VecDeque::new(),
             rascunho: String::new(),
             ultima_atividade_seq: Sequencia(0),
@@ -598,7 +639,7 @@ impl EstadoApp {
         match corpo {
             CorpoEvento::TurnoIniciado => {
                 if let Some(t) = self.threads.get_mut(&thread_id) {
-                    t.envio = None;
+                    t.envio_atribuido = t.envio.take().map(|c| (c, t.turnos.len()));
                     let pedido = t.pedidos_aguardando_inicio.pop_front();
                     let numero = t.turnos.len() as u64 + 1;
                     t.turnos.push(TurnoUi {
@@ -733,6 +774,33 @@ impl EstadoApp {
             self.rascunho_inicial.clear();
         }
         self.proximo_da_fila(&thread_id)
+    }
+
+    /// Devolve à **Fila**, pausada, o pedido deste comando que o daemon não
+    /// aceitou. `false` se ele não está mais em voo (ex.: já recuperado).
+    pub(crate) fn devolver_pedido(&mut self, thread: &ThreadId, id: &ComandoId) -> bool {
+        let Some(t) = self.threads.get_mut(thread) else {
+            return false;
+        };
+        let eh_este = |c: &Comando| id_do_pedido(c).is_some_and(|(outro, _)| outro == id);
+        let comando = if let Some(c) = t.envio.take_if(|c| eh_este(c)) {
+            t.pedidos_aguardando_inicio.pop_back();
+            c
+        } else if let Some((c, turno)) = t.envio_atribuido.take_if(|(c, _)| eh_este(c)) {
+            // O Turno que começou era de outro cliente ou de uma retomada.
+            if let Some(turno) = t.turnos.get_mut(turno) {
+                turno.pedido = None;
+            }
+            c
+        } else {
+            return false;
+        };
+        let Some(pedido) = PedidoNaFila::do_comando(&comando) else {
+            return false;
+        };
+        t.fila.push_front(pedido);
+        t.fila_pausada = true;
+        true
     }
 
     pub(crate) fn proximo_da_fila(&mut self, id: &ThreadId) -> Option<Comando> {
@@ -893,7 +961,7 @@ fn turno_ativo_ou_novo(thread: &mut EstadoThread) -> &mut TurnoUi {
         .last()
         .is_some_and(|t| matches!(t.estado, EstadoTurno::EmAndamento { .. }));
     if precisa_novo {
-        thread.envio = None;
+        thread.envio_atribuido = thread.envio.take().map(|c| (c, thread.turnos.len()));
         let pedido = thread.pedidos_aguardando_inicio.pop_front();
         let numero = thread.turnos.len() as u64 + 1;
         thread.turnos.push(TurnoUi {

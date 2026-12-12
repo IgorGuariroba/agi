@@ -23,28 +23,6 @@ struct FilaPersistida {
     pedidos: Vec<PedidoNaFila>,
 }
 
-fn pedido_em_voo(cmd: &agi_protocolo::Comando) -> Option<PedidoNaFila> {
-    use agi_protocolo::Comando;
-    match cmd {
-        Comando::EnviarPedido { texto, .. } => Some(PedidoNaFila {
-            texto: texto.clone(),
-            modelo: None,
-            esforco: None,
-        }),
-        Comando::EnviarPedidoConfigurado {
-            texto,
-            modelo,
-            esforco,
-            ..
-        } => Some(PedidoNaFila {
-            texto: texto.clone(),
-            modelo: modelo.clone(),
-            esforco: *esforco,
-        }),
-        _ => None,
-    }
-}
-
 impl ArquivoFilas {
     /// Cria o gerenciador para o arquivo indicado.
     #[must_use]
@@ -93,7 +71,7 @@ impl ArquivoFilas {
                 pedidos: thread
                     .envio
                     .iter()
-                    .filter_map(pedido_em_voo)
+                    .filter_map(PedidoNaFila::do_comando)
                     .chain(thread.fila.iter().cloned())
                     .collect(),
             })
@@ -129,6 +107,11 @@ impl ArquivoFilas {
             .unwrap_or_default()
             .to_string_lossy();
         let temporario = parent.join(format!(".{nome}.{}.tmp", std::process::id()));
+        // Sobra de uma queda anterior com o mesmo PID não pode travar a gravação.
+        match fs::remove_file(&temporario) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
         let mut opcoes = OpenOptions::new();
         opcoes.write(true).create_new(true);
         #[cfg(unix)]
@@ -187,6 +170,31 @@ mod testes {
         assert!(thread.fila_pausada);
         assert_eq!(thread.fila[0].texto, "pedido");
         fs::remove_file(caminho).expect("operação de fila");
+    }
+
+    #[test]
+    fn temporario_de_queda_anterior_nao_impede_a_gravacao() {
+        let caminho = caminho_tmp("sobra");
+        let nome = caminho.file_name().expect("nome").to_string_lossy();
+        let sobra = caminho.with_file_name(format!(".{nome}.{}.tmp", std::process::id()));
+        fs::write(&sobra, "incompleto").expect("sobra");
+        let mut estado = EstadoApp::new();
+        let id = estado.criar_thread_local(None);
+        estado
+            .threads
+            .get_mut(&id)
+            .expect("thread")
+            .fila
+            .push_back(PedidoNaFila {
+                texto: "x".into(),
+                modelo: None,
+                esforco: None,
+            });
+        ArquivoFilas::novo(caminho.clone())
+            .salvar_se_mudou(&estado)
+            .expect("grava");
+        assert!(!sobra.exists());
+        fs::remove_file(caminho).expect("limpa");
     }
 
     #[test]

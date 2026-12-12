@@ -8,7 +8,7 @@ use std::sync::Arc;
 use agi_protocolo::{AprovacaoId, ComandoId, CorpoEvento, Decisao, Evento, Sequencia, ThreadId};
 use tokio::sync::{Mutex, broadcast};
 
-use crate::diario::{Diario, ErroDiario, ProvedorId, Resultado, SessaoCliId};
+use crate::diario::{Diario, ErroDiario, OpcoesTurno, ProvedorId, Resultado, SessaoCliId};
 
 /// Eventos em trânsito por assinante antes de ele cair para o replay do diário.
 pub const CAPACIDADE_PADRAO: usize = 1024;
@@ -134,6 +134,23 @@ impl Publicador {
             .lock()
             .await
             .guardar_sessao_cli(thread, provedor, sessao)
+    }
+
+    /// Guarda **Modelo** e **Esforço** do **Turno** que vai começar.
+    pub async fn guardar_opcoes_turno(
+        &self,
+        thread: &ThreadId,
+        opcoes: &OpcoesTurno,
+    ) -> Result<(), ErroDiario> {
+        self.diario
+            .lock()
+            .await
+            .guardar_opcoes_turno(thread, opcoes)
+    }
+
+    /// Opções do último **Turno** da Thread.
+    pub async fn opcoes_turno(&self, thread: &ThreadId) -> Result<OpcoesTurno, ErroDiario> {
+        self.diario.lock().await.opcoes_turno(thread)
     }
 
     /// Id de sessão do CLI do Provedor guardado para a Thread, se houver.

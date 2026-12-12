@@ -231,7 +231,7 @@ print(json.dumps({{"type": "result", "subtype": "success", "is_error": False}}),
     assert_eq!(eventos, vec![EventoProvedor::TurnoConcluido]);
 
     let argv: Vec<String> =
-        serde_json::from_str(&std::fs::read_to_string(log_argv).expect("argv")).expect("json");
+        serde_json::from_str(&std::fs::read_to_string(&log_argv).expect("argv")).expect("json");
     assert!(
         argv.windows(2).any(|w| w == ["--model", "sonnet"])
             && argv.windows(2).any(|w| w == ["--effort", "medium"]),
@@ -241,6 +241,25 @@ print(json.dumps({{"type": "result", "subtype": "success", "is_error": False}}),
         argv.windows(2).any(|w| w == ["--resume", "ses-anterior"]),
         "{argv:?}"
     );
+
+    // Sem escolha no pedido, vale o Modelo configurado no Provedor.
+    let mut turno = provedor
+        .iniciar_turno(PedidoTurno {
+            projeto: dir.caminho("."),
+            texto: "padrão".into(),
+            sessao: None,
+            modelo: None,
+            esforco: None,
+        })
+        .expect("inicia");
+    coletar_todos(&mut turno).await;
+    let argv: Vec<String> =
+        serde_json::from_str(&std::fs::read_to_string(&log_argv).expect("argv")).expect("json");
+    assert!(
+        argv.windows(2).any(|w| w == ["--model", "haiku"]),
+        "{argv:?}"
+    );
+    assert!(!argv.contains(&"--effort".to_owned()), "{argv:?}");
 }
 
 #[tokio::test]

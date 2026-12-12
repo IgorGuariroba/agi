@@ -850,3 +850,70 @@ fn recusa_devolve_o_pedido_a_fila_pausada_e_ignora_outro_comando() {
     // Pausada: nada é reenviado sem o usuário retomar.
     assert_eq!(h.state().transporte().comandos_enviados().len(), 1);
 }
+
+fn enviar_um_pedido(h: &mut Harness<'_, AppUi<TransporteMemoria>>) -> Comando {
+    h.get_by_role_and_label(Role::MultilineTextInput, "Pedido")
+        .click();
+    h.run();
+    h.get_by_role_and_label(Role::MultilineTextInput, "Pedido")
+        .type_text("meu pedido");
+    h.run();
+    h.get_by_label("Enviar").click();
+    h.run();
+    h.state().transporte().comandos_enviados()[0].clone()
+}
+
+#[test]
+fn recusa_apos_turno_de_outro_cliente_nao_perde_o_pedido() {
+    let mut h = criar_harness();
+    let Comando::EnviarPedido {
+        comando, thread, ..
+    } = enviar_um_pedido(&mut h)
+    else {
+        panic!("esperava EnviarPedido");
+    };
+    // Outro cliente iniciou um Turno antes; o evento dele chega primeiro.
+    h.state_mut()
+        .transporte_mut()
+        .empurrar_evento(ev(1, &thread.0, CorpoEvento::TurnoIniciado));
+    h.state_mut()
+        .transporte_mut()
+        .empurrar_recusa(agi_protocolo::PedidoRecusado {
+            recusado: comando,
+            thread,
+            motivo: "já existe um Turno ativo".into(),
+        });
+    h.run();
+    let t = h.state().estado().thread_ativa().expect("ativa");
+    assert_eq!(t.fila.len(), 1);
+    assert_eq!(t.fila[0].texto, "meu pedido");
+    assert!(t.fila_pausada);
+    assert_eq!(t.turnos[0].pedido, None, "o Turno é de outro pedido");
+}
+
+#[test]
+fn aviso_repetido_de_nao_envio_devolve_o_pedido_uma_unica_vez() {
+    let mut h = criar_harness();
+    let comando = enviar_um_pedido(&mut h);
+    for _ in 0..2 {
+        h.state_mut()
+            .transporte_mut()
+            .empurrar_nao_enviado(comando.clone(), "daemon desconectado");
+    }
+    h.run();
+    let t = h.state().estado().thread_ativa().expect("ativa");
+    assert_eq!(t.fila.len(), 1);
+    assert_eq!(t.pedidos_aguardando_inicio.len(), 0);
+
+    // Retomado com outro comando, o aviso atrasado do primeiro é ignorado.
+    h.get_by_label("Retomar fila").click();
+    h.run();
+    assert_eq!(h.state().transporte().comandos_enviados().len(), 2);
+    h.state_mut()
+        .transporte_mut()
+        .empurrar_nao_enviado(comando, "atrasado");
+    h.run();
+    let t = h.state().estado().thread_ativa().expect("ativa");
+    assert!(t.fila.is_empty());
+    assert_eq!(t.pedidos_aguardando_inicio.len(), 1);
+}
