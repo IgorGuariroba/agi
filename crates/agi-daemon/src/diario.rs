@@ -790,7 +790,7 @@ impl Diario {
             .optional()?;
         let (modelo, esforco) = linha.unwrap_or_default();
         // Nível desconhecido (banco de versão mais nova) vira o padrão do Agente.
-        let esforco = [Esforco::Low, Esforco::Medium, Esforco::High]
+        let esforco = Esforco::TODOS
             .into_iter()
             .find(|e| Some(e.nome()) == esforco.as_deref());
         Ok(OpcoesTurno { modelo, esforco })

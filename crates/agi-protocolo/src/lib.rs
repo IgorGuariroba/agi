@@ -292,21 +292,60 @@ pub struct AprovacaoId(pub String);
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ComandoId(pub String);
 
-/// Níveis de esforço comuns aos dois provedores.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// Níveis de esforço reconhecidos pelos provedores.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Esforco {
     Low,
     Medium,
     High,
+    Xhigh,
+    Max,
+    Ultra,
+    Persistent,
 }
 impl Esforco {
+    pub const TODOS: [Self; 7] = [
+        Self::Low,
+        Self::Medium,
+        Self::High,
+        Self::Xhigh,
+        Self::Max,
+        Self::Ultra,
+        Self::Persistent,
+    ];
+
+    #[must_use]
+    pub fn suportado(self, agente: Option<Agente>, modelo: &str) -> bool {
+        let modelo = modelo.trim();
+        let limite = match agente {
+            Some(Agente::Claude) => match modelo {
+                "opus" | "claude-opus-4-7" | "claude-opus-4-8" => Self::Max,
+                _ => Self::High,
+            },
+            Some(Agente::Codex) => match modelo {
+                "gpt-6.3-astra" => Self::Persistent,
+                "gpt-6.2-sol" | "gpt-6.2-astra" | "gpt-6.1-terra" | "gpt-6.1-sol"
+                | "gpt-6-astra" | "gpt-6-sol" | "gpt-5.6-sol" | "gpt-5.6-terra" => Self::Ultra,
+                "gpt-6-luna" | "gpt-5.6-luna" | "gpt-reserve" | "codex-auto-review" => Self::Max,
+                "gpt-5.4" | "gpt-5.3-codex" | "gpt-5.2-codex" => Self::Xhigh,
+                _ => Self::High,
+            },
+            None => Self::High,
+        };
+        self <= limite
+    }
+
     #[must_use]
     pub const fn nome(self) -> &'static str {
         match self {
             Self::Low => "low",
             Self::Medium => "medium",
             Self::High => "high",
+            Self::Xhigh => "xhigh",
+            Self::Max => "max",
+            Self::Ultra => "ultra",
+            Self::Persistent => "persistent",
         }
     }
 }
@@ -318,11 +357,30 @@ pub enum Agente {
     Codex,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PerfilPermissao {
+    #[default]
+    Supervisionado,
+    PermitirEdicoes,
+    SomenteLeitura,
+    AcessoTotal,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Destino {
+    #[serde(default)]
+    pub perfil: PerfilPermissao,
     pub pasta: Option<std::path::PathBuf>,
     pub agente: Option<Agente>,
 }
+
+/// JPEG em base64, sem prefixo de URL.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Imagem(pub std::sync::Arc<str>);
+
+pub const MAX_IMAGENS: usize = 12;
+pub const MAX_BASE64: usize = 6 * 1024 * 1024;
 
 /// UI → daemon.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -330,6 +388,15 @@ pub struct Destino {
 pub enum Comando {
     /// Recebe histórico e eventos a partir da sequência informada.
     Assinar { desde: Sequencia },
+    EnviarComImagens {
+        comando: ComandoId,
+        thread: ThreadId,
+        texto: String,
+        imagens: Vec<Imagem>,
+        modelo: Option<String>,
+        esforco: Option<Esforco>,
+        destino: Option<Destino>,
+    },
     EnviarPedido {
         comando: ComandoId,
         thread: ThreadId,
@@ -441,7 +508,26 @@ pub enum CorpoEvento {
 
 #[cfg(test)]
 mod testes {
+    #[test]
+    fn niveis_extras_dependem_do_agente_e_modelo() {
+        use super::{Agente::*, Esforco::*};
+        assert!(Max.suportado(Some(Claude), "opus"));
+        assert!(!Ultra.suportado(Some(Claude), "opus"));
+        assert!(Xhigh.suportado(Some(Codex), "gpt-5.4"));
+        assert!(!Max.suportado(Some(Codex), "gpt-5.4"));
+        assert!(Persistent.suportado(Some(Codex), "gpt-6.3-astra"));
+        assert!(!Persistent.suportado(Some(Codex), "gpt-6.2-sol"));
+        assert!(!Xhigh.suportado(None, ""));
+    }
+
     use super::*;
+
+    #[test]
+    fn destino_legado_e_supervisionado_e_perfil_desconhecido_falha() {
+        let antigo: Destino = serde_json::from_str("{}").expect("destino anterior");
+        assert_eq!(antigo.perfil, PerfilPermissao::Supervisionado);
+        assert!(serde_json::from_str::<Destino>(r#"{"perfil":"total"}"#).is_err());
+    }
 
     #[test]
     fn evento_roundtrip_json_lines() {

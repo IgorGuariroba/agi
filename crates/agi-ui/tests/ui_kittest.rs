@@ -729,8 +729,18 @@ fn fila_preserva_opcoes_e_so_envia_uma_vez_apos_reconectar() {
         .transporte_mut()
         .empurrar_evento(ev(1, "fila", CorpoEvento::TurnoIniciado));
     h.run();
-    h.state_mut().estado_mut().modelo = "modelo-a".into();
-    h.state_mut().estado_mut().esforco = Some(agi_protocolo::Esforco::High);
+    h.state_mut()
+        .estado_mut()
+        .threads
+        .get_mut(&agi_protocolo::ThreadId("fila".into()))
+        .unwrap()
+        .modelo = "modelo-a".into();
+    h.state_mut()
+        .estado_mut()
+        .threads
+        .get_mut(&agi_protocolo::ThreadId("fila".into()))
+        .unwrap()
+        .esforco = Some(agi_protocolo::Esforco::High);
     h.get_by_role_and_label(Role::MultilineTextInput, "Pedido")
         .click();
     h.run();
@@ -740,7 +750,12 @@ fn fila_preserva_opcoes_e_so_envia_uma_vez_apos_reconectar() {
     h.get_by_label("Enfileirar").click();
     h.run();
     assert!(h.query_by_label("Fila desta Thread").is_some());
-    h.state_mut().estado_mut().modelo = "modelo-b".into();
+    h.state_mut()
+        .estado_mut()
+        .threads
+        .get_mut(&agi_protocolo::ThreadId("fila".into()))
+        .unwrap()
+        .modelo = "modelo-b".into();
     h.state_mut()
         .transporte_mut()
         .empurrar_conexao(EstadoConexao::Conectando);
@@ -1074,6 +1089,7 @@ fn ambiente_e_diff_reconstroem_dados_do_turno() {
             1,
             CorpoEvento::TurnoNoProjeto {
                 destino: agi_protocolo::Destino {
+                    perfil: agi_protocolo::PerfilPermissao::default(),
                     pasta: Some("/tmp".into()),
                     agente: Some(agi_protocolo::Agente::Claude),
                 },
@@ -1106,4 +1122,117 @@ fn ambiente_e_diff_reconstroem_dados_do_turno() {
     h.get_by_label("Diff do Turno").click();
     h.run_steps(6);
     assert!(h.query_by_label("+ item novo").is_some());
+}
+
+#[test]
+fn abre_ferramentas_e_volta_ao_chat_sem_perder_rascunho() {
+    let mut h = criar_harness();
+    h.state_mut().estado_mut().rascunho_inicial = "texto".into();
+    h.get_by_label("Ferramentas").click();
+    h.run();
+    h.get_by_label("Navegador").click();
+    h.run();
+    assert!(h.query_by_label("Abrir no navegador").is_some());
+    h.get_by_label("Ferramentas").click();
+    h.run();
+    assert!(h.query_by_label("Abrir no navegador").is_none());
+    assert_eq!(h.state().estado().rascunho_inicial, "texto");
+}
+
+#[test]
+fn atalhos_dos_cinco_modelos_favoritos() {
+    let mut h = criar_harness();
+    for (i, tecla) in [
+        egui::Key::Num1,
+        egui::Key::Num2,
+        egui::Key::Num3,
+        egui::Key::Num4,
+        egui::Key::Num5,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let nome = format!("favorito-{i}");
+        h.state_mut()
+            .estado_mut()
+            .favoritos
+            .push((None, nome.clone()));
+        h.key_press_modifiers(egui::Modifiers::CTRL, tecla);
+        h.run();
+        assert_eq!(h.state().estado().modelo, nome);
+    }
+}
+
+#[test]
+fn adiar_e_retomar_preserva_o_rascunho() {
+    let mut h = criar_harness();
+    let id = h.state_mut().estado_mut().criar_thread_local(None);
+    h.state_mut()
+        .estado_mut()
+        .threads
+        .get_mut(&id)
+        .unwrap()
+        .rascunho = "meu pedido".into();
+    h.run();
+    h.get_by_label("Adiar").click();
+    h.run();
+    assert!(h.query_by_label("Adiadas (1)").is_some());
+    h.get_by_label("Retomar").click();
+    h.run();
+    assert!(h.query_by_label("Rascunhos (1)").is_some());
+    assert_eq!(h.state().estado().threads[&id].rascunho, "meu pedido");
+}
+
+#[test]
+fn comando_local_nao_vira_pedido_do_agente() {
+    let mut h = criar_harness();
+    digitar_em(&mut h, Role::MultilineTextInput, "Pedido", "/arquivos");
+    h.get_by_label("Enviar").click();
+    h.run();
+    assert!(h.query_by_label("Arquivos").is_some());
+    assert_eq!(h.state().transporte().comandos_enviados(), []);
+}
+
+#[test]
+fn pedido_com_dez_imagens_mantem_ordem_e_destino() {
+    use agi_protocolo::Imagem;
+    let mut h = criar_harness();
+    let estado = h.state_mut().estado_mut();
+    let id = estado.abrir_projeto("/tmp/projeto".into());
+    let imagens: Vec<_> = (0..10).map(|n| Imagem(format!("/9j/{n}").into())).collect();
+    estado
+        .threads
+        .get_mut(&id)
+        .unwrap()
+        .imagens
+        .clone_from(&imagens);
+    let cmd = estado.preparar_envio_pedido(Some(id), "");
+    assert!(
+        matches!(cmd,Some(Comando::EnviarComImagens{imagens:ref dados,destino:Some(ref d),..}) if *dados==imagens && d.pasta.as_deref()==Some(std::path::Path::new("/tmp/projeto")))
+    );
+}
+
+#[test]
+fn preferencias_por_maquina_nao_restauram_acesso_total() {
+    use agi_protocolo::{Agente, PerfilPermissao};
+    let pasta = tempfile::tempdir().unwrap();
+    let arquivo = pasta.path().join("filas.json");
+    let mut h = criar_harness();
+    h.state_mut().configurar_filas(arquivo.clone());
+    let e = h.state_mut().estado_mut();
+    e.favoritos.push((Some(Agente::Codex), "meu-modelo".into()));
+    let id = e.criar_thread_local(None);
+    e.threads.get_mut(&id).unwrap().perfil = PerfilPermissao::AcessoTotal;
+    h.run();
+    let mut outra = criar_harness();
+    outra.state_mut().configurar_filas(arquivo);
+    assert_eq!(
+        outra.state().estado().favoritos,
+        h.state().estado().favoritos
+    );
+    outra.state_mut().estado_mut().criar_thread_local(None);
+    assert_eq!(
+        outra.state().estado().thread_ativa().unwrap().perfil,
+        PerfilPermissao::Supervisionado
+    );
 }

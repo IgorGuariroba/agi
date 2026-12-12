@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
 
+use agi_protocolo::PerfilPermissao;
 use agi_protocolo::{AprovacaoId, Decisao};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -198,8 +199,14 @@ impl Ator {
             self.finish(false, "falha no initialized").await;
             return;
         }
+        let (sandbox, approval) = match self.pedido.perfil {
+            PerfilPermissao::SomenteLeitura => ("read-only", "never"),
+            PerfilPermissao::Supervisionado => ("read-only", "untrusted"),
+            PerfilPermissao::PermitirEdicoes => ("workspace-write", "untrusted"),
+            PerfilPermissao::AcessoTotal => ("danger-full-access", "never"),
+        };
         let mut params =
-            json!({"cwd":self.pedido.projeto,"approvalPolicy":"untrusted","sandbox":"read-only"});
+            json!({"cwd":self.pedido.projeto,"approvalPolicy":approval,"sandbox":sandbox});
         let method = if let Some(sessao) = &self.pedido.sessao {
             params["threadId"] = json!(sessao.0);
             "thread/resume"
@@ -216,12 +223,25 @@ impl Ator {
         }
     }
     async fn begin_turn(&mut self, pending: &mut HashMap<Value, String>) {
-        let mut params =
-            json!({"threadId":self.thread,"input":[{"type":"text","text":self.pedido.texto}]});
+        let mut input: Vec<_> = self
+            .pedido
+            .imagens
+            .iter()
+            .map(|i| json!({"type":"image","url":format!("data:image/jpeg;base64,{}",i.0)}))
+            .collect();
+        if !self.pedido.texto.is_empty() || input.is_empty() {
+            input.push(json!({"type":"text","text":self.pedido.texto}));
+        }
+        let mut params = json!({"threadId":self.thread,"input":input});
         if let Some(modelo) = &self.pedido.modelo {
             params["model"] = json!(modelo);
         }
-        if let Some(esforco) = &self.pedido.esforco {
+        if let Some(esforco) = self.pedido.esforco.filter(|e| {
+            e.suportado(
+                Some(agi_protocolo::Agente::Codex),
+                self.pedido.modelo.as_deref().unwrap_or_default(),
+            )
+        }) {
             params["effort"] = json!(esforco);
         }
         self.enviar("turn/start", params, pending).await;
@@ -352,7 +372,11 @@ impl Ator {
                 == self.turno.as_deref()
     }
     async fn server_request(&mut self, id: Value, method: &str, params: Value) {
-        if self.interrompido || !self.do_turno(&params) || !rpc::eh_pedido_aprovacao(method) {
+        if self.interrompido
+            || self.pedido.perfil == agi_protocolo::PerfilPermissao::SomenteLeitura
+            || !self.do_turno(&params)
+            || !rpc::eh_pedido_aprovacao(method)
+        {
             let _ = self
                 .write(rpc::erro(id, -32601, "pedido não suportado"))
                 .await;
