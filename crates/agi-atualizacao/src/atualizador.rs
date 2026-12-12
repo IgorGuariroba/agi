@@ -351,6 +351,9 @@ impl Atualizador {
                 })?;
 
             let trava = self.adquirir_trava()?;
+            if cancelar.load(Ordering::Acquire) {
+                return Err(ErroAtualizacao::Cancelada);
+            }
             let pendente = self
                 .carregar_pendente()?
                 .ok_or(ErroAtualizacao::NenhumaAtualizacaoPendente)?;
@@ -368,6 +371,9 @@ impl Atualizador {
                 tag: pendente.tag.clone(),
             });
             let preparado = self.validar_pendente_existente(&pendente)?;
+            if cancelar.load(Ordering::Acquire) {
+                return Err(ErroAtualizacao::Cancelada);
+            }
             return self.aplicar_transacao(&preparado, progresso);
         }
     }

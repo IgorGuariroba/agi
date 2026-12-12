@@ -1032,3 +1032,46 @@ fn esperar_ate(limite: Duration, mut cond: impl FnMut() -> bool) {
     }
     assert!(cond(), "condição não satisfeita em {limite:?}");
 }
+
+#[test]
+fn cancelar_espera_grafica_preserva_instalacao_e_limpa_agendamento() {
+    let temp = DirTemporario::novo("cancelar-gui");
+    let (caminhos, daemon) = preparar_instalacao_inicial(
+        temp.path(),
+        "DAEMON_V1",
+        vec![evento(1, "t1", CorpoEvento::TurnoIniciado)],
+    );
+    let releases = temp.path().join("releases");
+    construir_pacote_release(&releases, "v0.2.0", "DAEMON_V2", "UI_V2", "CLI_V2");
+    escrever_releases_json(&releases, &[("v0.2.0", false, false)]);
+    let base = caminhos.clone();
+    let servidor = daemon.clone();
+    let ctrl = ControladorAtualizacaoUi::new(move || {
+        Ok(construir_atualizador(
+            base.clone(),
+            &releases,
+            servidor.clone(),
+        ))
+    })
+    .expect("controlador");
+    ctrl.solicitar_atualizar_quando_terminar().expect("agenda");
+    esperar_ate(Duration::from_secs(5), || ctrl.estado().pendente.is_some());
+    assert!(ctrl.cancelar_agendamento().expect("cancela"));
+    daemon.adicionar_evento("t1", CorpoEvento::TurnoConcluido);
+    esperar_ate(Duration::from_secs(5), || {
+        ctrl.solicitar_verificacao().is_ok()
+    });
+    esperar_ate(Duration::from_secs(5), || {
+        ctrl.estado().ultima_verificacao.is_some()
+    });
+    let estado = ctrl.estado();
+    assert!(matches!(estado.fase, FaseUiAtualizacao::Ocioso));
+    assert!(estado.pendente.is_none());
+    assert!(!estado.reiniciar_ui_pendente);
+    assert!(!caminhos.arquivo_pendente().exists());
+    assert!(
+        std::fs::read_to_string(caminhos.bin_daemon())
+            .expect("binário inicial")
+            .contains("DAEMON_V1")
+    );
+}

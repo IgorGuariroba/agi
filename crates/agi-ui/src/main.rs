@@ -54,6 +54,7 @@ fn construir_app(ctx: &egui::Context) -> AppUi<TransportePadrao> {
     };
 
     let mut app = AppUi::new(transporte, atalhos, caminho_atalhos);
+    app.configurar_atualizacoes(ctx);
     if let Some(aviso) = aviso_atalhos {
         app.estado_mut().registrar_aviso(aviso);
     }

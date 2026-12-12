@@ -106,7 +106,7 @@ impl Drop for ControladorAtualizacaoUi {
         if let Ok(guard) = self.cancelar_espera.lock()
             && let Some(flag) = guard.as_ref()
         {
-            flag.store(true, Ordering::Relaxed);
+            flag.store(true, Ordering::Release);
         }
     }
 }
@@ -306,7 +306,7 @@ impl ControladorAtualizacaoUi {
         if let Ok(g) = self.cancelar_espera.lock()
             && let Some(flag) = g.as_ref()
         {
-            flag.store(true, Ordering::Relaxed);
+            flag.store(true, Ordering::Release);
         }
         let at = (self.fabrica)()?;
         let cancelou = at.cancelar_pendente()?;
@@ -368,7 +368,9 @@ impl ControladorAtualizacaoUi {
 
         thread::spawn(move || {
             let resultado = f(ctx.clone());
-            if let Err(erro) = resultado {
+            if let Err(erro) = resultado
+                && !matches!(erro, ErroAtualizacao::Cancelada)
+            {
                 let rollback_executado = match &erro {
                     ErroAtualizacao::Revertida { rollback_ok, .. } => Some(*rollback_ok),
                     _ => None,
