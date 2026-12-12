@@ -6,7 +6,7 @@ publish.workspace = true
 
 [dependencies]
 serde = { workspace = true, features = ["rc"] }
-base64 = "0.22"
+base64 = "0.23"
 serde_json.workspace = true
 
 [lints]
