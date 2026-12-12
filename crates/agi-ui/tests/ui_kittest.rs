@@ -917,3 +917,118 @@ fn aviso_repetido_de_nao_envio_devolve_o_pedido_uma_unica_vez() {
     assert!(t.fila.is_empty());
     assert_eq!(t.pedidos_aguardando_inicio.len(), 1);
 }
+
+fn harness_com_fila(pedidos: &[&str]) -> Harness<'static, AppUi<TransporteMemoria>> {
+    let mut h = criar_harness();
+    h.state_mut()
+        .transporte_mut()
+        .empurrar_evento(ev(1, "fila", CorpoEvento::TurnoIniciado));
+    h.run();
+    for pedido in pedidos {
+        let cmd = h
+            .state_mut()
+            .estado_mut()
+            .preparar_envio_pedido(None, pedido);
+        assert!(cmd.is_none(), "com Turno ativo o pedido espera na Fila");
+    }
+    h.run();
+    h
+}
+
+#[test]
+fn excluir_no_quadro_em_que_o_turno_conclui_nao_apaga_o_pedido_seguinte() {
+    let mut h = harness_com_fila(&["primeiro", "segundo"]);
+    h.get_all_by_label("Excluir")
+        .next()
+        .expect("excluir")
+        .click();
+    h.state_mut()
+        .transporte_mut()
+        .empurrar_evento(ev(2, "fila", CorpoEvento::TurnoConcluido));
+    h.run();
+    // O primeiro já tinha saído quando o clique terminou: o segundo, que tomou
+    // o lugar dele na tela, não pode ser apagado.
+    assert!(
+        matches!(h.state().transporte().comandos_enviados(), [Comando::EnviarPedido { texto, .. }] if texto == "primeiro")
+    );
+    let t = h.state().estado().thread_ativa().expect("ativa");
+    assert_eq!(t.fila.len(), 1);
+    assert_eq!(t.fila[0].texto, "segundo");
+}
+
+#[test]
+fn evento_final_repetido_nao_envia_o_segundo_pedido_da_fila() {
+    let mut h = harness_com_fila(&["primeiro", "segundo"]);
+    for _ in 0..2 {
+        h.state_mut()
+            .transporte_mut()
+            .empurrar_evento(ev(2, "fila", CorpoEvento::TurnoConcluido));
+        h.run();
+    }
+    assert_eq!(h.state().transporte().comandos_enviados().len(), 1);
+    assert_eq!(
+        h.state().estado().thread_ativa().expect("ativa").fila.len(),
+        1
+    );
+}
+
+#[test]
+fn recusa_de_envio_ja_atribuido_sobrevive_a_envios_seguintes() {
+    let mut h = harness_com_fila(&["primeiro", "segundo"]);
+    let concluir = |h: &mut Harness<'_, AppUi<TransporteMemoria>>, seq| {
+        h.state_mut().transporte_mut().empurrar_evento(ev(
+            seq,
+            "fila",
+            CorpoEvento::TurnoConcluido,
+        ));
+        h.run();
+    };
+    let iniciar = |h: &mut Harness<'_, AppUi<TransporteMemoria>>, seq| {
+        h.state_mut()
+            .transporte_mut()
+            .empurrar_evento(ev(seq, "fila", CorpoEvento::TurnoIniciado));
+        h.run();
+    };
+    // "primeiro" sai e é atribuído a um Turno alheio; "segundo" sai depois.
+    concluir(&mut h, 2);
+    iniciar(&mut h, 3);
+    concluir(&mut h, 4);
+    iniciar(&mut h, 5);
+    let Comando::EnviarPedido {
+        comando, thread, ..
+    } = h.state().transporte().comandos_enviados()[0].clone()
+    else {
+        panic!("esperava EnviarPedido");
+    };
+    h.state_mut()
+        .transporte_mut()
+        .empurrar_recusa(agi_protocolo::PedidoRecusado {
+            recusado: comando,
+            thread,
+            motivo: "ocupada".into(),
+        });
+    h.run();
+    let t = h.state().estado().thread_ativa().expect("ativa");
+    assert_eq!(t.fila[0].texto, "primeiro");
+    assert_eq!(t.turnos[1].pedido, None);
+    assert_eq!(t.turnos[2].pedido.as_deref(), Some("segundo"));
+}
+
+#[test]
+fn controles_de_modelo_e_esforco_definem_o_pedido() {
+    let mut h = criar_harness();
+    h.get_by_role_and_label(Role::TextInput, "Modelo").click();
+    h.run();
+    h.get_by_role_and_label(Role::TextInput, "Modelo")
+        .type_text("opus");
+    h.run();
+    h.get_by_role_and_label(Role::ComboBox, "Esforço").click();
+    h.run();
+    h.get_by_label("high").click();
+    h.run();
+    let comando = enviar_um_pedido(&mut h);
+    assert!(
+        matches!(&comando, Comando::EnviarPedidoConfigurado { modelo: Some(m), esforco: Some(agi_protocolo::Esforco::High), .. } if m == "opus"),
+        "{comando:?}"
+    );
+}

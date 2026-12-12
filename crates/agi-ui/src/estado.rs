@@ -6,6 +6,7 @@
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use agi_protocolo::{
     AprovacaoId, Comando, ComandoId, CorpoEvento, Decisao, Evento, Sequencia, ThreadId,
@@ -159,30 +160,43 @@ pub struct TurnoUi {
 /// Pedido local ainda editável, com as opções escolhidas no envio.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PedidoNaFila {
+    /// Identidade na tela: a posição muda quando a Fila anda, o id não.
+    #[serde(skip, default = "proximo_id_de_fila")]
+    pub(crate) id: u64,
     pub texto: String,
     pub modelo: Option<String>,
     pub esforco: Option<agi_protocolo::Esforco>,
 }
 
+fn proximo_id_de_fila() -> u64 {
+    static PROXIMO: AtomicU64 = AtomicU64::new(0);
+    PROXIMO.fetch_add(1, Ordering::Relaxed)
+}
+
 impl PedidoNaFila {
+    pub(crate) fn novo(
+        texto: String,
+        modelo: Option<String>,
+        esforco: Option<agi_protocolo::Esforco>,
+    ) -> Self {
+        Self {
+            id: proximo_id_de_fila(),
+            texto,
+            modelo,
+            esforco,
+        }
+    }
+
     /// Conteúdo de um comando de envio; `None` para os demais comandos.
     pub(crate) fn do_comando(comando: &Comando) -> Option<Self> {
         match comando {
-            Comando::EnviarPedido { texto, .. } => Some(Self {
-                texto: texto.clone(),
-                modelo: None,
-                esforco: None,
-            }),
+            Comando::EnviarPedido { texto, .. } => Some(Self::novo(texto.clone(), None, None)),
             Comando::EnviarPedidoConfigurado {
                 texto,
                 modelo,
                 esforco,
                 ..
-            } => Some(Self {
-                texto: texto.clone(),
-                modelo: modelo.clone(),
-                esforco: *esforco,
-            }),
+            } => Some(Self::novo(texto.clone(), modelo.clone(), *esforco)),
             _ => None,
         }
     }
@@ -211,15 +225,28 @@ pub struct EstadoThread {
     pub fila: VecDeque<PedidoNaFila>,
     pub fila_pausada: bool,
     pub(crate) envio: Option<Comando>,
-    /// Último envio atribuído a um **Turno** (índice em `turnos`). Uma recusa
-    /// posterior revela que o Turno era de outro pedido.
-    envio_atribuido: Option<(Comando, usize)>,
+    /// Envios recentes já atribuídos a um **Turno** (índice em `turnos`).
+    /// `TurnoIniciado` não diz de qual pedido veio: uma recusa posterior
+    /// revela que o Turno era de outro.
+    envios_atribuidos: VecDeque<(Comando, usize)>,
     pub pedidos_aguardando_inicio: VecDeque<String>,
     pub rascunho: String,
     pub ultima_atividade_seq: Sequencia,
 }
 
 impl EstadoThread {
+    /// Associa o envio em voo ao **Turno** prestes a ser criado.
+    fn atribuir_envio(&mut self) {
+        const RECENTES: usize = 16;
+        if let Some(comando) = self.envio.take() {
+            self.envios_atribuidos
+                .push_back((comando, self.turnos.len()));
+            if self.envios_atribuidos.len() > RECENTES {
+                self.envios_atribuidos.pop_front();
+            }
+        }
+    }
+
     fn nova(id: ThreadId, projeto: ProjetoId) -> Self {
         Self {
             id,
@@ -229,7 +256,7 @@ impl EstadoThread {
             fila: VecDeque::new(),
             fila_pausada: false,
             envio: None,
-            envio_atribuido: None,
+            envios_atribuidos: VecDeque::new(),
             pedidos_aguardando_inicio: VecDeque::new(),
             rascunho: String::new(),
             ultima_atividade_seq: Sequencia(0),
@@ -394,6 +421,7 @@ pub struct EstadoApp {
     aprovacoes_conhecidas: HashMap<AprovacaoId, ThreadId>,
     prefixo_comando: String,
     contador_comando: u64,
+    prefixo_thread: String,
     contador_thread_local: u64,
 }
 
@@ -427,8 +455,9 @@ impl EstadoApp {
             esforco: None,
             decisoes_em_voo: BTreeMap::new(),
             aprovacoes_conhecidas: HashMap::new(),
-            prefixo_comando: format!("ui-{}", std::process::id()),
+            prefixo_comando: format!("ui-{}", sessao_unica()),
             contador_comando: 0,
+            prefixo_thread: format!("local-{}", sessao_unica()),
             contador_thread_local: 0,
         }
     }
@@ -497,7 +526,10 @@ impl EstadoApp {
         }
         let id = loop {
             self.contador_thread_local += 1;
-            let candidato = ThreadId(format!("local-{}", self.contador_thread_local));
+            let candidato = ThreadId(format!(
+                "{}-{}",
+                self.prefixo_thread, self.contador_thread_local
+            ));
             if !self.threads.contains_key(&candidato) {
                 break candidato;
             }
@@ -639,7 +671,7 @@ impl EstadoApp {
         match corpo {
             CorpoEvento::TurnoIniciado => {
                 if let Some(t) = self.threads.get_mut(&thread_id) {
-                    t.envio_atribuido = t.envio.take().map(|c| (c, t.turnos.len()));
+                    t.atribuir_envio();
                     let pedido = t.pedidos_aguardando_inicio.pop_front();
                     let numero = t.turnos.len() as u64 + 1;
                     t.turnos.push(TurnoUi {
@@ -764,11 +796,8 @@ impl EstadoApp {
             None => self.criar_thread_local(None),
         };
         let t = self.threads.get_mut(&thread_id)?;
-        t.fila.push_back(PedidoNaFila {
-            texto: texto_limpo.to_owned(),
-            modelo,
-            esforco,
-        });
+        t.fila
+            .push_back(PedidoNaFila::novo(texto_limpo.to_owned(), modelo, esforco));
         t.rascunho.clear();
         if self.thread_ativa.as_ref() == Some(&thread_id) {
             self.rascunho_inicial.clear();
@@ -786,7 +815,12 @@ impl EstadoApp {
         let comando = if let Some(c) = t.envio.take_if(|c| eh_este(c)) {
             t.pedidos_aguardando_inicio.pop_back();
             c
-        } else if let Some((c, turno)) = t.envio_atribuido.take_if(|(c, _)| eh_este(c)) {
+        } else if let Some((c, turno)) = t
+            .envios_atribuidos
+            .iter()
+            .position(|(c, _)| eh_este(c))
+            .and_then(|i| t.envios_atribuidos.remove(i))
+        {
             // O Turno que começou era de outro cliente ou de uma retomada.
             if let Some(turno) = t.turnos.get_mut(turno) {
                 turno.pedido = None;
@@ -816,6 +850,7 @@ impl EstadoApp {
             texto,
             modelo,
             esforco,
+            ..
         } = t.fila.pop_front()?;
         let texto_limpo = texto.trim();
         t.pedidos_aguardando_inicio
@@ -955,13 +990,22 @@ impl EstadoApp {
     }
 }
 
+/// Distingue execuções da UI: Threads e comandos ficam no histórico do daemon,
+/// e só o PID se repete entre execuções.
+fn sessao_unica() -> String {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    format!("{nanos:x}-{:x}", std::process::id())
+}
+
 fn turno_ativo_ou_novo(thread: &mut EstadoThread) -> &mut TurnoUi {
     let precisa_novo = !thread
         .turnos
         .last()
         .is_some_and(|t| matches!(t.estado, EstadoTurno::EmAndamento { .. }));
     if precisa_novo {
-        thread.envio_atribuido = thread.envio.take().map(|c| (c, thread.turnos.len()));
+        thread.atribuir_envio();
         let pedido = thread.pedidos_aguardando_inicio.pop_front();
         let numero = thread.turnos.len() as u64 + 1;
         thread.turnos.push(TurnoUi {

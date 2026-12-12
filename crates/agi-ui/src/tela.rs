@@ -99,7 +99,7 @@ impl<T: TransporteDaemon> AppUi<T> {
                 self.filas = Some(arquivo);
             }
             Err(e) => self.estado.registrar_aviso(format!(
-                "Não foi possível restaurar as filas. Arquivo preservado: {e}"
+                "Não foi possível restaurar as filas. O arquivo foi preservado e novos pedidos na Fila não serão salvos: {e}"
             )),
         }
     }
@@ -194,13 +194,6 @@ impl<T: TransporteDaemon> AppUi<T> {
     /// Processa novidades do daemon, atalhos e desenha todos os painéis.
     pub fn desenhar(&mut self, ctx: &egui::Context) {
         self.processar_transporte();
-        if self.estado.conectado() {
-            for id in self.estado.ordem_threads.clone() {
-                if let Some(cmd) = self.estado.proximo_da_fila(&id) {
-                    self.despachar(&cmd);
-                }
-            }
-        }
         self.processar_atalhos(ctx);
 
         self.desenhar_barra_superior(ctx);
@@ -209,15 +202,17 @@ impl<T: TransporteDaemon> AppUi<T> {
         }
         self.desenhar_compositor(ctx);
         self.desenhar_painel_central(ctx);
-        // Inclui a edição do compositor deste quadro na decisão de reinício.
+        // Depois da tela: os cliques e edições deste quadro valem para a Fila
+        // que o usuário estava vendo.
+        self.despachar_filas(ctx);
         if let Some(filas) = &mut self.filas
             && let Err(e) = filas.salvar_se_mudou(&self.estado)
         {
             self.estado.registrar_aviso(format!(
-                "Falha ao salvar as filas. Pedidos mantidos apenas em memória: {e}"
+                "Falha ao salvar as filas. Pedidos mantidos apenas em memória até a próxima mudança: {e}"
             ));
-            self.filas = None;
         }
+        // Inclui a edição do compositor deste quadro na decisão de reinício.
         self.atualizacoes.desenhar(ctx, &self.estado);
         if self.editor_atalhos.aberto {
             self.desenhar_editor_atalhos(ctx);
@@ -344,6 +339,18 @@ impl<T: TransporteDaemon> AppUi<T> {
             .preparar_envio_configurado(thread, &texto, modelo, esforco)
         {
             self.despachar(&cmd);
+        }
+    }
+
+    fn despachar_filas(&mut self, ctx: &egui::Context) {
+        if !self.estado.conectado() {
+            return;
+        }
+        for id in self.estado.ordem_threads.clone() {
+            if let Some(cmd) = self.estado.proximo_da_fila(&id) {
+                self.despachar(&cmd);
+                ctx.request_repaint();
+            }
         }
     }
 
@@ -1069,7 +1076,7 @@ fn desenhar_fila(ui: &mut egui::Ui, t: &mut EstadoThread) {
     let mut remover = None;
     let n = t.fila.len();
     for (i, pedido) in t.fila.iter_mut().enumerate() {
-        ui.push_id((&t.id.0, i), |ui| {
+        ui.push_id((&t.id.0, pedido.id), |ui| {
             ui.small(format!(
                 "{} · {}",
                 pedido.modelo.as_deref().unwrap_or("Modelo padrão"),

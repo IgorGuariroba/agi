@@ -800,6 +800,9 @@ async fn pedido_que_nao_inicia_turno_devolve_recusa_so_ao_remetente() {
         decodificar::<agi_protocolo::PedidoRecusado>(&linha).expect("recusa válida")
     };
 
+    let mut outra = daemon.conectar().await;
+    outra.assinar(0).await;
+
     // Sem assinatura, só as recusas chegam: a primeira resposta é a do c2.
     ui.enviar(&pedir("c1", "t1")).await;
     ui.enviar(&pedir("c2", "t1")).await;
@@ -814,6 +817,14 @@ async fn pedido_que_nao_inicia_turno_devolve_recusa_so_ao_remetente() {
     let r = recusa(&mut ui).await;
     assert_eq!(r.recusado, ComandoId("c3".into()));
     assert_eq!(daemon.publicador.ultima().await, ultima);
+
+    // A outra conexão recebe só os eventos do Turno do c1, nenhuma recusa.
+    assert_eq!(outra.receber().await.corpo, CorpoEvento::TurnoIniciado);
+    for _ in 1..ultima.0 {
+        outra.receber().await;
+    }
+    let extra = tokio::time::timeout(Duration::from_millis(200), outra.linhas.next_line()).await;
+    assert!(extra.is_err(), "linha inesperada: {extra:?}");
     daemon.derrubar().await;
 }
 

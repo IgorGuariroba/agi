@@ -60,7 +60,8 @@ impl ArquivoFilas {
         Ok(())
     }
 
-    /// Salva somente quando o conteúdo das filas mudou.
+    /// Salva somente quando o conteúdo das filas mudou. Após uma falha, só tenta
+    /// de novo na próxima mudança, para não repetir o erro a cada quadro.
     pub fn salvar_se_mudou(&mut self, estado: &EstadoApp) -> io::Result<()> {
         let mut filas: Vec<FilaPersistida> = estado
             .threads
@@ -81,12 +82,12 @@ impl ArquivoFilas {
             if self.ultimo_estado.as_deref() == Some(&[][..]) {
                 return Ok(());
             }
+            self.ultimo_estado = Some(Vec::new());
             match fs::remove_file(&self.caminho) {
                 Ok(()) => {}
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {}
                 Err(e) => return Err(e),
             }
-            self.ultimo_estado = Some(Vec::new());
             return Ok(());
         }
 
@@ -95,6 +96,7 @@ impl ArquivoFilas {
         if self.ultimo_estado.as_ref() == Some(&bytes) {
             return Ok(());
         }
+        self.ultimo_estado = Some(bytes.clone());
         let parent = self
             .caminho
             .parent()
@@ -129,9 +131,7 @@ impl ArquivoFilas {
         if resultado.is_err() {
             let _ = fs::remove_file(&temporario);
         }
-        resultado?;
-        self.ultimo_estado = Some(bytes);
-        Ok(())
+        resultado
     }
 }
 
@@ -151,11 +151,11 @@ mod testes {
         let mut origem = EstadoApp::new();
         let id = origem.criar_thread_local(None);
         let thread = origem.threads.get_mut(&id).expect("operação de fila");
-        thread.fila.push_back(PedidoNaFila {
-            texto: "pedido".into(),
-            modelo: Some("m".into()),
-            esforco: Some(Esforco::High),
-        });
+        thread.fila.push_back(PedidoNaFila::novo(
+            "pedido".into(),
+            Some("m".into()),
+            Some(Esforco::High),
+        ));
         thread.fila_pausada = false;
         let mut arquivo = ArquivoFilas::novo(caminho.clone());
         arquivo.salvar_se_mudou(&origem).expect("operação de fila");
@@ -169,6 +169,8 @@ mod testes {
         assert_eq!(thread.fila.len(), 1);
         assert!(thread.fila_pausada);
         assert_eq!(thread.fila[0].texto, "pedido");
+        assert_eq!(thread.fila[0].modelo.as_deref(), Some("m"));
+        assert_eq!(thread.fila[0].esforco, Some(Esforco::High));
         fs::remove_file(caminho).expect("operação de fila");
     }
 
@@ -185,11 +187,7 @@ mod testes {
             .get_mut(&id)
             .expect("thread")
             .fila
-            .push_back(PedidoNaFila {
-                texto: "x".into(),
-                modelo: None,
-                esforco: None,
-            });
+            .push_back(PedidoNaFila::novo("x".into(), None, None));
         ArquivoFilas::novo(caminho.clone())
             .salvar_se_mudou(&estado)
             .expect("grava");
@@ -207,13 +205,10 @@ mod testes {
             .get_mut(&id)
             .expect("operação de fila")
             .fila
-            .push_back(PedidoNaFila {
-                texto: "x".into(),
-                modelo: None,
-                esforco: None,
-            });
+            .push_back(PedidoNaFila::novo("x".into(), None, None));
         let mut arquivo = ArquivoFilas::novo(caminho.clone());
         arquivo.salvar_se_mudou(&estado).expect("operação de fila");
+        assert!(caminho.exists());
         estado
             .threads
             .get_mut(&id)
