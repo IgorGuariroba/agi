@@ -1,3 +1,4 @@
+use super::Icone;
 use crate::estado::EstadoApp;
 use eframe::egui;
 use std::path::{Path, PathBuf};
@@ -102,6 +103,7 @@ fn isolar(pasta: &Path, copia: &Path) -> Result<(), String> {
 #[derive(Debug, Default)]
 pub(super) struct Projetos {
     pub aberto: bool,
+    mostrar_pasta: bool,
     pasta: String,
     copia: String,
     origem: Option<PathBuf>,
@@ -123,8 +125,16 @@ fn executar<T: Send + 'static>(
     rx
 }
 impl Projetos {
+    pub fn botao_pasta(&mut self, ui: &mut egui::Ui) {
+        if Icone::Pasta
+            .controle(ui, "Abrir projeto", true, self.mostrar_pasta)
+            .clicked()
+        {
+            self.mostrar_pasta = !self.mostrar_pasta;
+        }
+    }
     pub fn abrir(&mut self, ui: &mut egui::Ui, app: &mut EstadoApp) {
-        ui.collapsing("Abrir projeto", |ui| {
+        if self.mostrar_pasta {
             ui.add(egui::TextEdit::singleline(&mut self.pasta).hint_text("/caminho/do/projeto"));
             if ui.button("Abrir em nova Thread").clicked() {
                 match std::fs::canonicalize(&self.pasta) {
@@ -132,12 +142,13 @@ impl Projetos {
                         app.abrir_projeto(pasta);
                         app.busca.clear();
                         self.pasta.clear();
+                        self.mostrar_pasta = false;
                         self.aberto = true;
                     }
                     _ => app.registrar_aviso("Escolha uma pasta existente."),
                 }
             }
-        });
+        }
     }
     fn isolamento(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, pasta: &Path) {
         ui.collapsing("Thread isolada", |ui| {
@@ -171,64 +182,98 @@ impl Projetos {
             self.origem = None;
             return;
         }
-        egui::SidePanel::right("ambiente")
-            .default_width(310.)
-            .show(ctx, |ui| {
-                ui.heading("Ambiente local");
-                let Some(t) = app.thread_ativa() else {
-                    ui.weak("Selecione uma Thread.");
-                    return;
-                };
-                ui.collapsing(format!("Contexto · {} turnos", t.turnos.len()), |ui| {
-                    ui.weak("Últimos pedidos da Thread");
-                    for turno in t.turnos.iter().rev().take(3) {
-                        if let Some(pedido) = &turno.pedido {
-                            ui.label(format!(
-                                "#{} · {}",
-                                turno.numero,
-                                pedido.chars().take(100).collect::<String>()
-                            ));
-                        }
-                    }
-                });
-                if let Some((entrada, saida)) = t.turnos.last().and_then(|turno| turno.uso) {
-                    ui.label(format!("Tokens · {entrada} entrada · {saida} saída"));
-                } else {
-                    ui.weak("Uso ainda não informado pelo agente");
+        if ctx.available_rect().width() < 740. {
+            let mut aberto = true;
+            egui::Window::new("Ambiente")
+                .open(&mut aberto)
+                .default_width(290.)
+                .vscroll(true)
+                .show(ctx, |ui| self.conteudo(ui, ctx, app));
+            self.aberto = aberto;
+        } else {
+            egui::SidePanel::right("ambiente")
+                .default_width(260.)
+                .max_width(ctx.available_rect().width() - 460.)
+                .frame(super::visual::lateral(ctx))
+                .show(ctx, |ui| self.conteudo(ui, ctx, app));
+        }
+    }
+    fn conteudo(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, app: &EstadoApp) {
+        ui.horizontal(|ui| {
+            Icone::Computador.mostrar(ui);
+            ui.strong("Ambiente local");
+        });
+        ui.separator();
+        let Some(t) = app.thread_ativa() else {
+            ui.weak("Selecione uma Thread.");
+            return;
+        };
+        ui.collapsing(format!("Contexto · {} turnos", t.turnos.len()), |ui| {
+            ui.weak("Últimos pedidos da Thread");
+            for turno in t.turnos.iter().rev().take(3) {
+                if let Some(pedido) = &turno.pedido {
+                    ui.label(format!(
+                        "#{} · {}",
+                        turno.numero,
+                        pedido.chars().take(100).collect::<String>()
+                    ));
                 }
-                let Some(pasta) = app
-                    .projetos
-                    .iter()
-                    .find(|p| p.id == t.projeto)
-                    .and_then(|p| p.caminho.clone())
-                else {
-                    ui.weak("Pasta padrão do daemon. Abra um projeto para consultar o Git.");
-                    return;
-                };
-                ui.label(pasta.display().to_string());
-                self.isolamento(ui, ctx, &pasta);
-                ui.separator();
+            }
+        });
+        if let Some((entrada, saida)) = t.turnos.last().and_then(|turno| turno.uso) {
+            ui.label(format!("Tokens · {entrada} entrada · {saida} saída"));
+        } else {
+            ui.weak("Uso ainda não informado pelo agente");
+        }
+        let Some(pasta) = app
+            .projetos
+            .iter()
+            .find(|p| p.id == t.projeto)
+            .and_then(|p| p.caminho.clone())
+        else {
+            ui.weak("Pasta padrão do daemon. Abra um projeto para consultar o Git.");
+            return;
+        };
+        ui.label(pasta.display().to_string());
+        self.isolamento(ui, ctx, &pasta);
+        ui.separator();
+        let atualizar = ui
+            .horizontal(|ui| {
+                Icone::Git.mostrar(ui);
                 ui.strong("Mudanças no Projeto");
-                let atualizado = (!t.turno_em_andamento()).then_some(t.ultima_atividade_seq);
-                if ui.button("Atualizar Git").clicked()
-                    || self.origem.as_ref() != Some(&pasta)
-                    || (atualizado.is_some() && atualizado != self.concluido)
-                {
-                    self.concluido = atualizado;
-                    self.origem = Some(pasta.clone());
-                    self.resultado.clear();
-                    self.consulta = Some(executar(ctx, move || consultar(&pasta)));
-                }
-                if let Some(res) = self.consulta.as_ref().and_then(|rx| rx.try_recv().ok()) {
-                    self.resultado = res.unwrap_or_else(|e| e);
-                    self.consulta = None;
-                }
-                if self.consulta.is_some() {
-                    ui.spinner();
-                }
-                egui::ScrollArea::both().show(ui, |ui| {
-                    ui.monospace(&self.resultado);
-                });
-            });
+                Icone::Atualizar.botao(ui, "Atualizar Git").clicked()
+            })
+            .inner;
+        let atualizado = (!t.turno_em_andamento()).then_some(t.ultima_atividade_seq);
+        if atualizar
+            || self.origem.as_ref() != Some(&pasta)
+            || (atualizado.is_some() && atualizado != self.concluido)
+        {
+            self.concluido = atualizado;
+            self.origem = Some(pasta.clone());
+            self.resultado.clear();
+            self.consulta = Some(executar(ctx, move || consultar(&pasta)));
+        }
+        if let Some(res) = self.consulta.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            self.resultado = res.unwrap_or_else(|e| e);
+            self.consulta = None;
+        }
+        if self.consulta.is_some() {
+            ui.spinner();
+        }
+        egui::ScrollArea::both().show(ui, |ui| {
+            for linha in self.resultado.lines() {
+                let cor = if linha.starts_with("## ") {
+                    ui.visuals().hyperlink_color
+                } else if linha.starts_with('+') {
+                    egui::Color32::from_rgb(103, 194, 157)
+                } else if linha.starts_with('-') {
+                    ui.visuals().error_fg_color
+                } else {
+                    ui.visuals().text_color()
+                };
+                ui.colored_label(cor, linha.strip_prefix("## ").unwrap_or(linha));
+            }
+        });
     }
 }

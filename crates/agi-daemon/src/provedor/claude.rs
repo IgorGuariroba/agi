@@ -165,7 +165,7 @@ impl Provedor for Claude {
             por_request_id: HashMap::new(),
             ordem_pendentes: Vec::new(),
         };
-        tokio::spawn(ator.executar(stdout, pedido.texto));
+        tokio::spawn(ator.executar(stdout, pedido.texto, pedido.anexos));
         Ok(Turno::novo(tx_comandos, rx_eventos))
     }
 }
@@ -213,8 +213,13 @@ struct AtorClaude {
 }
 
 impl AtorClaude {
-    async fn executar(mut self, stdout: ChildStdout, texto_inicial: String) {
-        if let Err(e) = self.enviar_handshake(&texto_inicial).await
+    async fn executar(
+        mut self,
+        stdout: ChildStdout,
+        texto_inicial: String,
+        anexos: Vec<agi_protocolo::Anexo>,
+    ) {
+        if let Err(e) = self.enviar_handshake(&texto_inicial, &anexos).await
             && e.kind() != std::io::ErrorKind::BrokenPipe
         {
             self.falhar_com_motivo(format!("falha ao enviar pedido inicial ao CLI: {e}"))
@@ -256,7 +261,11 @@ impl AtorClaude {
         }
     }
 
-    async fn enviar_handshake(&mut self, texto: &str) -> std::io::Result<()> {
+    async fn enviar_handshake(
+        &mut self,
+        texto: &str,
+        anexos: &[agi_protocolo::Anexo],
+    ) -> std::io::Result<()> {
         let init = json!({
             "type": "control_request",
             "request_id": REQUEST_ID_INIT,
@@ -266,7 +275,7 @@ impl AtorClaude {
             "type": "user",
             "message": {
                 "role": "user",
-                "content": texto
+                "content": super::conteudo_claude(texto,anexos)
             }
         });
         self.escrever_json(&init).await?;

@@ -163,6 +163,8 @@ pub struct TurnoUi {
 /// Pedido local ainda editável, com as opções escolhidas no envio.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PedidoNaFila {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub anexos: Vec<agi_protocolo::Anexo>,
     #[serde(default)]
     pub destino: Option<agi_protocolo::Destino>,
     /// Identidade na tela: a posição muda quando a Fila anda, o id não.
@@ -186,6 +188,7 @@ impl PedidoNaFila {
     ) -> Self {
         Self {
             id: proximo_id_de_fila(),
+            anexos: vec![],
             destino: None,
             texto,
             modelo,
@@ -196,6 +199,18 @@ impl PedidoNaFila {
     /// Conteúdo de um comando de envio; `None` para os demais comandos.
     pub(crate) fn do_comando(comando: &Comando) -> Option<Self> {
         match comando {
+            Comando::EnviarMultimodal {
+                texto,
+                modelo,
+                esforco,
+                destino,
+                anexos,
+                ..
+            } => Some(Self {
+                destino: destino.clone(),
+                anexos: anexos.clone(),
+                ..Self::novo(texto.clone(), modelo.clone(), *esforco)
+            }),
             Comando::EnviarPedido { texto, .. } => Some(Self::novo(texto.clone(), None, None)),
             Comando::EnviarNoProjeto {
                 texto,
@@ -222,6 +237,9 @@ impl PedidoNaFila {
 pub(crate) const fn id_do_pedido(comando: &Comando) -> Option<(&ComandoId, &ThreadId)> {
     match comando {
         Comando::EnviarPedido {
+            comando, thread, ..
+        }
+        | Comando::EnviarMultimodal {
             comando, thread, ..
         }
         | Comando::EnviarNoProjeto {
@@ -251,6 +269,7 @@ pub struct EstadoThread {
     envios_atribuidos: VecDeque<(Comando, usize)>,
     pub pedidos_aguardando_inicio: VecDeque<String>,
     pub rascunho: String,
+    pub anexos: Vec<std::path::PathBuf>,
     pub ultima_atividade_seq: Sequencia,
 }
 
@@ -280,6 +299,7 @@ impl EstadoThread {
             envios_atribuidos: VecDeque::new(),
             pedidos_aguardando_inicio: VecDeque::new(),
             rascunho: String::new(),
+            anexos: Vec::new(),
             ultima_atividade_seq: Sequencia(0),
         }
     }
@@ -850,8 +870,18 @@ impl EstadoApp {
         modelo: Option<String>,
         esforco: Option<agi_protocolo::Esforco>,
     ) -> Option<Comando> {
+        self.preparar_envio_com_anexos(thread, texto, modelo, esforco, vec![])
+    }
+    pub(crate) fn preparar_envio_com_anexos(
+        &mut self,
+        thread: Option<ThreadId>,
+        texto: &str,
+        modelo: Option<String>,
+        esforco: Option<agi_protocolo::Esforco>,
+        anexos: Vec<agi_protocolo::Anexo>,
+    ) -> Option<Comando> {
         let texto_limpo = texto.trim();
-        if texto_limpo.is_empty() {
+        if texto_limpo.is_empty() && anexos.is_empty() {
             return None;
         }
         let thread_id = match thread.or_else(|| self.thread_ativa.clone()) {
@@ -868,6 +898,7 @@ impl EstadoApp {
             .find(|p| p.id == t.projeto)
             .and_then(|p| p.caminho.clone());
         let mut pedido = PedidoNaFila::novo(texto_limpo.to_owned(), modelo, esforco);
+        pedido.anexos = anexos;
         if pasta.is_some() || t.agente.is_some() {
             pedido.destino = Some(agi_protocolo::Destino {
                 pasta,
@@ -876,6 +907,7 @@ impl EstadoApp {
         }
         t.fila.push_back(pedido);
         t.rascunho.clear();
+        t.anexos.clear();
         if self.thread_ativa.as_ref() == Some(&thread_id) {
             self.rascunho_inicial.clear();
         }
@@ -919,12 +951,13 @@ impl EstadoApp {
         if t.turno_em_andamento() || t.fila_pausada || !t.pedidos_aguardando_inicio.is_empty() {
             return None;
         }
-        if t.fila.front()?.texto.trim().is_empty() {
+        if t.fila.front()?.texto.trim().is_empty() && t.fila.front()?.anexos.is_empty() {
             // Pausa à vista do usuário, em vez de travar os pedidos de trás.
             t.fila_pausada = true;
             return None;
         }
         let PedidoNaFila {
+            anexos,
             destino,
             texto,
             modelo,
@@ -932,11 +965,21 @@ impl EstadoApp {
             ..
         } = t.fila.pop_front()?;
         let texto_limpo = texto.trim();
-        t.pedidos_aguardando_inicio
-            .push_back(texto_limpo.to_owned());
+        let resumo = agi_protocolo::anexo::resumo(texto_limpo, &anexos);
+        t.pedidos_aguardando_inicio.push_back(resumo);
         let thread_id = id.clone();
         let comando = self.proximo_comando_id();
-        if let Some(destino) = destino {
+        if !anexos.is_empty() {
+            Some(Comando::EnviarMultimodal {
+                comando,
+                thread: thread_id,
+                texto: texto_limpo.to_owned(),
+                modelo,
+                esforco,
+                destino,
+                anexos,
+            })
+        } else if let Some(destino) = destino {
             Some(Comando::EnviarNoProjeto {
                 comando,
                 thread: thread_id,

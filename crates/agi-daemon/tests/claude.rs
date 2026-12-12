@@ -100,6 +100,7 @@ emit({{"type": "result", "subtype": "success", "is_error": False, "session_id": 
 
     let mut turno = provedor
         .iniciar_turno(PedidoTurno {
+            anexos: Vec::new(),
             projeto: projeto.clone(),
             texto: "oi claude".into(),
             sessao: None,
@@ -180,6 +181,7 @@ print(json.dumps({"type": "result", "subtype": "success", "is_error": False}), f
     let provedor = Claude::padrao().com_binario(script);
     let mut turno = provedor
         .iniciar_turno(PedidoTurno {
+            anexos: Vec::new(),
             projeto: dir.caminho("."),
             texto: "teste".into(),
             sessao: None,
@@ -221,6 +223,7 @@ print(json.dumps({{"type": "result", "subtype": "success", "is_error": False}}),
     let provedor = Claude::padrao().com_binario(script).com_modelo("haiku");
     let mut turno = provedor
         .iniciar_turno(PedidoTurno {
+            anexos: Vec::new(),
             projeto: dir.caminho("."),
             texto: "continuar".into(),
             sessao: Some(SessaoCliId("ses-anterior".into())),
@@ -247,6 +250,7 @@ print(json.dumps({{"type": "result", "subtype": "success", "is_error": False}}),
     // Sem escolha no pedido, vale o Modelo configurado no Provedor.
     let mut turno = provedor
         .iniciar_turno(PedidoTurno {
+            anexos: Vec::new(),
             projeto: dir.caminho("."),
             texto: "padrão".into(),
             sessao: None,
@@ -315,6 +319,7 @@ print(json.dumps({{"type": "result", "subtype": "success", "is_error": False}}),
     let provedor = Claude::padrao().com_binario(script);
     let mut turno = provedor
         .iniciar_turno(PedidoTurno {
+            anexos: Vec::new(),
             projeto: projeto.clone(),
             texto: "crie criado.txt".into(),
             sessao: None,
@@ -427,6 +432,7 @@ print(json.dumps({{"type": "result", "subtype": "success", "is_error": False}}),
     let provedor = Claude::padrao().com_binario(script);
     let mut turno = provedor
         .iniciar_turno(PedidoTurno {
+            anexos: Vec::new(),
             projeto: projeto.clone(),
             texto: "crie proibido.txt".into(),
             sessao: None,
@@ -497,6 +503,7 @@ if msg.get("request", {{}}).get("subtype") == "interrupt":
     let provedor = Claude::padrao().com_binario(script);
     let mut turno = provedor
         .iniciar_turno(PedidoTurno {
+            anexos: Vec::new(),
             projeto: dir.caminho("."),
             texto: "rode comando".into(),
             sessao: None,
@@ -558,6 +565,7 @@ print(json.dumps({"type": "result", "subtype": "success", "is_error": False}), f
     let provedor = Claude::padrao().com_binario(script);
     let mut turno = provedor
         .iniciar_turno(PedidoTurno {
+            anexos: Vec::new(),
             projeto: dir.caminho("."),
             texto: "teste cancelamento".into(),
             sessao: None,
@@ -622,6 +630,7 @@ time.sleep(30)
         .com_prazo_interrupcao(Duration::from_millis(100));
     let mut turno = provedor
         .iniciar_turno(PedidoTurno {
+            anexos: Vec::new(),
             projeto: dir.caminho("."),
             texto: "trave".into(),
             sessao: None,
@@ -675,6 +684,7 @@ print(json.dumps({{"type": "result", "subtype": "success", "is_error": False}}),
     let provedor = Claude::padrao().com_binario(script);
     let mut turno = provedor
         .iniciar_turno(PedidoTurno {
+            anexos: Vec::new(),
             projeto: dir.caminho("."),
             texto: "teste".into(),
             sessao: None,
@@ -717,6 +727,7 @@ print(json.dumps({
     let provedor = Claude::padrao().com_binario(script);
     let mut turno = provedor
         .iniciar_turno(PedidoTurno {
+            anexos: Vec::new(),
             projeto: dir.caminho("."),
             texto: "falhe".into(),
             sessao: None,
@@ -750,6 +761,7 @@ sys.exit(2)
     let provedor = Claude::padrao().com_binario(script);
     let mut turno = provedor
         .iniciar_turno(PedidoTurno {
+            anexos: Vec::new(),
             projeto: dir.caminho("."),
             texto: "morra".into(),
             sessao: None,
@@ -791,6 +803,7 @@ print("{nao e json valido", flush=True)
     let provedor = Claude::padrao().com_binario(script);
     let mut turno = provedor
         .iniciar_turno(PedidoTurno {
+            anexos: Vec::new(),
             projeto: dir.caminho("."),
             texto: "lixo".into(),
             sessao: None,
@@ -821,6 +834,7 @@ async fn binario_inexistente_falha_ao_iniciar() {
     let dir = DirTemp::novo();
     let provedor = Claude::padrao().com_binario(dir.caminho("nao-existe-claude"));
     let r = provedor.iniciar_turno(PedidoTurno {
+        anexos: Vec::new(),
         projeto: dir.caminho("."),
         texto: "oi".into(),
         sessao: None,
@@ -859,6 +873,7 @@ print(json.dumps({{"type": "result", "subtype": "success", "is_error": False}}),
     let provedor = Claude::padrao().com_binario(script);
     let mut turno = provedor
         .iniciar_turno(PedidoTurno {
+            anexos: Vec::new(),
             projeto: dir.caminho("."),
             texto: "leia".into(),
             sessao: None,
@@ -919,6 +934,7 @@ print(json.dumps({"type": "result", "subtype": "success", "is_error": False}), f
     for _ in 0..2 {
         let mut turno = provedor
             .iniciar_turno(PedidoTurno {
+                anexos: Vec::new(),
                 projeto: dir.caminho("."),
                 texto: "turno".into(),
                 sessao: None,
@@ -995,6 +1011,7 @@ sys.exit(3)
         .com_prazo_interrupcao(Duration::from_millis(200));
     let mut turno = provedor
         .iniciar_turno(PedidoTurno {
+            anexos: Vec::new(),
             projeto: dir.caminho("."),
             texto: "lance neto".into(),
             sessao: None,
@@ -1042,6 +1059,7 @@ time.sleep(30)
         .com_prazo_interrupcao(Duration::from_millis(100));
     let mut turno = provedor
         .iniciar_turno(PedidoTurno {
+            anexos: Vec::new(),
             projeto: dir.caminho("."),
             texto: "trave".into(),
             sessao: None,
@@ -1062,5 +1080,47 @@ time.sleep(30)
     assert!(
         esperar_morte(ler_pid(&pid_neto)).await,
         "ferramenta lançada pelo CLI sobreviveu à interrupção"
+    );
+}
+
+#[tokio::test]
+async fn envia_imagem_documento_e_texto_como_blocos_nativos() {
+    use agi_protocolo::Anexo;
+    let dir = DirTemp::novo();
+    let script = criar_cli_falso(
+        &dir,
+        "claude-anexos",
+        r#"
+import sys, json, base64
+sys.stdin.readline()
+c = json.loads(sys.stdin.readline())["message"]["content"]
+assert c[0] == {"type":"text","text":"analise"}
+assert c[1]["type"] == "image"
+assert c[1]["source"] == {"type":"base64","media_type":"image/png","data":"iVBORw0KGgo="}
+assert c[2]["type"] == "document"
+assert c[2]["source"]["media_type"] == "application/pdf"
+assert base64.b64decode(c[2]["source"]["data"]) == b"%PDF-1.7"
+assert c[3]["type"] == "text" and "conteudo" in c[3]["text"]
+print(json.dumps({"type":"result","subtype":"success","is_error":False}), flush=True)
+"#,
+    );
+    let mut turno = Claude::padrao()
+        .com_binario(script)
+        .iniciar_turno(PedidoTurno {
+            anexos: vec![
+                Anexo::novo("foto.png".into(), b"\x89PNG\r\n\x1a\n").expect("png"),
+                Anexo::novo("doc.pdf".into(), b"%PDF-1.7").expect("pdf"),
+                Anexo::novo("nota.txt".into(), b"conteudo").expect("texto"),
+            ],
+            projeto: dir.caminho("."),
+            texto: "analise".into(),
+            sessao: None,
+            modelo: None,
+            esforco: None,
+        })
+        .expect("inicia");
+    assert_eq!(
+        coletar_todos(&mut turno).await,
+        vec![EventoProvedor::TurnoConcluido]
     );
 }

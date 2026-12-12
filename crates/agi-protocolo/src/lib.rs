@@ -3,6 +3,8 @@
 //! Cada linha é um envelope versionado `{"v":1,"dados":{...}}` terminado em `\n`.
 
 use std::fmt;
+pub mod anexo;
+pub use anexo::Anexo;
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -330,6 +332,15 @@ pub struct Destino {
 pub enum Comando {
     /// Recebe histórico e eventos a partir da sequência informada.
     Assinar { desde: Sequencia },
+    EnviarMultimodal {
+        comando: ComandoId,
+        thread: ThreadId,
+        texto: String,
+        modelo: Option<String>,
+        esforco: Option<Esforco>,
+        destino: Option<Destino>,
+        anexos: Vec<Anexo>,
+    },
     EnviarPedido {
         comando: ComandoId,
         thread: ThreadId,

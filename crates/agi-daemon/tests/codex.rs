@@ -36,6 +36,7 @@ fn projeto(dir: &DirTemp) -> PathBuf {
 
 fn pedido(projeto: PathBuf, texto: &str, sessao: Option<&str>) -> PedidoTurno {
     PedidoTurno {
+        anexos: Vec::new(),
         projeto,
         texto: texto.into(),
         sessao: sessao.map(|id| SessaoCliId(id.into())),
@@ -112,6 +113,10 @@ with open({log:?}, "w") as f:
     assert_eq!(provedor.id(), ProvedorId("codex".into()));
     let mut turno = provedor
         .iniciar_turno(PedidoTurno {
+            anexos: vec![
+                agi_protocolo::Anexo::novo("imagem.png".into(), b"\x89PNG\r\n\x1a\n").expect("png"),
+                agi_protocolo::Anexo::novo("som.wav".into(), b"RIFF1234WAVE").expect("wav"),
+            ],
             modelo: Some("modelo-teste".into()),
             esforco: Some(agi_protocolo::Esforco::High),
             ..pedido(projeto.clone(), "olá", None)
@@ -131,7 +136,11 @@ with open({log:?}, "w") as f:
         && m["params"]["model"] == "modelo-teste"
         && m["params"]["effort"] == "high"
         && m["params"]["threadId"] == "thread-1"
-        && m["params"]["input"][0]["text"] == "olá"));
+        && m["params"]["input"][0]["text"] == "olá"
+        && m["params"]["input"][1]
+            == serde_json::json!({"type":"image","url":"data:image/png;base64,iVBORw0KGgo="})
+        && m["params"]["input"][2]
+            == serde_json::json!({"type":"audio","url":"data:audio/wav;base64,UklGRjEyMzRXQVZF"})));
 }
 
 #[tokio::test]

@@ -148,50 +148,10 @@ async fn tratar(
         } => {
             decidir(turnos, publicador, comando, aprovacao, decisao).await;
         }
-        Comando::EnviarPedido {
-            comando,
-            thread,
-            texto,
-        } => {
-            tratar_pedido(escrita, turnos, comando, thread, texto, (None, None), None).await?;
-        }
-        Comando::EnviarPedidoConfigurado {
-            comando,
-            thread,
-            texto,
-            modelo,
-            esforco,
-        } => {
-            tratar_pedido(
-                escrita,
-                turnos,
-                comando,
-                thread,
-                texto,
-                (modelo, esforco),
-                None,
-            )
-            .await?;
-        }
-        Comando::EnviarNoProjeto {
-            comando,
-            thread,
-            texto,
-            modelo,
-            esforco,
-            destino,
-        } => {
-            tratar_pedido(
-                escrita,
-                turnos,
-                comando,
-                thread,
-                texto,
-                (modelo, esforco),
-                Some(destino),
-            )
-            .await?;
-        }
+        pedido @ (Comando::EnviarMultimodal { .. }
+        | Comando::EnviarPedido { .. }
+        | Comando::EnviarPedidoConfigurado { .. }
+        | Comando::EnviarNoProjeto { .. }) => tratar_pedido(escrita, turnos, pedido).await?,
         Comando::Interromper { thread, .. } => match turnos {
             Some(t) => {
                 if let Err(e) = t.interromper(&thread).await {
@@ -251,15 +211,51 @@ async fn decidir(
 async fn tratar_pedido(
     escrita: &mut OwnedWriteHalf,
     turnos: Option<&Turnos>,
-    comando: agi_protocolo::ComandoId,
-    thread: agi_protocolo::ThreadId,
-    texto: String,
-    opcoes: (Option<String>, Option<agi_protocolo::Esforco>),
-    destino: Option<agi_protocolo::Destino>,
+    pedido: Comando,
 ) -> io::Result<()> {
+    let (comando, thread, texto, modelo, esforco, destino, anexos) = match pedido {
+        Comando::EnviarMultimodal {
+            comando,
+            thread,
+            texto,
+            modelo,
+            esforco,
+            destino,
+            anexos,
+        } => (comando, thread, texto, modelo, esforco, destino, anexos),
+        Comando::EnviarPedido {
+            comando,
+            thread,
+            texto,
+        } => (comando, thread, texto, None, None, None, vec![]),
+        Comando::EnviarPedidoConfigurado {
+            comando,
+            thread,
+            texto,
+            modelo,
+            esforco,
+        } => (comando, thread, texto, modelo, esforco, None, vec![]),
+        Comando::EnviarNoProjeto {
+            comando,
+            thread,
+            texto,
+            modelo,
+            esforco,
+            destino,
+        } => (
+            comando,
+            thread,
+            texto,
+            modelo,
+            esforco,
+            Some(destino),
+            vec![],
+        ),
+        _ => return Err(io::Error::other("Comando não é um pedido.")),
+    };
     let motivo = if let Some(t) = turnos {
         match t
-            .enviar_no_projeto(thread.clone(), texto, opcoes.0, opcoes.1, destino)
+            .enviar_com_anexos(thread.clone(), texto, modelo, esforco, destino, anexos)
             .await
         {
             Ok(()) => return Ok(()),

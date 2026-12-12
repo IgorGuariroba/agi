@@ -25,6 +25,7 @@ fn main() -> eframe::Result {
 }
 
 fn construir_app(ctx: &egui::Context) -> AppUi<TransportePadrao> {
+    agi_ui::tela::visual::fonte(ctx);
     let ctx_despertar = ctx.clone();
     let despertar: Arc<dyn Fn() + Send + Sync> = Arc::new(move || ctx_despertar.request_repaint());
 

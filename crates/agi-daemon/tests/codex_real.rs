@@ -13,6 +13,7 @@ async fn conversa_e_retoma_sessao_real() {
     ] {
         let mut turno = Codex::default()
             .iniciar_turno(PedidoTurno {
+                anexos: Vec::new(),
                 projeto: dir.caminho("."),
                 texto: texto.into(),
                 sessao: sessao.clone(),
