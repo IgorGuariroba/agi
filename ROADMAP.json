@@ -48,7 +48,7 @@
       "titulo": "Marco 2: uso diário",
       "itens": [
         { "id": "M2.1", "titulo": "Barra lateral esquerda: Projetos, Threads, busca, estados", "status": "a_fazer" },
-        { "id": "M2.2", "titulo": "provedor::codex (app-server)", "status": "em_andamento", "depende_de": ["M1.3"] },
+        { "id": "M2.2", "titulo": "provedor::codex (app-server)", "status": "feito", "refs": ["PR #20"], "depende_de": ["M1.3"] },
         { "id": "M2.3", "titulo": "Seletor de Modelo e Esforço", "status": "a_fazer" },
         { "id": "M2.4", "titulo": "Diff do Turno e Mudanças no Projeto", "status": "a_fazer" },
         { "id": "M2.5", "titulo": "Fila visível e editável por Thread", "status": "a_fazer" },
