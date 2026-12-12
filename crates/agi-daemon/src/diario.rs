@@ -109,6 +109,15 @@ const CRIAR_OPCOES_TURNO: &str = "
 
 /// Origem, em `importacoes`, do diário JSON Lines das versões anteriores.
 const ORIGEM_LEGADO: &str = "diario.jsonl";
+const CRIAR_EDICOES_HARNESS: &str = "
+    CREATE TABLE IF NOT EXISTS edicoes_harness (
+        seq INTEGER PRIMARY KEY,
+        problema_id TEXT NOT NULL,
+        registro TEXT NOT NULL
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS edicoes_harness_problema
+        ON edicoes_harness (problema_id, seq);
+";
 
 /// **Modelo** e **Esforço** escolhidos para um **Turno**; `None` usa o padrão
 /// do **Agente**.
@@ -145,6 +154,124 @@ pub struct Diario {
     /// Costura de teste: toda leitura de eventos do banco falha.
     #[cfg(test)]
     pub(crate) falhar_leitura: bool,
+}
+
+/// Tentativa validada de edição de harness, conforme o esquema da ADR 0011.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EdicaoHarness {
+    pub problema_id: String,
+    pub descricao: String,
+    pub edicao_proposta: String,
+    pub justificativa: String,
+    pub resultado_previsto: String,
+    pub resultado_observado: String,
+    pub decisao: String,
+    pub conjunto: String,
+    pub split: String,
+    pub modelo: String,
+    pub timestamp: String,
+}
+
+/// Erro de validação ou persistência de tentativa de harness.
+#[derive(Debug)]
+pub enum ErroEdicaoHarness {
+    Validacao(String),
+    Sqlite(rusqlite::Error),
+    Json(serde_json::Error),
+}
+
+impl fmt::Display for ErroEdicaoHarness {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Validacao(motivo) => write!(f, "registro de harness inválido: {motivo}"),
+            Self::Sqlite(erro) => write!(f, "SQLite do registro de harness: {erro}"),
+            Self::Json(erro) => write!(f, "JSON do registro de harness: {erro}"),
+        }
+    }
+}
+
+impl std::error::Error for ErroEdicaoHarness {}
+
+impl From<rusqlite::Error> for ErroEdicaoHarness {
+    fn from(erro: rusqlite::Error) -> Self {
+        Self::Sqlite(erro)
+    }
+}
+
+impl From<serde_json::Error> for ErroEdicaoHarness {
+    fn from(erro: serde_json::Error) -> Self {
+        Self::Json(erro)
+    }
+}
+
+impl EdicaoHarness {
+    /// Valida os limites do schema JSON e a data civil em UTC.
+    pub fn validar(&self) -> Result<(), ErroEdicaoHarness> {
+        for (nome, valor) in [
+            ("problema_id", &self.problema_id),
+            ("descricao", &self.descricao),
+            ("edicao_proposta", &self.edicao_proposta),
+            ("justificativa", &self.justificativa),
+            ("resultado_previsto", &self.resultado_previsto),
+            ("resultado_observado", &self.resultado_observado),
+            ("conjunto", &self.conjunto),
+            ("modelo", &self.modelo),
+        ] {
+            if valor.trim().is_empty() {
+                return Err(ErroEdicaoHarness::Validacao(format!(
+                    "{nome} deve conter ao menos um caractere não branco"
+                )));
+            }
+        }
+        if !matches!(self.decisao.as_str(), "aceita" | "rejeitada") {
+            return Err(ErroEdicaoHarness::Validacao("decisao inválida".into()));
+        }
+        if !matches!(self.split.as_str(), "evolve" | "held-out") {
+            return Err(ErroEdicaoHarness::Validacao("split inválido".into()));
+        }
+        if !timestamp_utc_valido(&self.timestamp) {
+            return Err(ErroEdicaoHarness::Validacao(
+                "timestamp UTC inválido".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+fn timestamp_utc_valido(valor: &str) -> bool {
+    let bytes = valor.as_bytes();
+    if bytes.len() != 20
+        || bytes[4] != b'-'
+        || bytes[7] != b'-'
+        || bytes[10] != b'T'
+        || bytes[13] != b':'
+        || bytes[16] != b':'
+        || bytes[19] != b'Z'
+    {
+        return false;
+    }
+    let numero =
+        |inicio: usize, fim: usize| valor.get(inicio..fim).and_then(|s| s.parse::<u32>().ok());
+    let (Some(ano), Some(mes), Some(dia), Some(hora), Some(minuto), Some(segundo)) = (
+        numero(0, 4),
+        numero(5, 7),
+        numero(8, 10),
+        numero(11, 13),
+        numero(14, 16),
+        numero(17, 19),
+    ) else {
+        return false;
+    };
+    let bissexto = ano % 4 == 0 && (ano % 100 != 0 || ano % 400 == 0);
+    let dias = match mes {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if bissexto => 29,
+        2 => 28,
+        _ => return false,
+    };
+    (1..=dias).contains(&dia) && hora <= 23 && minuto <= 59 && segundo <= 59
 }
 
 #[derive(Debug)]
@@ -319,6 +446,49 @@ impl From<ErroDecisao> for ErroDiario {
 }
 
 impl Diario {
+    /// Acrescenta uma tentativa validada e devolve sua ordem persistida.
+    pub fn registrar_edicao_harness(
+        &mut self,
+        registro: &EdicaoHarness,
+    ) -> Result<u64, ErroEdicaoHarness> {
+        registro.validar()?;
+        let json = serde_json::to_string(registro)?;
+        self.banco.execute(
+            "INSERT INTO edicoes_harness (problema_id, registro) VALUES (?1, ?2)",
+            params![registro.problema_id, json],
+        )?;
+        u64::try_from(self.banco.last_insert_rowid())
+            .map_err(|_| ErroEdicaoHarness::Validacao("sequência SQLite inválida".into()))
+    }
+
+    /// Lê o histórico em ordem persistida, opcionalmente filtrado por problema.
+    pub fn edicoes_harness(
+        &self,
+        problema_id: Option<&str>,
+    ) -> Result<Vec<(u64, EdicaoHarness)>, ErroEdicaoHarness> {
+        let mut stmt = self.banco.prepare(
+            "SELECT seq, registro FROM edicoes_harness
+             WHERE (?1 IS NULL OR problema_id = ?1) ORDER BY seq",
+        )?;
+        let linhas = stmt.query_map([problema_id], |row| {
+            let seq: i64 = row.get(0)?;
+            let json: String = row.get(1)?;
+            Ok((seq, json))
+        })?;
+        let mut resultado = Vec::new();
+        for linha in linhas {
+            let (seq, json) = linha?;
+            let registro: EdicaoHarness = serde_json::from_str(&json)?;
+            resultado.push((
+                u64::try_from(seq).map_err(|_| {
+                    ErroEdicaoHarness::Validacao("sequência SQLite inválida".into())
+                })?,
+                registro,
+            ));
+        }
+        Ok(resultado)
+    }
+
     /// Diário num SQLite só em memória (testes; nada sobrevive ao processo).
     pub fn em_memoria() -> Result<Self, ErroDiario> {
         let banco = Connection::open_in_memory()?;
@@ -411,6 +581,7 @@ impl Diario {
             tx.pragma_update(None, "user_version", ESQUEMA)?;
         }
         tx.execute_batch(CRIAR_OPCOES_TURNO)?;
+        tx.execute_batch(CRIAR_EDICOES_HARNESS)?;
         if let Some(legado) = legado.as_mut() {
             let (feita, vazio): (bool, bool) = tx.query_row(
                 "SELECT EXISTS (SELECT 1 FROM importacoes WHERE origem = ?1),
@@ -1177,6 +1348,39 @@ mod testes {
             d.guardar_opcoes_turno(&t1(), &opcoes)?;
         }
         assert_eq!(Diario::abrir(&dir.arquivo())?.opcoes_turno(&t1())?, opcoes);
+        Ok(())
+    }
+
+    #[test]
+    fn exemplos_de_registro_harness_validam_conforme_schema()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let valido: EdicaoHarness = serde_json::from_str(include_str!(
+            "../../../docs/exemplos/registro-harness-valido.json"
+        ))?;
+        valido.validar()?;
+        let invalido: EdicaoHarness = serde_json::from_str(include_str!(
+            "../../../docs/exemplos/registro-harness-invalido.json"
+        ))?;
+        assert!(invalido.validar().is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn registro_harness_e_append_only_e_sobrevive_a_reabertura()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = DirTemp::novo("harness");
+        let caminho = dir.arquivo();
+        let registro: EdicaoHarness = serde_json::from_str(include_str!(
+            "../../../docs/exemplos/registro-harness-valido.json"
+        ))?;
+        {
+            let mut diario = Diario::abrir(&caminho)?;
+            assert_eq!(diario.registrar_edicao_harness(&registro)?, 1);
+            assert_eq!(diario.registrar_edicao_harness(&registro)?, 2);
+        }
+        let diario = Diario::abrir(&caminho)?;
+        let historico = diario.edicoes_harness(Some("contexto-sem-criterios"))?;
+        assert_eq!(historico, vec![(1, registro.clone()), (2, registro)]);
         Ok(())
     }
 }
