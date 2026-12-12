@@ -1325,15 +1325,6 @@ fn ferramentas_navega_abas_arquivos_links_paralelo_e_modos() {
     h.get_by_label("Embaixo").click();
     h.run();
 
-    // Abre Chat paralelo, cria conversa paralela e envia pedido em paralelo.
-    h.get_by_label("+").click();
-    h.run();
-    h.get_by_label("Chat paralelo").click();
-    h.run();
-    h.get_by_label("Nova conversa paralela").click();
-    h.run();
-    assert!(h.query_by_label("Enviar em paralelo").is_some());
-
     // Abre menu $ Skills e insere a skill do projeto no rascunho.
     h.get_by_label("$ Skills").click();
     h.run();
@@ -1345,10 +1336,72 @@ fn ferramentas_navega_abas_arquivos_links_paralelo_e_modos() {
             .contains("$revisar")
     );
 
-    // Fecha aba e oculta o painel.
+    // Fecha abas com × e oculta o painel.
+    loop {
+        let clicou = if let Some(fechar) = h.query_all_by_label("×").next() {
+            fechar.click();
+            true
+        } else {
+            false
+        };
+        if !clicou {
+            break;
+        }
+        h.run();
+    }
     h.get_by_label("Ocultar").click();
     h.run();
     assert!(h.query_by_label("Ocultar").is_none());
+}
+
+#[test]
+fn ferramentas_chat_paralelo_e_menu_comandos() {
+    let mut h = criar_harness();
+    let id = h.state_mut().estado_mut().criar_thread_local(None);
+    h.run();
+
+    // Abre Chat paralelo pelo menu / Comandos.
+    h.get_by_label("/ Comandos").click();
+    h.run();
+    h.get_by_label("/paralelo").click();
+    h.run();
+
+    // Cria conversa paralela, escreve rascunho e envia em paralelo.
+    h.get_by_label("Nova conversa paralela").click();
+    h.run();
+    assert!(h.query_by_label("Enviar em paralelo").is_some());
+    let paralela = h
+        .state()
+        .estado()
+        .ordem_threads
+        .iter()
+        .find(|t| **t != id)
+        .unwrap()
+        .clone();
+    h.state_mut()
+        .estado_mut()
+        .threads
+        .get_mut(&paralela)
+        .unwrap()
+        .rascunho = "pedido paralelo".into();
+    h.run();
+    h.get_by_label("Enviar em paralelo").click();
+    h.run();
+    assert_ne!(h.state().transporte().comandos_enviados(), []);
+
+    // Abre e fecha o menu Escolher Thread, depois abre /links.
+    h.get_by_label("Escolher Thread").click();
+    h.run();
+    h.get_by_label("Escolher Thread").click();
+    h.run();
+    h.get_by_label("/ Comandos").click();
+    h.run();
+    h.get_by_label("/links").click();
+    h.run();
+    assert!(
+        h.query_by_label("Os links da conversa aparecerão aqui.")
+            .is_some()
+    );
 }
 
 #[test]
