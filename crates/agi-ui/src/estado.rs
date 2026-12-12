@@ -235,7 +235,7 @@ pub struct EstadoThread {
 }
 
 impl EstadoThread {
-    /// Associa o envio em voo ao **Turno** prestes a ser criado.
+    /// Associa o envio em voo ao **Turno** que será criado em seguida.
     fn atribuir_envio(&mut self) {
         const RECENTES: usize = 16;
         if let Some(comando) = self.envio.take() {
