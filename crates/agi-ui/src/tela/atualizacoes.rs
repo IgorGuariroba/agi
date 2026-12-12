@@ -50,7 +50,18 @@ impl Painel {
             && let Some(resultado) = receber(rx)
         {
             self.cancelando = None;
-            self.erro = resultado.err();
+            self.aberta = true;
+            self.erro = match resultado {
+                Ok(true) => {
+                    self.reinicio_solicitado = false;
+                    None
+                }
+                Ok(false) => Some(
+                    "Não havia agendamento para cancelar. Confira se a instalação já começou."
+                        .into(),
+                ),
+                Err(mensagem) => Some(mensagem),
+            };
         }
     }
 
@@ -315,7 +326,14 @@ mod tests {
 
     #[test]
     fn painel_com_instalacao_isolada_exibe_canais_e_consulta() {
-        let raiz = std::env::temp_dir().join(format!("agi-painel-{}", std::process::id()));
+        let raiz = std::env::temp_dir().join(format!(
+            "agi-painel-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("relógio")
+                .as_nanos()
+        ));
         std::fs::create_dir(&raiz).expect("pasta de teste");
         let base = raiz.clone();
         let controle = Controle::new(move || {

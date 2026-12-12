@@ -176,12 +176,13 @@ impl<T: TransporteDaemon> AppUi<T> {
         self.processar_atalhos(ctx);
 
         self.desenhar_barra_superior(ctx);
-        self.atualizacoes.desenhar(ctx, &self.estado);
         if self.barra_lateral_visivel {
             self.desenhar_barra_lateral(ctx);
         }
         self.desenhar_compositor(ctx);
         self.desenhar_painel_central(ctx);
+        // Inclui a edição do compositor deste quadro na decisão de reinício.
+        self.atualizacoes.desenhar(ctx, &self.estado);
         if self.editor_atalhos.aberto {
             self.desenhar_editor_atalhos(ctx);
         }
