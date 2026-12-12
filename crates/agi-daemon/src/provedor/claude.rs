@@ -160,6 +160,7 @@ impl Provedor for Claude {
             interrompido_pedido: false,
             sessao_atual: None,
             viu_delta_na_mensagem: false,
+            diff: String::new(),
             pendentes: HashMap::new(),
             por_request_id: HashMap::new(),
             ordem_pendentes: Vec::new(),
@@ -205,6 +206,7 @@ struct AtorClaude {
     interrompido_pedido: bool,
     sessao_atual: Option<SessaoCliId>,
     viu_delta_na_mensagem: bool,
+    diff: String,
     pendentes: HashMap<AprovacaoId, AprovacaoRegistrada>,
     por_request_id: HashMap<String, AprovacaoId>,
     ordem_pendentes: Vec<AprovacaoId>,
@@ -329,6 +331,12 @@ impl AtorClaude {
         match tipo {
             "stream_event" => self.tratar_stream_event(&valor).await,
             "assistant" => self.tratar_assistant(&valor).await,
+            "user" => {
+                if let Some(resultado) = valor.get("tool_use_result") {
+                    self.registrar_diff(resultado);
+                }
+                PassoFluxo::Continuar
+            }
             "control_request" => self.tratar_control_request(&valor).await,
             "control_cancel_request" => self.tratar_control_cancel(&valor).await,
             "control_response" => self.tratar_control_response(&valor).await,
@@ -526,7 +534,41 @@ impl AtorClaude {
         PassoFluxo::Continuar
     }
 
+    fn registrar_diff(&mut self, resultado: &Value) {
+        let (Some(arquivo), Some(hunks)) = (
+            resultado["filePath"].as_str(),
+            resultado["structuredPatch"].as_array(),
+        ) else {
+            return;
+        };
+        if hunks.is_empty() || self.diff.len() >= 120_000 {
+            return;
+        }
+        self.diff.extend(arquivo.chars().take(4096));
+        self.diff.push('\n');
+        for hunk in hunks {
+            let Some(linhas) = hunk["lines"].as_array() else {
+                continue;
+            };
+            for linha in linhas.iter().filter_map(Value::as_str) {
+                self.diff.extend(
+                    linha
+                        .chars()
+                        .take(120_000usize.saturating_sub(self.diff.len())),
+                );
+                self.diff.push('\n');
+                if self.diff.len() >= 120_000 {
+                    return;
+                }
+            }
+        }
+    }
+
     async fn tratar_result(&mut self, valor: &Value) {
+        if !self.diff.is_empty() {
+            let diff = std::mem::take(&mut self.diff);
+            let _ = self.emitir(EventoProvedor::Diff(diff)).await;
+        }
         if let Some(uso) = extrair_uso(valor)
             && !self.emitir(EventoProvedor::Uso(uso)).await
         {

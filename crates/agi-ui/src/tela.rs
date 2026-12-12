@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 mod atualizacoes;
+mod projetos;
 use atualizacoes::Painel;
 
 use agi_protocolo::{AprovacaoId, Comando, ComandoId, Decisao, Esforco, ThreadId};
@@ -64,6 +65,7 @@ pub struct AppUi<T: TransporteDaemon> {
     transporte: T,
     atalhos: MapaAtalhos,
     caminho_atalhos: Option<PathBuf>,
+    projetos: projetos::Projetos,
     barra_lateral_visivel: bool,
     foco_pendente: Option<FocoPendente>,
     editor_atalhos: EditorAtalhos,
@@ -82,6 +84,7 @@ impl<T: TransporteDaemon> AppUi<T> {
             transporte,
             atalhos,
             caminho_atalhos,
+            projetos: projetos::Projetos::default(),
             barra_lateral_visivel: true,
             foco_pendente: None,
             editor_atalhos: EditorAtalhos::default(),
@@ -200,6 +203,7 @@ impl<T: TransporteDaemon> AppUi<T> {
         if self.barra_lateral_visivel {
             self.desenhar_barra_lateral(ctx);
         }
+        self.projetos.desenhar(ctx, &mut self.estado);
         self.desenhar_compositor(ctx);
         self.desenhar_painel_central(ctx);
         // Depois da tela: os cliques e edições deste quadro valem para a Fila
@@ -300,7 +304,8 @@ impl<T: TransporteDaemon> AppUi<T> {
             AcaoAtalho::AprovarPendente => self.decidir_aprovacao_ativa(Decisao::Aprovar),
             AcaoAtalho::RecusarPendente => self.decidir_aprovacao_ativa(Decisao::Recusar),
             AcaoAtalho::NovaThread => {
-                self.estado.criar_thread_local(None);
+                self.estado
+                    .criar_thread_local(self.estado.thread_ativa().map(|t| t.projeto.clone()));
                 self.foco_pendente = Some(FocoPendente::Compositor);
             }
             AcaoAtalho::FocarBusca => {
@@ -361,6 +366,7 @@ impl<T: TransporteDaemon> AppUi<T> {
 
     fn despachar(&mut self, cmd: &Comando) {
         if let Comando::EnviarPedido { thread, .. }
+        | Comando::EnviarNoProjeto { thread, .. }
         | Comando::EnviarPedidoConfigurado { thread, .. } = cmd
             && let Some(t) = self.estado.threads.get_mut(thread)
         {
@@ -443,6 +449,7 @@ impl<T: TransporteDaemon> AppUi<T> {
                     self.barra_lateral_visivel = !self.barra_lateral_visivel;
                 }
 
+                ui.toggle_value(&mut self.projetos.aberto, "Ambiente");
                 if ui.button("Atualizações").clicked() {
                     self.atualizacoes.aberta = true;
                 }
@@ -497,13 +504,16 @@ impl<T: TransporteDaemon> AppUi<T> {
                             ))
                             .clicked()
                         {
-                            self.estado.criar_thread_local(None);
+                            self.estado.criar_thread_local(
+                                self.estado.thread_ativa().map(|t| t.projeto.clone()),
+                            );
                             self.foco_pendente = Some(FocoPendente::Compositor);
                         }
                     });
                 });
 
                 ui.add_space(4.0);
+                self.projetos.abrir(ui, &mut self.estado);
                 let rotulo_busca = ui.label("Buscar threads");
                 ui.horizontal(|ui| {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -608,6 +618,35 @@ impl<T: TransporteDaemon> AppUi<T> {
 
     fn opcoes_turno(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_wrapped(|ui| {
+            if let Some(t) = self
+                .estado
+                .thread_ativa
+                .as_ref()
+                .and_then(|id| self.estado.threads.get_mut(id))
+            {
+                use agi_protocolo::Agente;
+                let antes = t.agente;
+                ui.add_enabled_ui(
+                    !t.turno_em_andamento() && t.envio.is_none() && t.fila.is_empty(),
+                    |ui| {
+                        egui::ComboBox::from_label("Agente")
+                            .selected_text(match t.agente {
+                                None => "Padrão",
+                                Some(Agente::Claude) => "Claude",
+                                Some(Agente::Codex) => "Codex",
+                            })
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(&mut t.agente, None, "Padrão");
+                                ui.selectable_value(&mut t.agente, Some(Agente::Claude), "Claude");
+                                ui.selectable_value(&mut t.agente, Some(Agente::Codex), "Codex");
+                            });
+                    },
+                );
+                if antes != t.agente {
+                    self.estado.modelo.clear();
+                    self.estado.esforco = None;
+                }
+            }
             let rotulo = ui.label("Modelo");
             ui.add(
                 egui::TextEdit::singleline(&mut self.estado.modelo)
@@ -953,8 +992,18 @@ fn desenhar_turno(
                 ui.strong(format!("Turno #{}", turno.numero));
                 ui.separator();
                 ui.label(rotulo_estado_turno(&turno.estado));
+                if let Some(agente) = turno.agente {
+                    ui.weak(format!("{agente:?}"));
+                }
             });
 
+            if !turno.diff.is_empty() {
+                ui.collapsing("Diff do Turno", |ui| {
+                    egui::ScrollArea::both().max_height(320.).show(ui, |ui| {
+                        ui.monospace(&turno.diff);
+                    });
+                });
+            }
             if let Some(pedido) = &turno.pedido {
                 ui.add_space(4.0);
                 ui.weak("Você:");

@@ -1,7 +1,7 @@
 {
   "$schema": "./docs/roadmap.schema.json",
   "projeto": "agi",
-  "atualizado_em": "2026-12-11",
+  "atualizado_em": "2026-12-12",
   "legenda": {
     "feito": "Concluído e mergeado na master",
     "em_andamento": "Alguém está trabalhando nisso agora",
@@ -40,22 +40,22 @@
         { "id": "M1.7", "titulo": "Notificação desktop para aprovação pendente com UI fechada", "status": "feito", "refs": ["PR #16"] },
         { "id": "M1.8", "titulo": "Queda do daemon com aprovação pendente + --resume (critério 5)", "status": "feito", "refs": ["ADR 0009", "PR #16"], "depende_de": ["M1.4", "M1.2"] },
         { "id": "M1.9", "titulo": "Unidade systemd de usuário instalável", "status": "feito", "refs": ["ADR 0005", "ADR 0013", "packaging/agi-daemon.service", "scripts/testar_systemd.sh", "PR #21"], "notas": "Unidade instalada e exercitada no systemd de usuário real com nome e dados isolados por scripts/testar_systemd.sh." },
-        { "id": "M1.10", "titulo": "Instalação por comando: install.sh no GitHub Releases, sem sudo, com AGI.desktop e ícone no lançador", "status": "em_andamento", "refs": [".github/workflows/release.yml", "ADR 0013", "packaging/install.sh", "packaging/AGI.desktop", "packaging/empacotar.sh"], "depende_de": ["M1.9"], "notas": "Baixa e verifica o pacote (SHA-256), instala agi-daemon, agi-ui e agi em ~/.local/bin, habilita a unidade systemd de usuário e adiciona AGI ao lançador. Testar numa conta limpa do Omarchy." }
+        {"id": "M1.10", "titulo": "Instalação por comando: install.sh no GitHub Releases, sem sudo, com AGI.desktop e ícone no lançador", "status": "feito", "refs": [".github/workflows/release.yml", "ADR 0013", "packaging/install.sh", "packaging/AGI.desktop", "packaging/empacotar.sh", "PR #26"], "depende_de": ["M1.9"], "notas": "Alfa instalada e removida no Omarchy com usuário temporário isolado por namespace, preservando o SQLite. Serviço systemd de usuário validado separadamente na sessão real."}
       ]
     },
     {
       "id": "M2",
       "titulo": "Marco 2: uso diário",
       "itens": [
-        { "id": "M2.1", "titulo": "Barra lateral esquerda: Projetos, Threads, busca, estados", "status": "a_fazer" },
+        {"id": "M2.1", "titulo": "Barra lateral esquerda: Projetos, Threads, busca, estados", "status": "feito", "refs": ["PR #26"]},
         { "id": "M2.2", "titulo": "provedor::codex (app-server)", "status": "feito", "refs": ["PR #20"], "depende_de": ["M1.3"] },
         { "id": "M2.3", "titulo": "Seletor de Modelo e Esforço", "status": "feito", "refs": ["PR #24"] },
-        { "id": "M2.4", "titulo": "Diff do Turno e Mudanças no Projeto", "status": "a_fazer" },
+        {"id": "M2.4", "titulo": "Diff do Turno e Mudanças no Projeto", "status": "feito", "refs": ["PR #26"]},
         { "id": "M2.5", "titulo": "Fila visível e editável por Thread", "status": "feito", "refs": ["PR #24"] },
-        { "id": "M2.6", "titulo": "Barra lateral direita: Ambiente, branch, uso, contexto", "status": "a_fazer" },
+        {"id": "M2.6", "titulo": "Barra lateral direita: Ambiente, branch, uso, contexto", "status": "feito", "refs": ["PR #26"]},
         { "id": "M2.7", "titulo": "Atalhos de teclado configuráveis", "status": "feito", "refs": ["PR #21", "crates/agi-ui/tests/ui_kittest.rs"] },
-        { "id": "M2.8", "titulo": "Chat paralelo com Thread isolada (worktree opcional)", "status": "a_fazer" },
-        { "id": "M2.9", "titulo": "Troca de Agente na Thread (resumo; fallback do SQLite)", "status": "a_fazer", "refs": ["ADR 0008"] },
+        {"id": "M2.8", "titulo": "Chat paralelo com Thread isolada (worktree opcional)", "status": "feito", "refs": ["PR #26"]},
+        {"id": "M2.9", "titulo": "Troca de Agente na Thread (resumo; fallback do SQLite)", "status": "feito", "refs": ["ADR 0008", "PR #26"]},
         { "id": "M2.10", "titulo": "Geração de texto de apoio: título da Thread e sugestão do próximo prompt, com Modelo configurável (série do Agente ou OpenRouter)", "status": "a_fazer", "refs": ["ADR 0012"], "depende_de": ["M1.5"], "notas": "Modelo padrão e Modelo alternativo (fallback quando o provedor do padrão esgota a cota), Instruções extras para o título, regenerar título e sugestões, sugestões só de leitura (o usuário envia). Chamada de API só para texto de apoio, decidida na ADR 0012." },
         { "id": "M2.11", "titulo": "Atualização pela GUI e por agi atualizar: Configurações → Atualizações, por canal (alfa/estável)", "status": "feito", "refs": ["PR #22", "ADR 0013", "crates/agi-atualizacao"], "depende_de": ["M1.10"], "notas": "Verificar atualizações; Atualizar e reiniciar troca UI e daemon juntos; Atualizar quando terminar se houver Turno em andamento ou aprovação pendente; cópia do banco antes de migração; verifica comunicação UI↔daemon e volta à versão anterior se falhar." }
       ]
@@ -83,7 +83,7 @@
         { "id": "Q.3", "titulo": "cargo-mutants semanal em módulos críticos", "status": "feito", "refs": ["PR #23", "https://github.com/IgorGuariroba/agi/actions/runs/48907076044", ".cargo/mutants.toml", ".github/workflows/mutants.yml", "https://github.com/IgorGuariroba/agi/actions/runs/48903394937"], "notas": "Primeira execução com 90 mutantes detectados e 15 sobreviventes. Os testes de regressão detectaram os 15 em reprodução local isolada." },
         { "id": "Q.4", "titulo": "cargo-fuzz no parser do protocolo", "status": "feito", "refs": ["fuzz", ".github/workflows/fuzz.yml", "PR #16"], "depende_de": ["M1.1"] },
         { "id": "Q.5", "titulo": "Testes de UI com egui_kittest", "status": "feito", "refs": ["PR #16"], "depende_de": ["M1.5"] },
-        { "id": "Q.6", "titulo": "SBOM e cargo-auditable no release", "status": "em_andamento", "refs": [".github/workflows/release.yml", "ADR 0013"], "notas": "Falta a primeira release publicada para conferir SBOM e cargo-auditable." }
+        { "id": "Q.6", "titulo": "SBOM e cargo-auditable no release", "status": "feito", "refs": [".github/workflows/release.yml", "ADR 0013", "https://github.com/IgorGuariroba/agi/releases/tag/v0.1.0-alfa.1"], "notas": "Checksums dos cinco arquivos, três SBOMs CycloneDX 1.5 e seção .dep-v0 dos três binários verificados na primeira alfa." }
       ]
     }
   ]

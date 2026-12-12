@@ -1214,3 +1214,70 @@ print(json.dumps({{"type": "result", "subtype": "success", "is_error": False}}),
     let corpos = esperar_corpos(&publicador, 4).await;
     assert_eq!(corpos[3], CorpoEvento::TurnoConcluido);
 }
+
+#[tokio::test]
+async fn troca_de_agente_usa_apenas_contexto_da_thread_e_pasta_escolhida() {
+    let dir = DirTemp::novo();
+    let pasta = dir.caminho("projeto");
+    std::fs::create_dir(&pasta).expect("pasta");
+    let provedor = Arc::new(ProvedorQueRegistra(std::sync::Mutex::default()));
+    let mut diario = Diario::em_memoria().expect("diário");
+    let thread = ThreadId("a".into());
+    diario
+        .anexar(
+            thread.clone(),
+            CorpoEvento::TurnoNoProjeto {
+                destino: agi_protocolo::Destino {
+                    pasta: Some(pasta.clone()),
+                    agente: Some(agi_protocolo::Agente::Claude),
+                },
+                pedido: "pedido antigo".into(),
+            },
+        )
+        .expect("início");
+    diario
+        .anexar(
+            thread.clone(),
+            CorpoEvento::TextoParcial {
+                texto: "minha resposta".into(),
+            },
+        )
+        .expect("texto");
+    diario
+        .anexar(thread.clone(), CorpoEvento::TurnoConcluido)
+        .expect("fim");
+    diario
+        .anexar(
+            ThreadId("b".into()),
+            CorpoEvento::TextoParcial {
+                texto: "outra conversa".into(),
+            },
+        )
+        .expect("texto");
+    let daemon = DaemonTeste::subir(diario, provedor.clone(), PathBuf::new());
+    let mut ui = daemon.conectar().await;
+    ui.assinar(4).await;
+    ui.enviar(&Comando::EnviarNoProjeto {
+        comando: ComandoId("c".into()),
+        thread,
+        texto: "continuar".into(),
+        modelo: None,
+        esforco: None,
+        destino: agi_protocolo::Destino {
+            pasta: Some(pasta.clone()),
+            agente: None,
+        },
+    })
+    .await;
+    assert!(
+        matches!(ui.receber().await.corpo,CorpoEvento::TurnoNoProjeto{pedido,..} if pedido=="continuar")
+    );
+    assert_eq!(ui.receber().await.corpo, CorpoEvento::TurnoConcluido);
+    let pedido = provedor.0.lock().expect("pedidos")[0].clone();
+    assert_eq!(pedido.projeto, pasta);
+    assert!(pedido.texto.contains("minha resposta"));
+    assert!(!pedido.texto.contains("outra conversa"));
+    assert!(pedido.texto.ends_with("continuar"));
+    ui.fechar().await;
+    daemon.derrubar().await;
+}

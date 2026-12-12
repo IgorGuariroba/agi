@@ -53,6 +53,7 @@ pub enum EventoProvedor {
         aprovacao: AprovacaoId,
     },
     Uso(Uso),
+    Diff(String),
     TurnoConcluido,
     TurnoInterrompido,
     TurnoFalhou {

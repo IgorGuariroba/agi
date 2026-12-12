@@ -1065,3 +1065,45 @@ fn pedido_vazio_que_chega_a_frente_pausa_a_fila_em_vez_de_trava_la() {
     );
     assert!(h.query_by_label("Retomar fila").is_some());
 }
+
+#[test]
+fn ambiente_e_diff_reconstroem_dados_do_turno() {
+    let mut h = criar_harness();
+    for (seq, corpo) in [
+        (
+            1,
+            CorpoEvento::TurnoNoProjeto {
+                destino: agi_protocolo::Destino {
+                    pasta: Some("/tmp".into()),
+                    agente: Some(agi_protocolo::Agente::Claude),
+                },
+                pedido: "Ajustar a lista".into(),
+            },
+        ),
+        (
+            2,
+            CorpoEvento::Diff {
+                texto: "+ item novo".into(),
+            },
+        ),
+        (
+            3,
+            CorpoEvento::Uso {
+                entrada: 12,
+                saida: 7,
+            },
+        ),
+        (4, CorpoEvento::TurnoConcluido),
+    ] {
+        h.state_mut()
+            .transporte_mut()
+            .empurrar_evento(ev(seq, "teste", corpo));
+    }
+    h.run_steps(6);
+    h.get_by_label("Ambiente").click();
+    h.run_steps(6);
+    assert!(h.query_by_label("Tokens · 12 entrada · 7 saída").is_some());
+    h.get_by_label("Diff do Turno").click();
+    h.run_steps(6);
+    assert!(h.query_by_label("+ item novo").is_some());
+}

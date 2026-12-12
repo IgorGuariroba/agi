@@ -621,6 +621,61 @@ impl Diario {
         Sequencia(self.ultima)
     }
 
+    /// Último destino e trecho recente da própria Thread, somente na troca.
+    pub(crate) fn contexto_troca(
+        &self,
+        thread: &ThreadId,
+        atual: &agi_protocolo::Destino,
+    ) -> Result<Option<(agi_protocolo::Destino, String)>, ErroDiario> {
+        use agi_protocolo::Destino;
+        let ate = i64::try_from(self.ultima).map_err(io::Error::other)?;
+        let mut consulta = self.banco.prepare_cached(
+            "SELECT seq, evento FROM eventos WHERE thread=?1 AND seq<=?2
+             AND json_extract(evento,'$.dados.tipo') IN ('turno_iniciado','turno_no_projeto')
+             ORDER BY seq DESC LIMIT 1",
+        )?;
+        let mut eventos = ler_consulta(consulta.query(params![thread.0, ate])?)?;
+        let Some(evento) = eventos.pop() else {
+            return Ok(None);
+        };
+        let anterior = match evento.corpo {
+            CorpoEvento::TurnoNoProjeto { destino, .. } => destino,
+            _ => Destino::default(),
+        };
+        if anterior.pasta.is_some() && anterior.pasta != atual.pasta {
+            return Err(io::Error::other("A pasta de uma Thread existente não pode mudar").into());
+        }
+        if anterior.agente == atual.agente {
+            return Ok(None);
+        }
+        let mut consulta = self.banco.prepare_cached(
+            "SELECT seq, evento FROM eventos WHERE thread=?1 AND seq<=?2
+             AND json_extract(evento,'$.dados.tipo') IN ('texto_parcial','turno_no_projeto')
+             ORDER BY seq DESC LIMIT 6000",
+        )?;
+        let mut linhas = consulta.query(params![thread.0, ate])?;
+        let mut partes = Vec::new();
+        let mut limite = 6000;
+        while let Some(linha) = linhas.next()? {
+            let evento = ler_linha(linha.get(0)?, linha.get_ref(1)?)?;
+            let trecho = match evento.corpo {
+                CorpoEvento::TurnoNoProjeto { pedido, .. } => {
+                    format!("\nUsuário: {pedido}\nAgente: ")
+                }
+                CorpoEvento::TextoParcial { texto } => texto,
+                _ => continue,
+            };
+            let fim = trecho.chars().rev().take(limite).collect::<String>();
+            limite -= fim.chars().count();
+            partes.push(fim.chars().rev().collect::<String>());
+            if limite == 0 {
+                break;
+            }
+        }
+        partes.reverse();
+        Ok(Some((anterior, partes.concat())))
+    }
+
     /// Replay de `Assinar { desde }`: eventos com sequência maior que `seq`,
     /// em ordem, lidos do SQLite, até a última sequência confirmada em
     /// memória ([`Diario::ultima`]). Uma linha que o `INSERT` persistiu mas

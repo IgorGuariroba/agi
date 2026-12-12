@@ -153,6 +153,8 @@ while True:
         emit({{"method":"turn/completed","params":{{"threadId":"thread-s","turn":{{"id":"outro","status":"failed"}}}}}})
         emit({{"method":"item/agentMessage/delta","params":{{"threadId":"thread-s","turnId":"t-s","itemId":"i1","delta":"parte "}}}})
         emit({{"method":"item/agentMessage/delta","params":{{"threadId":"thread-s","turnId":"t-s","itemId":"i1","delta":"final"}}}})
+        emit({{"method":"turn/diff/updated","params":{{"threadId":"thread-s","turnId":"t-s","diff":"+ teste"}}}})
+        emit({{"method":"thread/tokenUsage/updated","params":{{"threadId":"thread-s","turnId":"t-s","tokenUsage":{{"last":{{"inputTokens":5,"outputTokens":2}}}}}}}})
         emit({{"method":"turn/completed","params":{{"threadId":"thread-s","turn":{{"id":"t-s","status":"completed"}}}}}})
 "#
         ),
@@ -166,6 +168,11 @@ while True:
             EventoProvedor::SessaoIdentificada(SessaoCliId("thread-s".into())),
             EventoProvedor::TextoParcial("parte ".into()),
             EventoProvedor::TextoParcial("final".into()),
+            EventoProvedor::Diff("+ teste".into()),
+            EventoProvedor::Uso(agi_daemon::provedor::Uso {
+                tokens_entrada: 5,
+                tokens_saida: 2
+            }),
             EventoProvedor::TurnoConcluido,
         ]
     );

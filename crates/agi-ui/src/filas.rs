@@ -51,6 +51,15 @@ impl ArquivoFilas {
                 continue;
             }
             estado.garantir_thread(&fila.thread);
+            if let Some(destino) = fila.pedidos.first().and_then(|p| p.destino.as_ref()) {
+                if let Some(pasta) = &destino.pasta {
+                    let projeto = estado.incluir_pasta(pasta.clone());
+                    estado.associar_thread_projeto(&fila.thread, projeto);
+                }
+                if let Some(t) = estado.threads.get_mut(&fila.thread) {
+                    t.agente = destino.agente;
+                }
+            }
             if let Some(thread) = estado.threads.get_mut(&fila.thread) {
                 thread.fila = VecDeque::from(fila.pedidos);
                 thread.fila_pausada = !thread.fila.is_empty();

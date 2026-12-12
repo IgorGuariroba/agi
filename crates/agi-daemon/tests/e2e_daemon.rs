@@ -545,9 +545,11 @@ emit({{"type": "result", "subtype": "success", "is_error": False, "session_id": 
     assert_eq!(texto_parcial(&ev6), "ao-vivo-5 ");
     assert_eq!(ev7.seq, Sequencia(7));
     assert_eq!(texto_parcial(&ev7), "ao-vivo-6");
-    assert_eq!(ev8.seq, Sequencia(8));
-    assert_eq!(ev8.corpo, CorpoEvento::TurnoConcluido);
-    recebidos.extend([ev6, ev7, ev8]);
+    conferir_uso(&ev8);
+    let ev9 = ui2.receber().await;
+    assert_eq!(ev9.seq, Sequencia(9));
+    assert_eq!(ev9.corpo, CorpoEvento::TurnoConcluido);
+    recebidos.extend([ev6, ev7, ev8, ev9]);
     ui2.fechar_sem_sobras().await;
 
     let texto_completo: String = recebidos[1..7].iter().map(texto_parcial).collect();
@@ -558,8 +560,8 @@ emit({{"type": "result", "subtype": "success", "is_error": False, "session_id": 
 
     let mut ui3 = daemon.conectar().await;
     ui3.assinar(0).await;
-    let mut replay = Vec::with_capacity(8);
-    for _ in 0..8 {
+    let mut replay = Vec::with_capacity(9);
+    for _ in 0..9 {
         replay.push(ui3.receber().await);
     }
     ui3.fechar_sem_sobras().await;
@@ -1328,4 +1330,15 @@ emit({"type": "result", "subtype": "success", "is_error": False})
     ui.fechar_sem_sobras().await;
     daemon.encerrar().await;
     assert!(!notificacoes.exists(), "notificou com a UI aberta");
+}
+
+fn conferir_uso(ev8: &Evento) {
+    assert_eq!(ev8.seq, Sequencia(8));
+    assert_eq!(
+        ev8.corpo,
+        CorpoEvento::Uso {
+            entrada: 10,
+            saida: 6
+        }
+    );
 }
