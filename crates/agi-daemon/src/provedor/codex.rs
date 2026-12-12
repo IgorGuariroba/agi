@@ -47,16 +47,17 @@ impl Provedor for Codex {
     }
 
     fn iniciar_turno(&self, pedido: PedidoTurno) -> Result<Turno, ErroProvedor> {
-        let mut child = Command::new(&self.executavel)
-            .arg("app-server")
-            .current_dir(&pedido.projeto)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .process_group(0)
-            .kill_on_drop(true)
-            .spawn()
-            .map_err(ErroProvedor::Iniciar)?;
+        let mut child = super::lancar(
+            Command::new(&self.executavel)
+                .arg("app-server")
+                .current_dir(&pedido.projeto)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .process_group(0)
+                .kill_on_drop(true),
+        )
+        .map_err(ErroProvedor::Iniciar)?;
         let stdin = child
             .stdin
             .take()

@@ -314,3 +314,22 @@ impl Drop for GrupoProcessos {
         self.matar();
     }
 }
+
+/// `spawn` com novas tentativas para `ETXTBSY`: um `fork` concorrente (outro
+/// **Turno**, ou o binário recém-gravado por uma atualização) pode ainda
+/// segurar o executável aberto para escrita por alguns milissegundos.
+fn lancar(cmd: &mut tokio::process::Command) -> std::io::Result<tokio::process::Child> {
+    const TENTATIVAS: u32 = 20;
+    let mut tentativa = 1;
+    loop {
+        match cmd.spawn() {
+            Err(e)
+                if e.kind() == std::io::ErrorKind::ExecutableFileBusy && tentativa < TENTATIVAS =>
+            {
+                tentativa += 1;
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            resultado => return resultado,
+        }
+    }
+}

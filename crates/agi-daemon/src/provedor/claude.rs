@@ -185,7 +185,7 @@ enum PassoFluxo {
     Encerrar,
 }
 
-use super::GrupoProcessos;
+use super::{GrupoProcessos, lancar};
 
 struct AtorClaude {
     filho: Child,
@@ -783,25 +783,6 @@ impl AtorClaude {
                 tarefa.abort();
                 String::new()
             }
-        }
-    }
-}
-
-/// `spawn` com novas tentativas para `ETXTBSY`: um `fork` concorrente (outro
-/// **Turno**, ou o binário recém-gravado por uma atualização) pode ainda
-/// segurar o executável aberto para escrita por alguns milissegundos.
-fn lancar(cmd: &mut Command) -> std::io::Result<Child> {
-    const TENTATIVAS: u32 = 20;
-    let mut tentativa = 1;
-    loop {
-        match cmd.spawn() {
-            Err(e)
-                if e.kind() == std::io::ErrorKind::ExecutableFileBusy && tentativa < TENTATIVAS =>
-            {
-                tentativa += 1;
-                std::thread::sleep(Duration::from_millis(10));
-            }
-            resultado => return resultado,
         }
     }
 }
