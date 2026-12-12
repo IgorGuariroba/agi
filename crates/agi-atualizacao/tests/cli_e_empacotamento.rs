@@ -470,7 +470,7 @@ fn binario_cli_agi_executa_versao_canal_status_e_pacote_local_em_ambiente_isolad
         .expect("agi versao");
     assert!(out_ver.status.success());
     let status: StatusInstalacao = serde_json::from_slice(&out_ver.stdout).expect("status json");
-    assert_eq!(status.versao_atual, "0.1.0");
+    assert_eq!(status.versao_atual, env!("CARGO_PKG_VERSION"));
     assert_eq!(
         status
             .atividade_daemon
