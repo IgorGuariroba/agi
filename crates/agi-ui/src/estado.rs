@@ -150,6 +150,9 @@ pub enum EstadoTurno {
 /// Um **Turno** visível na linha do tempo da **Thread**.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TurnoUi {
+    pub uso: Option<(u64, u64)>,
+    pub diff: String,
+    pub agente: Option<agi_protocolo::Agente>,
     pub numero: u64,
     pub pedido: Option<String>,
     pub resposta: String,
@@ -160,6 +163,8 @@ pub struct TurnoUi {
 /// Pedido local ainda editável, com as opções escolhidas no envio.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PedidoNaFila {
+    #[serde(default)]
+    pub destino: Option<agi_protocolo::Destino>,
     /// Identidade na tela: a posição muda quando a Fila anda, o id não.
     #[serde(skip, default = "proximo_id_de_fila")]
     pub(crate) id: u64,
@@ -181,6 +186,7 @@ impl PedidoNaFila {
     ) -> Self {
         Self {
             id: proximo_id_de_fila(),
+            destino: None,
             texto,
             modelo,
             esforco,
@@ -191,6 +197,16 @@ impl PedidoNaFila {
     pub(crate) fn do_comando(comando: &Comando) -> Option<Self> {
         match comando {
             Comando::EnviarPedido { texto, .. } => Some(Self::novo(texto.clone(), None, None)),
+            Comando::EnviarNoProjeto {
+                texto,
+                modelo,
+                esforco,
+                destino,
+                ..
+            } => Some(Self {
+                destino: Some(destino.clone()),
+                ..Self::novo(texto.clone(), modelo.clone(), *esforco)
+            }),
             Comando::EnviarPedidoConfigurado {
                 texto,
                 modelo,
@@ -208,6 +224,9 @@ pub(crate) const fn id_do_pedido(comando: &Comando) -> Option<(&ComandoId, &Thre
         Comando::EnviarPedido {
             comando, thread, ..
         }
+        | Comando::EnviarNoProjeto {
+            comando, thread, ..
+        }
         | Comando::EnviarPedidoConfigurado {
             comando, thread, ..
         } => Some((comando, thread)),
@@ -218,6 +237,7 @@ pub(crate) const fn id_do_pedido(comando: &Comando) -> Option<(&ComandoId, &Thre
 /// Estado completo de uma **Thread** aberta ou observada pelo daemon.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EstadoThread {
+    pub agente: Option<agi_protocolo::Agente>,
     pub id: ThreadId,
     pub projeto: ProjetoId,
     pub titulo: Option<String>,
@@ -252,6 +272,7 @@ impl EstadoThread {
             id,
             projeto,
             titulo: None,
+            agente: None,
             turnos: Vec::new(),
             fila: VecDeque::new(),
             fila_pausada: false,
@@ -667,22 +688,67 @@ impl EstadoApp {
         ResultadoAplicacao::Aplicado
     }
 
+    pub fn abrir_projeto(&mut self, pasta: PathBuf) -> ThreadId {
+        let projeto = self.incluir_pasta(pasta);
+        self.busca.clear();
+        self.filtro_estado = FiltroEstado::Todas;
+        self.criar_thread_local(Some(projeto))
+    }
+
+    pub(crate) fn incluir_pasta(&mut self, pasta: PathBuf) -> ProjetoId {
+        let nome = pasta.display().to_string();
+        let id = ProjetoId(nome.clone());
+        self.registrar_projeto(ProjetoResumo {
+            id: id.clone(),
+            nome,
+            caminho: Some(pasta),
+        });
+        id
+    }
+
+    fn ultimo_turno(&mut self, id: &ThreadId) -> Option<&mut TurnoUi> {
+        self.threads.get_mut(id)?.turnos.last_mut()
+    }
+    fn iniciar_turno(&mut self, id: &ThreadId, dados: Option<(agi_protocolo::Destino, String)>) {
+        if let Some(pasta) = dados.as_ref().and_then(|(d, _)| d.pasta.clone()) {
+            let projeto = self.incluir_pasta(pasta);
+            self.associar_thread_projeto(id, projeto);
+        }
+        if let Some(t) = self.threads.get_mut(id) {
+            t.atribuir_envio();
+            let local = t.pedidos_aguardando_inicio.pop_front();
+            let agente = dados.as_ref().and_then(|(d, _)| d.agente);
+            if dados.is_some() {
+                t.agente = agente;
+            }
+            t.turnos.push(TurnoUi {
+                uso: None,
+                diff: String::new(),
+                agente,
+                numero: t.turnos.len() as u64 + 1,
+                pedido: dados.map(|(_, p)| p).or(local),
+                resposta: String::new(),
+                aprovacoes: Vec::new(),
+                estado: EstadoTurno::EmAndamento {
+                    interrupcao_solicitada: false,
+                },
+            });
+        }
+    }
     fn aplicar_corpo_evento(&mut self, thread_id: ThreadId, corpo: CorpoEvento) {
         match corpo {
-            CorpoEvento::TurnoIniciado => {
-                if let Some(t) = self.threads.get_mut(&thread_id) {
-                    t.atribuir_envio();
-                    let pedido = t.pedidos_aguardando_inicio.pop_front();
-                    let numero = t.turnos.len() as u64 + 1;
-                    t.turnos.push(TurnoUi {
-                        numero,
-                        pedido,
-                        resposta: String::new(),
-                        aprovacoes: Vec::new(),
-                        estado: EstadoTurno::EmAndamento {
-                            interrupcao_solicitada: false,
-                        },
-                    });
+            CorpoEvento::TurnoNoProjeto { destino, pedido } => {
+                self.iniciar_turno(&thread_id, Some((destino, pedido)));
+            }
+            CorpoEvento::TurnoIniciado => self.iniciar_turno(&thread_id, None),
+            CorpoEvento::Uso { entrada, saida } => {
+                if let Some(turno) = self.ultimo_turno(&thread_id) {
+                    turno.uso = Some((entrada, saida));
+                }
+            }
+            CorpoEvento::Diff { texto } => {
+                if let Some(turno) = self.ultimo_turno(&thread_id) {
+                    turno.diff = texto;
                 }
             }
             CorpoEvento::TextoParcial { texto } => {
@@ -796,8 +862,19 @@ impl EstadoApp {
             None => self.criar_thread_local(None),
         };
         let t = self.threads.get_mut(&thread_id)?;
-        t.fila
-            .push_back(PedidoNaFila::novo(texto_limpo.to_owned(), modelo, esforco));
+        let pasta = self
+            .projetos
+            .iter()
+            .find(|p| p.id == t.projeto)
+            .and_then(|p| p.caminho.clone());
+        let mut pedido = PedidoNaFila::novo(texto_limpo.to_owned(), modelo, esforco);
+        if pasta.is_some() || t.agente.is_some() {
+            pedido.destino = Some(agi_protocolo::Destino {
+                pasta,
+                agente: t.agente,
+            });
+        }
+        t.fila.push_back(pedido);
         t.rascunho.clear();
         if self.thread_ativa.as_ref() == Some(&thread_id) {
             self.rascunho_inicial.clear();
@@ -848,6 +925,7 @@ impl EstadoApp {
             return None;
         }
         let PedidoNaFila {
+            destino,
             texto,
             modelo,
             esforco,
@@ -858,7 +936,16 @@ impl EstadoApp {
             .push_back(texto_limpo.to_owned());
         let thread_id = id.clone();
         let comando = self.proximo_comando_id();
-        if modelo.is_none() && esforco.is_none() {
+        if let Some(destino) = destino {
+            Some(Comando::EnviarNoProjeto {
+                comando,
+                thread: thread_id,
+                texto: texto_limpo.to_owned(),
+                modelo,
+                esforco,
+                destino,
+            })
+        } else if modelo.is_none() && esforco.is_none() {
             Some(Comando::EnviarPedido {
                 comando,
                 thread: thread_id,
@@ -1010,6 +1097,9 @@ fn turno_ativo_ou_novo(thread: &mut EstadoThread) -> &mut TurnoUi {
         let pedido = thread.pedidos_aguardando_inicio.pop_front();
         let numero = thread.turnos.len() as u64 + 1;
         thread.turnos.push(TurnoUi {
+            uso: None,
+            diff: String::new(),
+            agente: None,
             numero,
             pedido,
             resposta: String::new(),
@@ -1266,4 +1356,18 @@ mod testes {
         assert_eq!(estado.navegar_thread(1), Some(ThreadId("t2".into())));
         assert_eq!(estado.navegar_thread(1), Some(ThreadId("t1".into())));
     }
+}
+
+#[test]
+fn projeto_e_agente_acompanham_o_pedido() {
+    let mut app = EstadoApp::new();
+    let id = app.abrir_projeto("/tmp".into());
+    app.threads
+        .get_mut(&id)
+        .unwrap_or_else(|| unreachable!())
+        .agente = Some(agi_protocolo::Agente::Codex);
+    let cmd = app.preparar_envio_pedido(Some(id), "teste");
+    assert!(
+        matches!(cmd, Some(Comando::EnviarNoProjeto { destino: d, .. }) if d.pasta == Some("/tmp".into()) && d.agente == Some(agi_protocolo::Agente::Codex))
+    );
 }

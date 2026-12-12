@@ -87,6 +87,7 @@ emit({{"type": "stream_event", "event": {{"type": "content_block_delta", "delta"
 emit({{"type": "stream_event", "event": {{"type": "content_block_delta", "delta": {{"type": "text_delta", "text": "mundo!"}}}}}})
 # Mensagem completa repetindo o mesmo texto do streaming: não pode duplicar.
 emit({{"type": "assistant", "session_id": "ses-1", "message": {{"content": [{{"type": "text", "text": "Olá, mundo!"}}]}}}})
+emit({{"type":"user","tool_use_result":{{"filePath":"a.rs","structuredPatch":[{{"lines":["-a","+b"]}}]}}}})
 emit({{"type": "result", "subtype": "success", "is_error": False, "session_id": "ses-1", "usage": {{"input_tokens": 12, "output_tokens": 7}}}})
 "#,
             meta = log_meta.to_string_lossy(),
@@ -114,6 +115,7 @@ emit({{"type": "result", "subtype": "success", "is_error": False, "session_id": 
             EventoProvedor::SessaoIdentificada(SessaoCliId("ses-1".into())),
             EventoProvedor::TextoParcial("Olá, ".into()),
             EventoProvedor::TextoParcial("mundo!".into()),
+            EventoProvedor::Diff("a.rs\n-a\n+b\n".into()),
             EventoProvedor::Uso(Uso {
                 tokens_entrada: 12,
                 tokens_saida: 7,

@@ -311,6 +311,19 @@ impl Esforco {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Agente {
+    Claude,
+    Codex,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Destino {
+    pub pasta: Option<std::path::PathBuf>,
+    pub agente: Option<Agente>,
+}
+
 /// UI → daemon.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "tipo", rename_all = "snake_case")]
@@ -331,6 +344,15 @@ pub enum Comando {
         modelo: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         esforco: Option<Esforco>,
+    },
+    /// Um daemon antigo deve recusar em vez de executar na pasta padrão.
+    EnviarNoProjeto {
+        comando: ComandoId,
+        thread: ThreadId,
+        texto: String,
+        modelo: Option<String>,
+        esforco: Option<Esforco>,
+        destino: Destino,
     },
     Decidir {
         comando: ComandoId,
@@ -381,6 +403,17 @@ pub struct Evento {
 #[serde(tag = "tipo", rename_all = "snake_case")]
 pub enum CorpoEvento {
     TurnoIniciado,
+    TurnoNoProjeto {
+        destino: Destino,
+        pedido: String,
+    },
+    Uso {
+        entrada: u64,
+        saida: u64,
+    },
+    Diff {
+        texto: String,
+    },
     TextoParcial {
         texto: String,
     },

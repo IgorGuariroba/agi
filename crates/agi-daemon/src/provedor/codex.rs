@@ -293,6 +293,9 @@ impl Ator {
             }
             return;
         }
+        self.notificacao(&msg).await;
+    }
+    async fn notificacao(&mut self, msg: &Value) {
         let Some(method) = msg.get("method").and_then(Value::as_str) else {
             return;
         };
@@ -301,6 +304,28 @@ impl Ator {
             return;
         }
         match method {
+            "turn/diff/updated" => {
+                if let Some(diff) = p["diff"].as_str() {
+                    let _ = self
+                        .tx
+                        .send(EventoProvedor::Diff(diff.chars().take(120_000).collect()))
+                        .await;
+                }
+            }
+            "thread/tokenUsage/updated" => {
+                let uso = &p["tokenUsage"]["last"];
+                if let (Some(tokens_entrada), Some(tokens_saida)) =
+                    (uso["inputTokens"].as_u64(), uso["outputTokens"].as_u64())
+                {
+                    let _ = self
+                        .tx
+                        .send(EventoProvedor::Uso(super::Uso {
+                            tokens_entrada,
+                            tokens_saida,
+                        }))
+                        .await;
+                }
+            }
             "item/agentMessage/delta" => {
                 if let Some(s) = p.get("delta").and_then(Value::as_str) {
                     let _ = self.tx.send(EventoProvedor::TextoParcial(s.into())).await;

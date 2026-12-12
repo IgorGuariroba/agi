@@ -331,7 +331,7 @@ impl DobradorAtividade {
     pub fn aplicar(&mut self, evento: &Evento) {
         self.ultima_sequencia = self.ultima_sequencia.max(evento.seq.0);
         match &evento.corpo {
-            CorpoEvento::TurnoIniciado => {
+            CorpoEvento::TurnoIniciado | CorpoEvento::TurnoNoProjeto { .. } => {
                 self.turnos_ativos.insert(evento.thread.0.clone());
             }
             CorpoEvento::TurnoConcluido
@@ -346,7 +346,9 @@ impl DobradorAtividade {
             | CorpoEvento::AprovacaoCancelada { aprovacao } => {
                 self.aprovacoes_pendentes.remove(&aprovacao.0);
             }
-            CorpoEvento::TextoParcial { .. } => {}
+            CorpoEvento::Uso { .. }
+            | CorpoEvento::Diff { .. }
+            | CorpoEvento::TextoParcial { .. } => {}
         }
     }
 

@@ -130,16 +130,8 @@ async fn tratar(
     publicador: &Publicador,
     turnos: Option<&Turnos>,
 ) -> io::Result<Option<Assinatura>> {
-    let Ok(texto) = std::str::from_utf8(bytes) else {
-        eprintln!("linha descartada: não é UTF-8 válido");
+    let Some(comando) = ler_comando(bytes) else {
         return Ok(None);
-    };
-    let comando = match decodificar::<Comando>(texto) {
-        Ok(c) => c,
-        Err(e) => {
-            eprintln!("comando ignorado: {e}");
-            return Ok(None);
-        }
     };
     match comando {
         Comando::Assinar { desde } => {
@@ -154,30 +146,14 @@ async fn tratar(
             aprovacao,
             decisao,
         } => {
-            let res = match turnos {
-                Some(t) => t
-                    .decidir(comando, &aprovacao, decisao)
-                    .await
-                    .map_err(|e| e.to_string()),
-                None => publicador
-                    .decidir(comando, &aprovacao, decisao)
-                    .await
-                    .map_err(|e| e.to_string()),
-            };
-            match res {
-                Ok(Resultado::Registrada(_)) => {}
-                Ok(Resultado::Repetida) => {
-                    eprintln!("decisão repetida para {aprovacao:?} ignorada");
-                }
-                Err(e) => eprintln!("decisão para {aprovacao:?} recusada: {e}"),
-            }
+            decidir(turnos, publicador, comando, aprovacao, decisao).await;
         }
         Comando::EnviarPedido {
             comando,
             thread,
             texto,
         } => {
-            tratar_pedido(escrita, turnos, comando, thread, texto, None, None).await?;
+            tratar_pedido(escrita, turnos, comando, thread, texto, (None, None), None).await?;
         }
         Comando::EnviarPedidoConfigurado {
             comando,
@@ -186,7 +162,35 @@ async fn tratar(
             modelo,
             esforco,
         } => {
-            tratar_pedido(escrita, turnos, comando, thread, texto, modelo, esforco).await?;
+            tratar_pedido(
+                escrita,
+                turnos,
+                comando,
+                thread,
+                texto,
+                (modelo, esforco),
+                None,
+            )
+            .await?;
+        }
+        Comando::EnviarNoProjeto {
+            comando,
+            thread,
+            texto,
+            modelo,
+            esforco,
+            destino,
+        } => {
+            tratar_pedido(
+                escrita,
+                turnos,
+                comando,
+                thread,
+                texto,
+                (modelo, esforco),
+                Some(destino),
+            )
+            .await?;
         }
         Comando::Interromper { thread, .. } => match turnos {
             Some(t) => {
@@ -219,18 +223,43 @@ async fn tratar(
     Ok(None)
 }
 
+async fn decidir(
+    turnos: Option<&Turnos>,
+    publicador: &Publicador,
+    comando: agi_protocolo::ComandoId,
+    aprovacao: agi_protocolo::AprovacaoId,
+    decisao: agi_protocolo::Decisao,
+) {
+    let res = match turnos {
+        Some(t) => t
+            .decidir(comando, &aprovacao, decisao)
+            .await
+            .map_err(|e| e.to_string()),
+        None => publicador
+            .decidir(comando, &aprovacao, decisao)
+            .await
+            .map_err(|e| e.to_string()),
+    };
+    match res {
+        Ok(Resultado::Registrada(_)) => {}
+        Ok(Resultado::Repetida) => {
+            eprintln!("decisão repetida para {aprovacao:?} ignorada");
+        }
+        Err(e) => eprintln!("decisão para {aprovacao:?} recusada: {e}"),
+    }
+}
 async fn tratar_pedido(
     escrita: &mut OwnedWriteHalf,
     turnos: Option<&Turnos>,
     comando: agi_protocolo::ComandoId,
     thread: agi_protocolo::ThreadId,
     texto: String,
-    modelo: Option<String>,
-    esforco: Option<agi_protocolo::Esforco>,
+    opcoes: (Option<String>, Option<agi_protocolo::Esforco>),
+    destino: Option<agi_protocolo::Destino>,
 ) -> io::Result<()> {
     let motivo = if let Some(t) = turnos {
         match t
-            .enviar_pedido_configurado(thread.clone(), texto, modelo, esforco)
+            .enviar_no_projeto(thread.clone(), texto, opcoes.0, opcoes.1, destino)
             .await
         {
             Ok(()) => return Ok(()),
@@ -302,6 +331,20 @@ async fn tratar_listar_harness(
 async fn enviar_mensagem<T: Mensagem>(escrita: &mut OwnedWriteHalf, msg: &T) -> io::Result<()> {
     let linha = codificar(msg).map_err(io::Error::other)?;
     escrita.write_all(linha.as_bytes()).await
+}
+
+fn ler_comando(bytes: &[u8]) -> Option<Comando> {
+    let Ok(texto) = std::str::from_utf8(bytes) else {
+        eprintln!("linha descartada: não é UTF-8 válido");
+        return None;
+    };
+    match decodificar::<Comando>(texto) {
+        Ok(c) => Some(c),
+        Err(e) => {
+            eprintln!("comando ignorado: {e}");
+            None
+        }
+    }
 }
 
 #[cfg(test)]

@@ -118,6 +118,14 @@ impl Publicador {
         self.diario.lock().await.desde(Sequencia(0))
     }
 
+    pub(crate) async fn contexto_troca(
+        &self,
+        thread: &ThreadId,
+        atual: &agi_protocolo::Destino,
+    ) -> Result<Option<(agi_protocolo::Destino, String)>, ErroDiario> {
+        self.diario.lock().await.contexto_troca(thread, atual)
+    }
+
     pub(crate) async fn ja_decidida(&self, id: &AprovacaoId) -> bool {
         self.diario.lock().await.ja_decidida(id)
     }
