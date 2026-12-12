@@ -175,21 +175,18 @@ impl Publicador {
         self.diario.lock().await.registrar_edicao_harness(registro)
     }
 
-    /// Lê o histórico de edições de harness em ordem persistida, com filtros opcionais.
+    /// Lê uma página do histórico de edições de harness (ver
+    /// [`Diario::edicoes_harness`]).
     pub async fn edicoes_harness(
         &self,
         problema_id: Option<&str>,
         split: Option<&str>,
-    ) -> Result<Vec<RegistroEdicaoHarness>, ErroEdicaoHarness> {
-        let registros = self
-            .diario
+        depois_de: u64,
+    ) -> Result<(Vec<RegistroEdicaoHarness>, bool), ErroEdicaoHarness> {
+        self.diario
             .lock()
             .await
-            .edicoes_harness(problema_id, split)?;
-        Ok(registros
-            .into_iter()
-            .map(|(seq, registro)| RegistroEdicaoHarness { seq, registro })
-            .collect())
+            .edicoes_harness(problema_id, split, depois_de)
     }
 
     /// Diário compartilhado, para os testes do crate ligarem as costuras.

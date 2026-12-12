@@ -203,6 +203,7 @@ async fn tratar(
             comando,
             problema_id,
             split,
+            depois_de,
         } => {
             tratar_listar_harness(
                 escrita,
@@ -210,6 +211,7 @@ async fn tratar(
                 comando,
                 problema_id.as_deref(),
                 split.as_deref(),
+                depois_de,
             )
             .await?;
         }
@@ -280,9 +282,13 @@ async fn tratar_listar_harness(
     comando: agi_protocolo::ComandoId,
     problema_id: Option<&str>,
     split: Option<&str>,
+    depois_de: u64,
 ) -> io::Result<()> {
-    let resultado = match publicador.edicoes_harness(problema_id, split).await {
-        Ok(registros) => ResultadoHarness::EdicoesListadas { registros },
+    let resultado = match publicador
+        .edicoes_harness(problema_id, split, depois_de)
+        .await
+    {
+        Ok((registros, mais)) => ResultadoHarness::EdicoesListadas { registros, mais },
         Err(e) => {
             eprintln!("listagem de edições de harness recusada: {e}");
             ResultadoHarness::Recusado {

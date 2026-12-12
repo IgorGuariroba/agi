@@ -697,6 +697,16 @@ mod testes {
         daemon
             .write_all(codificar(&recusa).expect("codifica").as_bytes())
             .expect("escreve recusa");
+        let listagem = RespostaHarness {
+            comando: ComandoId("c3".into()),
+            resultado: ResultadoHarness::EdicoesListadas {
+                registros: vec![],
+                mais: false,
+            },
+        };
+        daemon
+            .write_all(codificar(&listagem).expect("codifica").as_bytes())
+            .expect("escreve listagem");
         daemon
             .write_all(codificar(&ev).expect("codifica").as_bytes())
             .expect("escreve evento");

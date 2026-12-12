@@ -112,9 +112,23 @@ impl Cliente {
             comando: ComandoId(comando.into()),
             problema_id: problema_id.map(str::to_owned),
             split: split.map(str::to_owned),
+            depois_de: 0,
         })
         .await;
         self.receber_resposta().await
+    }
+}
+
+fn listadas(comando: &str, registros: Vec<(u64, EdicaoHarness)>) -> RespostaHarness {
+    RespostaHarness {
+        comando: ComandoId(comando.into()),
+        resultado: ResultadoHarness::EdicoesListadas {
+            registros: registros
+                .into_iter()
+                .map(|(seq, registro)| RegistroEdicaoHarness { seq, registro })
+                .collect(),
+            mais: false,
+        },
     }
 }
 
@@ -150,6 +164,14 @@ fn registra_e_lista_em_ordem_sem_entrar_no_diario_de_eventos() {
                 desde: Sequencia(0),
             })
             .await;
+        // A assinatura precisa estar ativa antes de qualquer resposta privada.
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !daemon.publicador.tem_assinantes() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("assinatura ativa");
 
         assert_eq!(
             solicitante.registrar("r1", &e1).await,
@@ -176,22 +198,15 @@ fn registra_e_lista_em_ordem_sem_entrar_no_diario_de_eventos() {
         );
 
         assert_eq!(
-            solicitante.listar("l-tudo", None, None).await,
-            RespostaHarness {
-                comando: ComandoId("l-tudo".into()),
-                resultado: ResultadoHarness::EdicoesListadas {
-                    registros: vec![
-                        RegistroEdicaoHarness {
-                            seq: 1,
-                            registro: e1,
-                        },
-                        RegistroEdicaoHarness {
-                            seq: 2,
-                            registro: e2,
-                        },
-                    ],
-                },
-            }
+            solicitante.listar("l-evolve", None, None).await,
+            listadas("l-evolve", vec![(1, e1)]),
+            "held-out só com pedido explícito"
+        );
+        assert_eq!(
+            solicitante
+                .listar("l-held-out", None, Some("held-out"))
+                .await,
+            listadas("l-held-out", vec![(2, e2)])
         );
     });
 
@@ -217,21 +232,7 @@ fn filtra_por_problema_e_split() {
 
         assert_eq!(
             cliente.listar("l-prob", Some("p-alpha"), None).await,
-            RespostaHarness {
-                comando: ComandoId("l-prob".into()),
-                resultado: ResultadoHarness::EdicoesListadas {
-                    registros: vec![
-                        RegistroEdicaoHarness {
-                            seq: 1,
-                            registro: e1.clone(),
-                        },
-                        RegistroEdicaoHarness {
-                            seq: 2,
-                            registro: e2.clone(),
-                        },
-                    ],
-                },
-            }
+            listadas("l-prob", vec![(1, e1.clone())])
         );
 
         assert_eq!(
@@ -249,6 +250,7 @@ fn filtra_por_problema_e_split() {
                             registro: e3,
                         },
                     ],
+                    mais: false,
                 },
             }
         );
@@ -264,6 +266,7 @@ fn filtra_por_problema_e_split() {
                         seq: 2,
                         registro: e2,
                     }],
+                    mais: false,
                 },
             }
         );
@@ -321,6 +324,7 @@ fn recusa_registro_e_filtro_invalidos_sem_derrubar_conexao() {
                         seq: 1,
                         registro: valido,
                     }],
+                    mais: false,
                 },
             }
         );
@@ -353,21 +357,11 @@ fn persiste_edicoes_e_sequencia_ao_reabrir_daemon() {
     daemon2.rt.block_on(async {
         assert_eq!(
             cliente2.listar("l-reaberto", None, None).await,
-            RespostaHarness {
-                comando: ComandoId("l-reaberto".into()),
-                resultado: ResultadoHarness::EdicoesListadas {
-                    registros: vec![
-                        RegistroEdicaoHarness {
-                            seq: 1,
-                            registro: e1,
-                        },
-                        RegistroEdicaoHarness {
-                            seq: 2,
-                            registro: e2,
-                        },
-                    ],
-                },
-            }
+            listadas("l-reaberto", vec![(1, e1)])
+        );
+        assert_eq!(
+            cliente2.listar("l-held-out", None, Some("held-out")).await,
+            listadas("l-held-out", vec![(2, e2)])
         );
 
         let e3 = exemplo("p-gamma", "evolve", "rejeitada", "2024-02-29T23:59:59Z");

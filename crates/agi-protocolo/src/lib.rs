@@ -55,7 +55,11 @@ impl fmt::Display for ErroValidacaoHarness {
 
 impl std::error::Error for ErroValidacaoHarness {}
 
-#[must_use]
+/// Espaço como no `\s` do schema (ECMA-262), que inclui o BOM.
+fn sem_conteudo(valor: &str) -> bool {
+    valor.chars().all(|c| c.is_whitespace() || c == '\u{FEFF}')
+}
+
 fn split_harness_valido(split: &str) -> bool {
     matches!(split, "evolve" | "held-out")
 }
@@ -66,7 +70,7 @@ pub fn validar_filtro_harness(
     split: Option<&str>,
 ) -> Result<(), ErroValidacaoHarness> {
     if let Some(id) = problema_id
-        && id.trim().is_empty()
+        && sem_conteudo(id)
     {
         return Err(ErroValidacaoHarness(
             "problema_id não pode ser vazio".into(),
@@ -93,7 +97,7 @@ impl EdicaoHarness {
             ("conjunto", &self.conjunto),
             ("modelo", &self.modelo),
         ] {
-            if valor.trim().is_empty() {
+            if sem_conteudo(valor) {
                 return Err(ErroValidacaoHarness(format!("{nome} não pode ser vazio")));
             }
         }
@@ -181,6 +185,8 @@ pub enum ResultadoHarness {
     },
     EdicoesListadas {
         registros: Vec<RegistroEdicaoHarness>,
+        /// Há mais registros: pedir de novo com `depois_de` igual à última `seq`.
+        mais: bool,
     },
     Recusado {
         motivo: String,
@@ -337,13 +343,18 @@ pub enum Comando {
         comando: ComandoId,
         registro: Box<EdicaoHarness>,
     },
-    /// Consulta o histórico de edições de harness em ordem persistida (ADR 0011).
+    /// Consulta uma página do histórico de edições de harness em ordem
+    /// persistida (ADR 0011). Sem `split`, só `evolve`: observações `held-out`
+    /// não podem orientar edições e exigem pedido explícito.
     ListarEdicoesHarness {
         comando: ComandoId,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         problema_id: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         split: Option<String>,
+        /// Só registros com sequência maior que esta; `0` começa do início.
+        #[serde(default)]
+        depois_de: u64,
     },
 }
 
@@ -463,15 +474,75 @@ mod testes {
         }
     }
 
+    fn edicao_valida() -> serde_json::Value {
+        serde_json::from_str(include_str!(
+            "../../../docs/exemplos/registro-harness-valido.json"
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn cada_campo_da_edicao_de_harness_e_validado() {
+        let validar = |campo: &str, valor: &str| {
+            let mut json = edicao_valida();
+            json[campo] = valor.into();
+            serde_json::from_value::<EdicaoHarness>(json)
+                .unwrap()
+                .validar()
+        };
+        for campo in [
+            "problema_id",
+            "descricao",
+            "edicao_proposta",
+            "justificativa",
+            "resultado_previsto",
+            "resultado_observado",
+            "conjunto",
+            "modelo",
+        ] {
+            for vazio in ["", " \t\n", "\u{FEFF}"] {
+                let erro = validar(campo, vazio).expect_err(campo);
+                assert!(erro.0.contains(campo), "{erro}");
+            }
+            assert_eq!(validar(campo, "texto"), Ok(()));
+        }
+        assert!(validar("decisao", "talvez").is_err());
+        assert!(validar("split", "ambos").is_err());
+        assert_eq!(validar("decisao", "aceita"), Ok(()));
+        assert_eq!(validar("split", "held-out"), Ok(()));
+    }
+
+    #[test]
+    fn edicao_de_harness_recusa_campo_desconhecido_ou_ausente() {
+        let mut extra = edicao_valida();
+        extra["extra"] = 1.into();
+        assert!(serde_json::from_value::<EdicaoHarness>(extra).is_err());
+        let mut ausente = edicao_valida();
+        ausente.as_object_mut().unwrap().remove("modelo");
+        assert!(serde_json::from_value::<EdicaoHarness>(ausente).is_err());
+    }
+
     #[test]
     fn resposta_harness_roundtrip_e_nao_conflita_com_evento_ou_recusa() {
-        let resposta = RespostaHarness {
-            comando: ComandoId("cmd-1".into()),
-            resultado: ResultadoHarness::EdicaoRegistrada { seq: 3 },
-        };
-        let linha = codificar(&resposta).unwrap();
-        assert!(decodificar::<Evento>(&linha).is_err());
-        assert!(decodificar::<PedidoRecusado>(&linha).is_err());
-        assert_eq!(decodificar::<RespostaHarness>(&linha).unwrap(), resposta);
+        let registro = serde_json::from_value(edicao_valida()).unwrap();
+        for resultado in [
+            ResultadoHarness::EdicaoRegistrada { seq: 3 },
+            ResultadoHarness::EdicoesListadas {
+                registros: vec![RegistroEdicaoHarness { seq: 3, registro }],
+                mais: true,
+            },
+            ResultadoHarness::Recusado {
+                motivo: "split inválido".into(),
+            },
+        ] {
+            let resposta = RespostaHarness {
+                comando: ComandoId("cmd-1".into()),
+                resultado,
+            };
+            let linha = codificar(&resposta).unwrap();
+            assert!(decodificar::<Evento>(&linha).is_err());
+            assert!(decodificar::<PedidoRecusado>(&linha).is_err());
+            assert_eq!(decodificar::<RespostaHarness>(&linha).unwrap(), resposta);
+        }
     }
 }

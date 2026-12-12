@@ -94,6 +94,7 @@ enum ComandoFuzz {
         comando: String,
         problema_id: Option<String>,
         split: Option<String>,
+        depois_de: u64,
     },
 }
 
@@ -152,10 +153,12 @@ impl From<ComandoFuzz> for Comando {
                 comando,
                 problema_id,
                 split,
+                depois_de,
             } => Self::ListarEdicoesHarness {
                 comando: ComandoId(comando),
                 problema_id,
                 split,
+                depois_de,
             },
         }
     }
@@ -299,9 +302,16 @@ impl From<EventoFuzz> for Evento {
 
 #[derive(Debug, Arbitrary)]
 enum ResultadoHarnessFuzz {
-    EdicaoRegistrada { seq: u64 },
-    EdicoesListadas { registros: Vec<(u64, EdicaoHarnessFuzz)> },
-    Recusado { motivo: String },
+    EdicaoRegistrada {
+        seq: u64,
+    },
+    EdicoesListadas {
+        registros: Vec<(u64, EdicaoHarnessFuzz)>,
+        mais: bool,
+    },
+    Recusado {
+        motivo: String,
+    },
 }
 
 #[derive(Debug, Arbitrary)]
@@ -316,7 +326,7 @@ impl From<RespostaHarnessFuzz> for RespostaHarness {
             ResultadoHarnessFuzz::EdicaoRegistrada { seq } => {
                 ResultadoHarness::EdicaoRegistrada { seq }
             }
-            ResultadoHarnessFuzz::EdicoesListadas { registros } => {
+            ResultadoHarnessFuzz::EdicoesListadas { registros, mais } => {
                 ResultadoHarness::EdicoesListadas {
                     registros: registros
                         .into_iter()
@@ -325,6 +335,7 @@ impl From<RespostaHarnessFuzz> for RespostaHarness {
                             registro: registro.into(),
                         })
                         .collect(),
+                    mais,
                 }
             }
             ResultadoHarnessFuzz::Recusado { motivo } => ResultadoHarness::Recusado { motivo },
