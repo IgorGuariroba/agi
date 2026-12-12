@@ -24,10 +24,8 @@ static PROXIMO_CONTADOR_APROVACAO: AtomicU64 = AtomicU64::new(1);
 /// Pedido para executar um **Turno** em um **Projeto** via **Provedor**.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PedidoTurno {
-    pub perfil: agi_protocolo::PerfilPermissao,
     pub projeto: PathBuf,
     pub texto: String,
-    pub imagens: Vec<agi_protocolo::Imagem>,
     /// Id de sessão do CLI guardado para `--resume` (ADR 0008/0009), se houver.
     pub sessao: Option<SessaoCliId>,
     pub modelo: Option<String>,
