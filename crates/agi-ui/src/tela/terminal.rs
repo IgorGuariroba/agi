@@ -328,4 +328,97 @@ mod testes {
         std::fs::remove_dir_all(pasta)?;
         Ok(())
     }
+
+    #[test]
+    fn entrada_traduz_teclas_colagem_e_cursor_de_aplicacao() {
+        let mut parser = vt100::Parser::new(24, 80, 0);
+        let tela = parser.screen();
+        assert_eq!(
+            entrada(&Event::Text("oi".into()), tela).as_deref(),
+            Some("oi")
+        );
+        assert_eq!(
+            entrada(&Event::Paste("a\nb".into()), tela).as_deref(),
+            Some("a\rb")
+        );
+        assert_eq!(entrada(&Event::Copy, tela).as_deref(), Some("\x03"));
+        assert_eq!(entrada(&Event::Cut, tela).as_deref(), Some("\x18"));
+        assert_eq!(entrada(&Event::PointerGone, tela), None);
+
+        let evento_chave = |key, modifiers| Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        };
+        assert_eq!(
+            entrada(&evento_chave(Key::C, egui::Modifiers::CTRL), tela).as_deref(),
+            Some("\x03")
+        );
+        for (k, mods, esperado) in [
+            (Key::Enter, egui::Modifiers::NONE, "\r"),
+            (Key::Backspace, egui::Modifiers::NONE, "\x7f"),
+            (Key::Escape, egui::Modifiers::NONE, "\x1b"),
+            (Key::Tab, egui::Modifiers::SHIFT, "\x1b[Z"),
+            (Key::Tab, egui::Modifiers::NONE, "\t"),
+            (Key::Delete, egui::Modifiers::NONE, "\x1b[3~"),
+            (Key::Home, egui::Modifiers::NONE, "\x1b[H"),
+            (Key::End, egui::Modifiers::NONE, "\x1b[F"),
+            (Key::PageUp, egui::Modifiers::NONE, "\x1b[5~"),
+            (Key::PageDown, egui::Modifiers::NONE, "\x1b[6~"),
+            (Key::ArrowUp, egui::Modifiers::NONE, "\x1b[A"),
+            (Key::ArrowDown, egui::Modifiers::NONE, "\x1b[B"),
+            (Key::ArrowRight, egui::Modifiers::NONE, "\x1b[C"),
+            (Key::ArrowLeft, egui::Modifiers::NONE, "\x1b[D"),
+        ] {
+            assert_eq!(
+                entrada(&evento_chave(k, mods), tela).as_deref(),
+                Some(esperado)
+            );
+        }
+        assert_eq!(
+            entrada(&evento_chave(Key::F1, egui::Modifiers::NONE), tela),
+            None
+        );
+
+        // Ativa application cursor (DECCKM) e bracketed paste.
+        parser.process(b"\x1b[?1h\x1b[?2004h");
+        let tela = parser.screen();
+        assert_eq!(
+            entrada(&Event::Paste("x".into()), tela).as_deref(),
+            Some("\x1b[200~x\x1b[201~")
+        );
+        assert_eq!(
+            entrada(&evento_chave(Key::ArrowUp, egui::Modifiers::NONE), tela).as_deref(),
+            Some("\x1bOA")
+        );
+    }
+
+    #[test]
+    fn cor_converte_ansi_rgb_cubo_e_escala_de_cinza() {
+        assert_eq!(cor(vt100::Color::Default, FUNDO), FUNDO);
+        assert_eq!(
+            cor(vt100::Color::Rgb(1, 2, 3), FUNDO),
+            Color32::from_rgb(1, 2, 3)
+        );
+        assert_eq!(
+            cor(vt100::Color::Idx(0), FUNDO),
+            Color32::from_rgb(32, 32, 32)
+        );
+        assert_eq!(
+            cor(vt100::Color::Idx(15), FUNDO),
+            Color32::from_rgb(255, 255, 255)
+        );
+        assert_eq!(
+            cor(vt100::Color::Idx(16), FUNDO),
+            Color32::from_rgb(0, 0, 0)
+        );
+        assert_eq!(
+            cor(vt100::Color::Idx(196), FUNDO),
+            Color32::from_rgb(255, 0, 0)
+        );
+        assert_eq!(cor(vt100::Color::Idx(232), FUNDO), Color32::from_gray(8));
+        assert_eq!(cor(vt100::Color::Idx(255), FUNDO), Color32::from_gray(238));
+    }
 }

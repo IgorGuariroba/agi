@@ -1236,3 +1236,226 @@ fn preferencias_por_maquina_nao_restauram_acesso_total() {
         PerfilPermissao::Supervisionado
     );
 }
+
+#[test]
+fn ferramentas_navega_abas_arquivos_links_paralelo_e_modos() {
+    let pasta = tempfile::tempdir().unwrap();
+    let sub = pasta.path().join("src");
+    std::fs::create_dir_all(&sub).unwrap();
+    std::fs::write(sub.join("lib.rs"), "pub fn soma() -> i32 { 42 }\n").unwrap();
+    std::fs::create_dir_all(pasta.path().join(".agents/skills/revisar")).unwrap();
+    std::fs::write(pasta.path().join(".agents/skills/revisar/SKILL.md"), "# ok").unwrap();
+
+    let mut h = criar_harness();
+    let id = h
+        .state_mut()
+        .estado_mut()
+        .abrir_projeto(pasta.path().to_path_buf());
+    h.state_mut().transporte_mut().empurrar_evento(ev(
+        1,
+        &id.0,
+        CorpoEvento::TurnoNoProjeto {
+            destino: agi_protocolo::Destino {
+                pasta: Some(pasta.path().to_path_buf()),
+                ..Default::default()
+            },
+            pedido: "Ver https://exemplo.org/docs.".into(),
+        },
+    ));
+    h.state_mut().transporte_mut().empurrar_evento(ev(
+        2,
+        &id.0,
+        CorpoEvento::TextoParcial {
+            texto: "Veja http://localhost:3000/status".into(),
+        },
+    ));
+    h.state_mut()
+        .transporte_mut()
+        .empurrar_evento(ev(3, &id.0, CorpoEvento::TurnoConcluido));
+    h.run();
+
+    // Abre Ferramentas e navega por Itens vinculados.
+    h.get_by_label("Ferramentas").click();
+    h.run();
+    h.get_by_label("Itens vinculados").click();
+    h.run();
+    assert!(h.query_by_label("https://exemplo.org/docs").is_some());
+    assert!(h.query_by_label("http://localhost:3000/status").is_some());
+
+    // Abre Arquivos via botão "+" -> Arquivos, entra em subpasta, referencia e lê arquivo.
+    h.get_by_label("+").click();
+    h.run();
+    h.get_by_label("Arquivos").click();
+    h.run();
+    h.get_by_label("src/").click();
+    h.run();
+    h.get_by_label("@").click();
+    h.run();
+    assert!(
+        h.state().estado().threads[&id]
+            .rascunho
+            .contains("@src/lib.rs")
+    );
+    h.get_by_label("lib.rs").click();
+    h.run();
+    assert!(h.query_by_label_contains("pub fn soma()").is_some());
+    h.get_by_label("↑ Pasta superior").click();
+    h.run();
+
+    // Abre Terminal PTY no projeto local.
+    h.get_by_label("+").click();
+    h.run();
+    h.get_by_label("Terminal").click();
+    h.run();
+
+    // Abre Navegador, Pull request, Dispositivo e alterna modos Embaixo / Ampliar.
+    for aba in ["Navegador", "Pull request", "Dispositivo"] {
+        h.get_by_label("+").click();
+        h.run();
+        h.get_by_label(aba).click();
+        h.run();
+    }
+    assert!(h.query_by_label("Conectar dispositivo").is_some());
+    h.get_by_label("Embaixo").click();
+    h.run();
+    h.get_by_label("Ampliar").click();
+    h.run();
+    h.get_by_label("Ampliar").click();
+    h.run();
+    h.get_by_label("Embaixo").click();
+    h.run();
+
+    // Abre Chat paralelo, cria conversa paralela e envia pedido em paralelo.
+    h.get_by_label("+").click();
+    h.run();
+    h.get_by_label("Chat paralelo").click();
+    h.run();
+    h.get_by_label("Nova conversa paralela").click();
+    h.run();
+    assert!(h.query_by_label("Enviar em paralelo").is_some());
+
+    // Abre menu $ Skills e insere a skill do projeto no rascunho.
+    h.get_by_label("$ Skills").click();
+    h.run();
+    h.get_by_label("revisar").click();
+    h.run();
+    assert!(
+        h.state().estado().threads[&id]
+            .rascunho
+            .contains("$revisar")
+    );
+
+    // Fecha aba e oculta o painel.
+    h.get_by_label("Ocultar").click();
+    h.run();
+    assert!(h.query_by_label("Ocultar").is_none());
+}
+
+#[test]
+fn anexos_na_ui_exibe_miniatura_e_remove() {
+    use agi_protocolo::Imagem;
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+
+    let mut bytes = Vec::new();
+    let img = image::RgbaImage::from_pixel(4, 4, image::Rgba([80, 160, 240, 255]));
+    image::DynamicImage::ImageRgba8(img)
+        .write_to(
+            &mut std::io::Cursor::new(&mut bytes),
+            image::ImageFormat::Png,
+        )
+        .unwrap();
+    let valida = Imagem(STANDARD.encode(bytes).into());
+    let invalida = Imagem("invalido".into());
+
+    let mut h = criar_harness();
+    let id = h.state_mut().estado_mut().criar_thread_local(None);
+    h.state_mut()
+        .estado_mut()
+        .threads
+        .get_mut(&id)
+        .unwrap()
+        .imagens = vec![valida, invalida];
+    h.run();
+    assert!(h.query_by_label("Imagem inválida").is_some());
+    assert_eq!(h.state().estado().threads[&id].imagens.len(), 2);
+
+    // Clica em × para remover a primeira imagem.
+    h.get_all_by_label("×").next().unwrap().click();
+    h.run();
+    assert_eq!(h.state().estado().threads[&id].imagens.len(), 1);
+}
+
+#[test]
+fn ambiente_git_lista_branches_diff_e_scripts() {
+    use std::process::Command;
+
+    let pasta = tempfile::tempdir().unwrap();
+    let git = |args: &[&str]| {
+        let mut cmd = Command::new("git");
+        cmd.current_dir(pasta.path())
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_WORK_TREE")
+            .env_remove("GIT_INDEX_FILE")
+            .args(args);
+        assert!(cmd.status().unwrap().success(), "git {args:?}");
+    };
+    git(&["init", "-b", "main"]);
+    git(&["config", "user.name", "Teste"]);
+    git(&["config", "user.email", "teste@example.com"]);
+    std::fs::write(pasta.path().join("README.md"), "linha 1\n").unwrap();
+    std::fs::write(
+        pasta.path().join("package.json"),
+        r#"{"scripts":{"test":"echo ok"}}"#,
+    )
+    .unwrap();
+    git(&["add", "."]);
+    git(&["commit", "-m", "inicial"]);
+    git(&["branch", "outra"]);
+    std::fs::write(pasta.path().join("README.md"), "linha 1\nlinha 2\n").unwrap();
+
+    let mut h = criar_harness();
+    h.state_mut()
+        .estado_mut()
+        .abrir_projeto(pasta.path().to_path_buf());
+    h.run();
+    h.get_by_label("Ambiente").click();
+    // Aguarda coleta em thread secundária do painel de Ambiente (com spinner ativo).
+    for _ in 0..80 {
+        h.step();
+        if h.query_by_label_contains("README.md").is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    h.run();
+    assert!(h.query_by_label_contains("main").is_some());
+    assert!(h.query_by_label_contains("README.md").is_some());
+    if let Some(btn) = h.query_by_label("Colunas") {
+        btn.click();
+        h.run();
+    }
+}
+
+#[test]
+fn modo_remoto_restringe_ferramentas_locais() {
+    let mut h = criar_harness();
+    h.state_mut().marcar_remota();
+    h.run();
+    assert!(h.query_by_label("Ambiente").is_none());
+
+    h.get_by_label("$ Skills").click();
+    h.run();
+    assert!(
+        h.query_by_label("Digite $nome para referenciar uma skill remota.")
+            .is_some()
+    );
+
+    h.get_by_label("Ferramentas").click();
+    h.run();
+    h.get_by_label("Diff").click();
+    h.run();
+    assert!(
+        h.query_by_label("Diff local indisponível via SSH")
+            .is_some()
+    );
+}

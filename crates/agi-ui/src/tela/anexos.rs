@@ -172,3 +172,59 @@ pub(super) fn compositor(ui: &mut egui::Ui, estado: &mut EstadoApp) -> bool {
     }
     presentes
 }
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    fn png_valido(largura: u32, altura: u32) -> Vec<u8> {
+        let img = RgbaImage::from_pixel(largura, altura, image::Rgba([20, 120, 220, 255]));
+        let mut bytes = Vec::new();
+        DynamicImage::ImageRgba8(img)
+            .write_to(&mut Cursor::new(&mut bytes), image::ImageFormat::Png)
+            .unwrap();
+        bytes
+    }
+
+    #[test]
+    fn ler_e_arquivo_validam_formato_e_caminho() {
+        let png = png_valido(4, 4);
+        assert!(ler(&png).is_some());
+        assert!(ler(b"nao e imagem").is_none());
+
+        let dir = tempfile::tempdir().unwrap();
+        assert!(arquivo(dir.path()).is_none());
+        let caminho = dir.path().join("exemplo.png");
+        std::fs::write(&caminho, &png).unwrap();
+        assert!(arquivo(&caminho).is_some());
+        assert!(arquivo(&dir.path().join("ausente.png")).is_none());
+    }
+
+    #[test]
+    fn adicionar_redimensiona_e_respeita_limites() {
+        let mut lista = Vec::new();
+        assert!(adicionar(&mut lista, None).is_err());
+
+        // Imagem maior que 1568px é reduzida mantendo o fluxo JPEG em base64.
+        let grande = DynamicImage::ImageRgba8(RgbaImage::new(1600, 100));
+        adicionar(&mut lista, Some(grande)).unwrap();
+        assert_eq!(lista.len(), 1);
+        let decodificada = ler(&STANDARD.decode(lista[0].0.as_bytes()).unwrap()).unwrap();
+        assert!(decodificada.width() <= 1568);
+
+        while lista.len() < MAX_IMAGENS {
+            adicionar(
+                &mut lista,
+                Some(DynamicImage::ImageRgba8(RgbaImage::new(2, 2))),
+            )
+            .unwrap();
+        }
+        assert!(
+            adicionar(
+                &mut lista,
+                Some(DynamicImage::ImageRgba8(RgbaImage::new(2, 2)))
+            )
+            .is_err()
+        );
+    }
+}
