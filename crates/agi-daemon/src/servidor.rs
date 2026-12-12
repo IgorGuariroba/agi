@@ -76,7 +76,7 @@ async fn atender(
                 if lidos? == 0 {
                     return encerrar(escrita, assinatura, publicador).await;
                 }
-                if let Some(nova) = tratar(&linha, publicador, turnos).await? {
+                if let Some(nova) = tratar(&linha, &mut escrita, publicador, turnos).await? {
                     assinatura = Some(nova);
                 }
                 linha.clear();
@@ -126,6 +126,7 @@ async fn proximo(
 /// Erro só quando o replay do `Assinar` falha: a conexão deve ser fechada.
 async fn tratar(
     bytes: &[u8],
+    escrita: &mut OwnedWriteHalf,
     publicador: &Publicador,
     turnos: Option<&Turnos>,
 ) -> io::Result<Option<Assinatura>> {
@@ -171,14 +172,48 @@ async fn tratar(
                 Err(e) => eprintln!("decisão para {aprovacao:?} recusada: {e}"),
             }
         }
-        Comando::EnviarPedido { thread, texto, .. } => match turnos {
-            Some(t) => {
-                if let Err(e) = t.enviar_pedido(thread.clone(), texto).await {
-                    eprintln!("pedido para {thread:?} recusado: {e}");
+        pedido @ (Comando::EnviarPedido { .. } | Comando::EnviarPedidoConfigurado { .. }) => {
+            let (comando, thread, texto, modelo, esforco) = match pedido {
+                Comando::EnviarPedido {
+                    comando,
+                    thread,
+                    texto,
+                } => (comando, thread, texto, None, None),
+                Comando::EnviarPedidoConfigurado {
+                    comando,
+                    thread,
+                    texto,
+                    modelo,
+                    esforco,
+                } => (comando, thread, texto, modelo, esforco),
+                _ => unreachable!(),
+            };
+            let motivo = if let Some(t) = turnos {
+                match t
+                    .enviar_pedido_configurado(thread.clone(), texto, modelo, esforco)
+                    .await
+                {
+                    Ok(()) => return Ok(None),
+                    Err(crate::turnos::ErroTurno::TurnoJaAtivo) => {
+                        "Já existe um Turno ativo nesta Thread.".to_owned()
+                    }
+                    Err(e) => {
+                        eprintln!("pedido para {thread:?} falhou: {e}");
+                        return Ok(None);
+                    }
                 }
-            }
-            None => eprintln!("comando ainda não suportado: EnviarPedido({thread:?})"),
-        },
+            } else {
+                "Daemon sem suporte a Turnos.".to_owned()
+            };
+            let resposta = agi_protocolo::PedidoRecusado {
+                recusado: comando,
+                thread,
+                motivo,
+            };
+            escrita
+                .write_all(codificar(&resposta).map_err(io::Error::other)?.as_bytes())
+                .await?;
+        }
         Comando::Interromper { thread, .. } => match turnos {
             Some(t) => {
                 if let Err(e) = t.interromper(&thread).await {

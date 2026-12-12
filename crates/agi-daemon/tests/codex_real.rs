@@ -16,6 +16,8 @@ async fn conversa_e_retoma_sessao_real() {
                 projeto: dir.caminho("."),
                 texto: texto.into(),
                 sessao: sessao.clone(),
+                modelo: None,
+                esforco: Some(agi_protocolo::Esforco::Low),
             })
             .expect("inicia codex");
         let mut resposta = String::new();

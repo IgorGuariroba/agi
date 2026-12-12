@@ -5,7 +5,7 @@ use std::path::PathBuf;
 mod atualizacoes;
 use atualizacoes::Painel;
 
-use agi_protocolo::{AprovacaoId, Decisao, ThreadId};
+use agi_protocolo::{AprovacaoId, Comando, Decisao, Esforco, ThreadId};
 use eframe::egui;
 
 use crate::atalhos::{AcaoAtalho, MapaAtalhos};
@@ -69,6 +69,7 @@ pub struct AppUi<T: TransporteDaemon> {
     editor_atalhos: EditorAtalhos,
     conectado_antes: bool,
     atualizacoes: Painel,
+    filas: Option<crate::filas::ArquivoFilas>,
 }
 
 impl<T: TransporteDaemon> AppUi<T> {
@@ -86,6 +87,20 @@ impl<T: TransporteDaemon> AppUi<T> {
             editor_atalhos: EditorAtalhos::default(),
             conectado_antes: false,
             atualizacoes: Painel::default(),
+            filas: None,
+        }
+    }
+
+    /// Recupera pedidos locais sem enviar novamente os que ficaram sem confirmação.
+    pub fn configurar_filas(&mut self, caminho: PathBuf) {
+        let mut arquivo = crate::filas::ArquivoFilas::novo(caminho);
+        match arquivo.restaurar(&mut self.estado) {
+            Ok(()) => {
+                self.filas = Some(arquivo);
+            }
+            Err(e) => self.estado.registrar_aviso(format!(
+                "Não foi possível restaurar as filas. Arquivo preservado: {e}"
+            )),
         }
     }
 
@@ -163,6 +178,20 @@ impl<T: TransporteDaemon> AppUi<T> {
                         self.transporte.reconectar_agora();
                     }
                 },
+                MensagemTransporte::Recusa(r) => {
+                    if let Some(cmd) = self
+                        .estado
+                        .threads
+                        .get(&r.thread)
+                        .and_then(|t| t.envio.clone())
+                        && matches!(&cmd,Comando::EnviarPedido{comando,..}|Comando::EnviarPedidoConfigurado{comando,..} if comando==&r.recusado)
+                    {
+                        self.devolver_pedido(cmd, &r.motivo);
+                    }
+                }
+                MensagemTransporte::ComandoNaoEnviado(cmd, erro) => {
+                    self.devolver_pedido(cmd, &erro);
+                }
                 MensagemTransporte::AvisoProtocolo(aviso) => {
                     self.estado.registrar_aviso(aviso);
                 }
@@ -173,6 +202,13 @@ impl<T: TransporteDaemon> AppUi<T> {
     /// Processa novidades do daemon, atalhos e desenha todos os painéis.
     pub fn desenhar(&mut self, ctx: &egui::Context) {
         self.processar_transporte();
+        if self.estado.conectado() {
+            for id in self.estado.ordem_threads.clone() {
+                if let Some(cmd) = self.estado.proximo_da_fila(&id) {
+                    self.despachar(cmd);
+                }
+            }
+        }
         self.processar_atalhos(ctx);
 
         self.desenhar_barra_superior(ctx);
@@ -182,6 +218,14 @@ impl<T: TransporteDaemon> AppUi<T> {
         self.desenhar_compositor(ctx);
         self.desenhar_painel_central(ctx);
         // Inclui a edição do compositor deste quadro na decisão de reinício.
+        if let Some(filas) = &mut self.filas
+            && let Err(e) = filas.salvar_se_mudou(&self.estado)
+        {
+            self.estado.registrar_aviso(format!(
+                "Falha ao salvar as filas. Pedidos mantidos apenas em memória: {e}"
+            ));
+            self.filas = None;
+        }
         self.atualizacoes.desenhar(ctx, &self.estado);
         if self.editor_atalhos.aberto {
             self.desenhar_editor_atalhos(ctx);
@@ -233,8 +277,7 @@ impl<T: TransporteDaemon> AppUi<T> {
                 let rascunho = ativa.map_or(self.estado.rascunho_inicial.as_str(), |t| {
                     t.rascunho.as_str()
                 });
-                let turno_ativo = ativa.is_some_and(EstadoThread::turno_em_andamento);
-                conectado && !turno_ativo && !rascunho.trim().is_empty()
+                conectado && !rascunho.trim().is_empty()
             }
             AcaoAtalho::InterromperTurno => {
                 conectado
@@ -301,11 +344,52 @@ impl<T: TransporteDaemon> AppUi<T> {
             || self.estado.rascunho_inicial.clone(),
             |t| t.rascunho.clone(),
         );
-        if let Some(cmd) = self.estado.preparar_envio_pedido(thread, &texto)
-            && let Err(e) = self.transporte.enviar(cmd)
+        let modelo =
+            (!self.estado.modelo.trim().is_empty()).then(|| self.estado.modelo.trim().to_owned());
+        let esforco = self.estado.esforco;
+        if let Some(cmd) = self
+            .estado
+            .preparar_envio_configurado(thread, &texto, modelo, esforco)
         {
-            self.estado
-                .registrar_aviso(format!("Falha ao enviar pedido: {e}"));
+            self.despachar(cmd);
+        }
+    }
+
+    fn despachar(&mut self, cmd: Comando) {
+        if let Comando::EnviarPedido { thread, .. }
+        | Comando::EnviarPedidoConfigurado { thread, .. } = &cmd
+            && let Some(t) = self.estado.threads.get_mut(thread)
+        {
+            t.envio = Some(cmd.clone());
+        }
+        if let Err(e) = self.transporte.enviar(cmd.clone()) {
+            self.devolver_pedido(cmd, &e);
+        }
+    }
+
+    fn devolver_pedido(&mut self, cmd: Comando, e: &str) {
+        self.estado
+            .registrar_aviso(format!("Falha ao enviar comando: {e}"));
+        let (thread, texto, modelo, esforco) = match cmd {
+            Comando::EnviarPedido { thread, texto, .. } => (thread, texto, None, None),
+            Comando::EnviarPedidoConfigurado {
+                thread,
+                texto,
+                modelo,
+                esforco,
+                ..
+            } => (thread, texto, modelo, esforco),
+            _ => return,
+        };
+        if let Some(t) = self.estado.threads.get_mut(&thread) {
+            t.envio = None;
+            t.pedidos_aguardando_inicio.pop_back();
+            t.fila.push_front(crate::estado::PedidoNaFila {
+                texto,
+                modelo,
+                esforco,
+            });
+            t.fila_pausada = true;
         }
     }
 
@@ -528,6 +612,26 @@ impl<T: TransporteDaemon> AppUi<T> {
         }
     }
 
+    fn opcoes_turno(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal_wrapped(|ui| {
+            let rotulo = ui.label("Modelo");
+            ui.add(
+                egui::TextEdit::singleline(&mut self.estado.modelo)
+                    .hint_text("padrão do agente")
+                    .desired_width(170.0),
+            )
+            .labelled_by(rotulo.id);
+            egui::ComboBox::from_label("Esforço")
+                .selected_text(self.estado.esforco.map_or("padrão", Esforco::nome))
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut self.estado.esforco, None, "padrão");
+                    for nivel in [Esforco::Low, Esforco::Medium, Esforco::High] {
+                        ui.selectable_value(&mut self.estado.esforco, Some(nivel), nivel.nome());
+                    }
+                });
+        });
+    }
+
     fn desenhar_compositor(&mut self, ctx: &egui::Context) {
         let conectado = self.estado.conectado();
         let turno_ativo = self
@@ -576,10 +680,19 @@ impl<T: TransporteDaemon> AppUi<T> {
             let rascunho_vazio = rascunho.trim().is_empty();
 
             ui.add_space(4.0);
+            self.opcoes_turno(ui);
+            ui.add_space(4.0);
             ui.horizontal(|ui| {
-                let pode_enviar = conectado && !turno_ativo && !rascunho_vazio;
+                let pode_enviar = conectado && !rascunho_vazio;
                 if ui
-                    .add_enabled(pode_enviar, egui::Button::new("Enviar"))
+                    .add_enabled(
+                        pode_enviar,
+                        egui::Button::new(if turno_ativo && !rascunho_vazio {
+                            "Enfileirar"
+                        } else {
+                            "Enviar"
+                        }),
+                    )
                     .on_hover_text(format!(
                         "Atalho: {}",
                         self.atalhos.combinacao(AcaoAtalho::EnviarPedido)
@@ -622,6 +735,7 @@ impl<T: TransporteDaemon> AppUi<T> {
         let conectado = self.estado.conectado();
         let mut decisao_clicada: Option<(AprovacaoId, Decisao)> = None;
         let mut limpar_avisos = false;
+        let mut recuperar = None;
 
         egui::CentralPanel::default().show(ctx, |ui| {
             self.desenhar_faixas_aviso(ui, &mut limpar_avisos);
@@ -648,7 +762,7 @@ impl<T: TransporteDaemon> AppUi<T> {
                 .auto_shrink([false, false])
                 .stick_to_bottom(true)
                 .show(ui, |ui| {
-                    if thread.turnos.is_empty() && thread.pedidos_aguardando_inicio.is_empty() {
+                    if thread.turnos.is_empty() && thread.pedidos_aguardando_inicio.is_empty() && thread.fila.is_empty() {
                         ui.label("Envie um pedido abaixo para iniciar um Turno nesta Thread.");
                         return;
                     }
@@ -656,17 +770,27 @@ impl<T: TransporteDaemon> AppUi<T> {
                         desenhar_turno(ui, turno, conectado, &mut decisao_clicada);
                         ui.add_space(8.0);
                     }
+                    if let Some(t) = self.estado.threads.get_mut(&thread.id) {
+                        desenhar_fila(ui, t);
+                    }
                     for (idx, pedido) in thread.pedidos_aguardando_inicio.iter().enumerate() {
                         ui.push_id(("aguardando", idx), |ui| {
                             egui::Frame::group(ui.style()).show(ui, |ui| {
                                 ui.weak("Enviado ao daemon — aguardando início do Turno");
                                 ui.label(pedido);
+                                if thread.envio.is_some() && ui.button("Recuperar na fila").on_hover_text("Confira se o daemon recebeu o pedido antes de reenviar.").clicked(){recuperar.clone_from(&thread.envio);}
                             });
                         });
                     }
                 });
         });
 
+        if let Some(cmd) = recuperar {
+            self.devolver_pedido(
+                cmd,
+                "Sem confirmação. Verifique o histórico antes de retomar a fila.",
+            );
+        }
         if limpar_avisos {
             self.estado.limpar_avisos();
         }
@@ -940,5 +1064,52 @@ const fn rotulo_estado_turno(estado: &EstadoTurno) -> &'static str {
         EstadoTurno::Concluido => "Concluído",
         EstadoTurno::Interrompido => "Interrompido",
         EstadoTurno::Falhou { .. } => "Falhou",
+    }
+}
+
+fn desenhar_fila(ui: &mut egui::Ui, t: &mut EstadoThread) {
+    if t.fila.is_empty() {
+        return;
+    }
+    ui.heading("Fila desta Thread");
+    if t.fila_pausada && ui.button("Retomar fila").clicked() {
+        t.fila_pausada = false;
+        ui.ctx().request_repaint();
+    }
+    let mut mover = None;
+    let mut remover = None;
+    let n = t.fila.len();
+    for (i, pedido) in t.fila.iter_mut().enumerate() {
+        ui.push_id((&t.id.0, i), |ui| {
+            ui.small(format!(
+                "{} · {}",
+                pedido.modelo.as_deref().unwrap_or("Modelo padrão"),
+                pedido.esforco.map_or("Esforço padrão", Esforco::nome)
+            ));
+            ui.horizontal(|ui| {
+                if ui.add_enabled(i > 0, egui::Button::new("↑")).clicked() {
+                    mover = Some((i, i - 1));
+                }
+                if ui.add_enabled(i + 1 < n, egui::Button::new("↓")).clicked() {
+                    mover = Some((i, i + 1));
+                }
+                if ui.button("Excluir").clicked() {
+                    remover = Some(i);
+                }
+                let campo = ui.text_edit_multiline(&mut pedido.texto);
+                if campo.changed() {
+                    t.fila_pausada = true;
+                }
+            });
+        });
+    }
+    if let Some((i, j)) = mover {
+        t.fila.swap(i, j);
+    }
+    if let Some(i) = remover {
+        t.fila.remove(i);
+        if t.fila.is_empty() {
+            t.fila_pausada = false;
+        }
     }
 }

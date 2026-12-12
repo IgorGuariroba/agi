@@ -98,8 +98,11 @@ impl Claude {
             "--permission-prompt-tool",
             "stdio",
         ]);
-        if let Some(modelo) = &self.modelo {
+        if let Some(modelo) = pedido.modelo.as_ref().or(self.modelo.as_ref()) {
             cmd.args(["--model", modelo]);
+        }
+        if let Some(esforco) = &pedido.esforco {
+            cmd.args(["--effort", esforco.nome()]);
         }
         if let Some(sessao) = &pedido.sessao
             && !sessao.0.is_empty()

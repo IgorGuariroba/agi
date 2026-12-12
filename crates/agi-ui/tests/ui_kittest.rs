@@ -721,3 +721,85 @@ fn atalhos_persistem_ao_reabrir_e_restaurar_padroes() {
     }
     std::fs::remove_dir_all(pasta).expect("limpa configuração temporária");
 }
+
+#[test]
+fn fila_preserva_opcoes_e_so_envia_uma_vez_apos_reconectar() {
+    let mut h = criar_harness();
+    h.state_mut()
+        .transporte_mut()
+        .empurrar_evento(ev(1, "fila", CorpoEvento::TurnoIniciado));
+    h.run();
+    h.state_mut().estado_mut().modelo = "modelo-a".into();
+    h.state_mut().estado_mut().esforco = Some(agi_protocolo::Esforco::High);
+    h.get_by_role_and_label(Role::MultilineTextInput, "Pedido")
+        .click();
+    h.run();
+    h.get_by_role_and_label(Role::MultilineTextInput, "Pedido")
+        .type_text("depois");
+    h.run();
+    h.get_by_label("Enfileirar").click();
+    h.run();
+    assert!(h.query_by_label("Fila desta Thread").is_some());
+    h.state_mut().estado_mut().modelo = "modelo-b".into();
+    h.state_mut()
+        .transporte_mut()
+        .empurrar_conexao(EstadoConexao::Conectando);
+    h.state_mut()
+        .transporte_mut()
+        .empurrar_evento(ev(2, "fila", CorpoEvento::TurnoConcluido));
+    h.run();
+    assert_eq!(h.state().transporte().comandos_enviados(), &[]);
+    h.state_mut()
+        .transporte_mut()
+        .empurrar_conexao(EstadoConexao::Conectado);
+    h.run();
+    h.state_mut()
+        .transporte_mut()
+        .empurrar_evento(ev(2, "fila", CorpoEvento::TurnoConcluido));
+    h.run();
+    assert!(
+        matches!(h.state().transporte().comandos_enviados(),[Comando::EnviarPedidoConfigurado{texto,modelo:Some(m),esforco:Some(agi_protocolo::Esforco::High),..}] if texto=="depois" && m=="modelo-a")
+    );
+}
+
+#[test]
+fn fila_pausa_em_falha_e_permite_reordenar_excluir_e_retomar() {
+    let mut h = criar_harness();
+    h.state_mut()
+        .transporte_mut()
+        .empurrar_evento(ev(1, "fila", CorpoEvento::TurnoIniciado));
+    h.run();
+    for pedido in ["primeiro", "segundo"] {
+        assert!(
+            h.state_mut()
+                .estado_mut()
+                .preparar_envio_pedido(None, pedido)
+                .is_none()
+        );
+    }
+    h.state_mut().transporte_mut().empurrar_evento(ev(
+        2,
+        "fila",
+        CorpoEvento::TurnoFalhou {
+            motivo: "erro".into(),
+        },
+    ));
+    h.run();
+    assert_eq!(h.state().transporte().comandos_enviados(), &[]);
+    h.get_all_by_label("↓").next().expect("mover").click();
+    h.run();
+    assert_eq!(
+        h.state().estado().thread_ativa().expect("ativa").fila[0].texto,
+        "segundo"
+    );
+    h.get_all_by_label("Excluir")
+        .next()
+        .expect("excluir")
+        .click();
+    h.run();
+    h.get_by_label("Retomar fila").click();
+    h.run();
+    assert!(
+        matches!(h.state().transporte().comandos_enviados(),[Comando::EnviarPedido{texto,..}] if texto=="primeiro")
+    );
+}

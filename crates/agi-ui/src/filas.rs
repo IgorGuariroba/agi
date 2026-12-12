@@ -1,0 +1,218 @@
+//! Persistência local das filas de pedidos por Thread.
+
+use std::collections::VecDeque;
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
+use std::path::PathBuf;
+
+use agi_protocolo::ThreadId;
+use serde::{Deserialize, Serialize};
+
+use crate::estado::{EstadoApp, PedidoNaFila};
+
+/// Guarda e restaura as filas locais de pedidos.
+#[derive(Debug)]
+pub struct ArquivoFilas {
+    caminho: PathBuf,
+    ultimo_estado: Option<Vec<u8>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct FilaPersistida {
+    thread: ThreadId,
+    pedidos: Vec<PedidoNaFila>,
+}
+
+fn pedido_em_voo(cmd: &agi_protocolo::Comando) -> Option<PedidoNaFila> {
+    use agi_protocolo::Comando;
+    match cmd {
+        Comando::EnviarPedido { texto, .. } => Some(PedidoNaFila {
+            texto: texto.clone(),
+            modelo: None,
+            esforco: None,
+        }),
+        Comando::EnviarPedidoConfigurado {
+            texto,
+            modelo,
+            esforco,
+            ..
+        } => Some(PedidoNaFila {
+            texto: texto.clone(),
+            modelo: modelo.clone(),
+            esforco: *esforco,
+        }),
+        _ => None,
+    }
+}
+
+impl ArquivoFilas {
+    /// Cria o gerenciador para o arquivo indicado.
+    #[must_use]
+    pub fn novo(caminho: PathBuf) -> Self {
+        Self {
+            caminho,
+            ultimo_estado: None,
+        }
+    }
+
+    /// Restaura as filas e deixa todas pausadas para ação explícita do usuário.
+    pub fn restaurar(&mut self, estado: &mut EstadoApp) -> io::Result<()> {
+        let bytes = match fs::read(&self.caminho) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                self.ultimo_estado = Some(Vec::new());
+                return Ok(());
+            }
+            Err(e) => return Err(e),
+        };
+        let filas: Vec<FilaPersistida> = serde_json::from_slice(&bytes)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+
+        for fila in filas {
+            if fila.pedidos.is_empty() {
+                continue;
+            }
+            estado.garantir_thread(&fila.thread);
+            if let Some(thread) = estado.threads.get_mut(&fila.thread) {
+                thread.fila = VecDeque::from(fila.pedidos);
+                thread.fila_pausada = !thread.fila.is_empty();
+            }
+        }
+        self.ultimo_estado = Some(bytes);
+        Ok(())
+    }
+
+    /// Salva somente quando o conteúdo das filas mudou.
+    pub fn salvar_se_mudou(&mut self, estado: &EstadoApp) -> io::Result<()> {
+        let mut filas: Vec<FilaPersistida> = estado
+            .threads
+            .iter()
+            .filter(|(_, thread)| !thread.fila.is_empty() || thread.envio.is_some())
+            .map(|(id, thread)| FilaPersistida {
+                thread: id.clone(),
+                pedidos: thread
+                    .envio
+                    .iter()
+                    .filter_map(pedido_em_voo)
+                    .chain(thread.fila.iter().cloned())
+                    .collect(),
+            })
+            .collect();
+        filas.sort_by(|a, b| a.thread.0.cmp(&b.thread.0));
+        if filas.is_empty() {
+            if self.ultimo_estado.as_deref() == Some(&[][..]) {
+                return Ok(());
+            }
+            match fs::remove_file(&self.caminho) {
+                Ok(()) => {}
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e),
+            }
+            self.ultimo_estado = Some(Vec::new());
+            return Ok(());
+        }
+
+        let bytes = serde_json::to_vec_pretty(&filas)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        if self.ultimo_estado.as_ref() == Some(&bytes) {
+            return Ok(());
+        }
+        let parent = self
+            .caminho
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| std::path::Path::new("."));
+        fs::create_dir_all(parent)?;
+        let nome = self
+            .caminho
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy();
+        let temporario = parent.join(format!(".{nome}.{}.tmp", std::process::id()));
+        let mut opcoes = OpenOptions::new();
+        opcoes.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opcoes.mode(0o600);
+        }
+        let mut arquivo = opcoes.open(&temporario)?;
+        let resultado: io::Result<()> = (|| {
+            arquivo.write_all(&bytes)?;
+            arquivo.sync_all()?;
+            fs::rename(&temporario, &self.caminho)?;
+            Ok(())
+        })();
+        if resultado.is_err() {
+            let _ = fs::remove_file(&temporario);
+        }
+        resultado?;
+        self.ultimo_estado = Some(bytes);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+    use agi_protocolo::Esforco;
+
+    fn caminho_tmp(nome: &str) -> PathBuf {
+        std::env::temp_dir().join(format!("agi-filas-{}-{nome}.json", std::process::id()))
+    }
+
+    #[test]
+    fn salva_e_restaura_filas_pausadas_sem_reenviar() {
+        let caminho = caminho_tmp("roundtrip");
+        let _ = fs::remove_file(&caminho);
+        let mut origem = EstadoApp::new();
+        let id = origem.criar_thread_local(None);
+        let thread = origem.threads.get_mut(&id).expect("operação de fila");
+        thread.fila.push_back(PedidoNaFila {
+            texto: "pedido".into(),
+            modelo: Some("m".into()),
+            esforco: Some(Esforco::High),
+        });
+        thread.fila_pausada = false;
+        let mut arquivo = ArquivoFilas::novo(caminho.clone());
+        arquivo.salvar_se_mudou(&origem).expect("operação de fila");
+
+        let mut restaurado = EstadoApp::new();
+        let mut arquivo_leitura = ArquivoFilas::novo(caminho.clone());
+        arquivo_leitura
+            .restaurar(&mut restaurado)
+            .expect("operação de fila");
+        let thread = restaurado.threads.get(&id).expect("operação de fila");
+        assert_eq!(thread.fila.len(), 1);
+        assert!(thread.fila_pausada);
+        assert_eq!(thread.fila[0].texto, "pedido");
+        fs::remove_file(caminho).expect("operação de fila");
+    }
+
+    #[test]
+    fn arquivo_some_quando_nao_ha_filas() {
+        let caminho = caminho_tmp("empty");
+        let mut estado = EstadoApp::new();
+        let id = estado.criar_thread_local(None);
+        estado
+            .threads
+            .get_mut(&id)
+            .expect("operação de fila")
+            .fila
+            .push_back(PedidoNaFila {
+                texto: "x".into(),
+                modelo: None,
+                esforco: None,
+            });
+        let mut arquivo = ArquivoFilas::novo(caminho.clone());
+        arquivo.salvar_se_mudou(&estado).expect("operação de fila");
+        estado
+            .threads
+            .get_mut(&id)
+            .expect("operação de fila")
+            .fila
+            .clear();
+        arquivo.salvar_se_mudou(&estado).expect("operação de fila");
+        assert!(!caminho.exists());
+    }
+}

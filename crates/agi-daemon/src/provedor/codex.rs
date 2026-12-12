@@ -216,12 +216,15 @@ impl Ator {
         }
     }
     async fn begin_turn(&mut self, pending: &mut HashMap<Value, String>) {
-        self.enviar(
-            "turn/start",
-            json!({"threadId":self.thread,"input":[{"type":"text","text":self.pedido.texto}]}),
-            pending,
-        )
-        .await;
+        let mut params =
+            json!({"threadId":self.thread,"input":[{"type":"text","text":self.pedido.texto}]});
+        if let Some(modelo) = &self.pedido.modelo {
+            params["model"] = json!(modelo);
+        }
+        if let Some(esforco) = &self.pedido.esforco {
+            params["effort"] = json!(esforco);
+        }
+        self.enviar("turn/start", params, pending).await;
     }
     async fn message(&mut self, msg: Value, pending: &mut HashMap<Value, String>) {
         if let Some(id) = msg.get("id") {

@@ -32,6 +32,13 @@ enum ComandoFuzz {
     Assinar {
         desde: u64,
     },
+    EnviarPedidoConfigurado {
+        comando: String,
+        thread: String,
+        texto: String,
+        modelo: Option<String>,
+        esforco: Option<u8>,
+    },
     EnviarPedido {
         comando: String,
         thread: String,
@@ -53,6 +60,23 @@ impl From<ComandoFuzz> for Comando {
         match valor {
             ComandoFuzz::Assinar { desde } => Self::Assinar {
                 desde: Sequencia(desde),
+            },
+            ComandoFuzz::EnviarPedidoConfigurado {
+                comando,
+                thread,
+                texto,
+                modelo,
+                esforco,
+            } => Self::EnviarPedidoConfigurado {
+                comando: ComandoId(comando),
+                thread: ThreadId(thread),
+                texto,
+                modelo,
+                esforco: esforco.map(|nivel| match nivel % 3 {
+                    0 => agi_protocolo::Esforco::Low,
+                    1 => agi_protocolo::Esforco::Medium,
+                    _ => agi_protocolo::Esforco::High,
+                }),
             },
             ComandoFuzz::EnviarPedido {
                 comando,

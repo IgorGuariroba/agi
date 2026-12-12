@@ -357,6 +357,17 @@ impl Turnos {
     /// Inicia um **Turno** na **Thread** com o texto do usuário, usando o id
     /// de sessão salvo (para `--resume`) se existir.
     pub async fn enviar_pedido(&self, thread: ThreadId, texto: String) -> Result<(), ErroTurno> {
+        self.enviar_pedido_configurado(thread, texto, None, None)
+            .await
+    }
+
+    pub async fn enviar_pedido_configurado(
+        &self,
+        thread: ThreadId,
+        texto: String,
+        modelo: Option<String>,
+        esforco: Option<agi_protocolo::Esforco>,
+    ) -> Result<(), ErroTurno> {
         let id_execucao = self.reservar_slot(&thread).await?;
         let reserva = ReservaTurno {
             estado: Arc::clone(&self.estado),
@@ -375,6 +386,8 @@ impl Turnos {
             projeto: self.projeto.clone(),
             texto,
             sessao,
+            modelo,
+            esforco,
         }) {
             Ok(turno) => turno,
             Err(e) => {
@@ -447,6 +460,8 @@ impl Turnos {
             projeto: self.projeto.clone(),
             texto: TEXTO_RETOMADA.into(),
             sessao: Some(sessao),
+            modelo: None,
+            esforco: None,
         }) {
             Ok(turno) => turno,
             Err(e) => {

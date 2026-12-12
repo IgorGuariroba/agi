@@ -102,6 +102,8 @@ emit({{"type": "result", "subtype": "success", "is_error": False, "session_id": 
             projeto: projeto.clone(),
             texto: "oi claude".into(),
             sessao: None,
+            modelo: None,
+            esforco: None,
         })
         .expect("inicia turno");
 
@@ -179,6 +181,8 @@ print(json.dumps({"type": "result", "subtype": "success", "is_error": False}), f
             projeto: dir.caminho("."),
             texto: "teste".into(),
             sessao: None,
+            modelo: None,
+            esforco: None,
         })
         .expect("inicia");
 
@@ -218,6 +222,8 @@ print(json.dumps({{"type": "result", "subtype": "success", "is_error": False}}),
             projeto: dir.caminho("."),
             texto: "continuar".into(),
             sessao: Some(SessaoCliId("ses-anterior".into())),
+            modelo: Some("sonnet".into()),
+            esforco: Some(agi_protocolo::Esforco::Medium),
         })
         .expect("inicia");
 
@@ -227,7 +233,8 @@ print(json.dumps({{"type": "result", "subtype": "success", "is_error": False}}),
     let argv: Vec<String> =
         serde_json::from_str(&std::fs::read_to_string(log_argv).expect("argv")).expect("json");
     assert!(
-        argv.windows(2).any(|w| w == ["--model", "haiku"]),
+        argv.windows(2).any(|w| w == ["--model", "sonnet"])
+            && argv.windows(2).any(|w| w == ["--effort", "medium"]),
         "{argv:?}"
     );
     assert!(
@@ -290,6 +297,8 @@ print(json.dumps({{"type": "result", "subtype": "success", "is_error": False}}),
             projeto: projeto.clone(),
             texto: "crie criado.txt".into(),
             sessao: None,
+            modelo: None,
+            esforco: None,
         })
         .expect("inicia");
 
@@ -400,6 +409,8 @@ print(json.dumps({{"type": "result", "subtype": "success", "is_error": False}}),
             projeto: projeto.clone(),
             texto: "crie proibido.txt".into(),
             sessao: None,
+            modelo: None,
+            esforco: None,
         })
         .expect("inicia");
 
@@ -468,6 +479,8 @@ if msg.get("request", {{}}).get("subtype") == "interrupt":
             projeto: dir.caminho("."),
             texto: "rode comando".into(),
             sessao: None,
+            modelo: None,
+            esforco: None,
         })
         .expect("inicia");
 
@@ -527,6 +540,8 @@ print(json.dumps({"type": "result", "subtype": "success", "is_error": False}), f
             projeto: dir.caminho("."),
             texto: "teste cancelamento".into(),
             sessao: None,
+            modelo: None,
+            esforco: None,
         })
         .expect("inicia");
 
@@ -589,6 +604,8 @@ time.sleep(30)
             projeto: dir.caminho("."),
             texto: "trave".into(),
             sessao: None,
+            modelo: None,
+            esforco: None,
         })
         .expect("inicia");
 
@@ -640,6 +657,8 @@ print(json.dumps({{"type": "result", "subtype": "success", "is_error": False}}),
             projeto: dir.caminho("."),
             texto: "teste".into(),
             sessao: None,
+            modelo: None,
+            esforco: None,
         })
         .expect("inicia");
 
@@ -680,6 +699,8 @@ print(json.dumps({
             projeto: dir.caminho("."),
             texto: "falhe".into(),
             sessao: None,
+            modelo: None,
+            esforco: None,
         })
         .expect("inicia");
 
@@ -711,6 +732,8 @@ sys.exit(2)
             projeto: dir.caminho("."),
             texto: "morra".into(),
             sessao: None,
+            modelo: None,
+            esforco: None,
         })
         .expect("inicia");
 
@@ -750,6 +773,8 @@ print("{nao e json valido", flush=True)
             projeto: dir.caminho("."),
             texto: "lixo".into(),
             sessao: None,
+            modelo: None,
+            esforco: None,
         })
         .expect("inicia");
 
@@ -778,6 +803,8 @@ async fn binario_inexistente_falha_ao_iniciar() {
         projeto: dir.caminho("."),
         texto: "oi".into(),
         sessao: None,
+        modelo: None,
+        esforco: None,
     });
     assert!(matches!(r, Err(ErroProvedor::Iniciar(_))), "{r:?}");
 }
@@ -814,6 +841,8 @@ print(json.dumps({{"type": "result", "subtype": "success", "is_error": False}}),
             projeto: dir.caminho("."),
             texto: "leia".into(),
             sessao: None,
+            modelo: None,
+            esforco: None,
         })
         .expect("inicia");
 
@@ -872,6 +901,8 @@ print(json.dumps({"type": "result", "subtype": "success", "is_error": False}), f
                 projeto: dir.caminho("."),
                 texto: "turno".into(),
                 sessao: None,
+                modelo: None,
+                esforco: None,
             })
             .expect("inicia");
         let apr = match proximo(&mut turno).await.expect("pendencia") {
@@ -946,6 +977,8 @@ sys.exit(3)
             projeto: dir.caminho("."),
             texto: "lance neto".into(),
             sessao: None,
+            modelo: None,
+            esforco: None,
         })
         .expect("inicia");
 
@@ -991,6 +1024,8 @@ time.sleep(30)
             projeto: dir.caminho("."),
             texto: "trave".into(),
             sessao: None,
+            modelo: None,
+            esforco: None,
         })
         .expect("inicia");
 
