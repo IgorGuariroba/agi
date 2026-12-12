@@ -2,6 +2,8 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+mod atualizacoes;
+use atualizacoes::Painel;
 
 use agi_protocolo::{AprovacaoId, Decisao, ThreadId};
 use eframe::egui;
@@ -66,6 +68,7 @@ pub struct AppUi<T: TransporteDaemon> {
     foco_pendente: Option<FocoPendente>,
     editor_atalhos: EditorAtalhos,
     conectado_antes: bool,
+    atualizacoes: Painel,
 }
 
 impl<T: TransporteDaemon> AppUi<T> {
@@ -82,7 +85,13 @@ impl<T: TransporteDaemon> AppUi<T> {
             foco_pendente: None,
             editor_atalhos: EditorAtalhos::default(),
             conectado_antes: false,
+            atualizacoes: Painel::default(),
         }
+    }
+
+    /// Liga o controlador assíncrono de atualização à tela de configurações.
+    pub fn configurar_atualizacoes(&mut self, ctx: &egui::Context) {
+        self.atualizacoes.iniciar(ctx);
     }
 
     /// Estado puro da aplicação (útil para inspeção em testes).
@@ -167,6 +176,7 @@ impl<T: TransporteDaemon> AppUi<T> {
         self.processar_atalhos(ctx);
 
         self.desenhar_barra_superior(ctx);
+        self.atualizacoes.desenhar(ctx, &self.estado);
         if self.barra_lateral_visivel {
             self.desenhar_barra_lateral(ctx);
         }
@@ -352,6 +362,10 @@ impl<T: TransporteDaemon> AppUi<T> {
                     .clicked()
                 {
                     self.barra_lateral_visivel = !self.barra_lateral_visivel;
+                }
+
+                if ui.button("Atualizações").clicked() {
+                    self.atualizacoes.aberta = true;
                 }
 
                 ui.separator();

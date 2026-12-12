@@ -6,6 +6,7 @@ publish.workspace = true
 
 [dependencies]
 agi-protocolo.workspace = true
+agi-atualizacao = { path = "../agi-atualizacao" }
 eframe = { version = "0.33", default-features = false, features = [
   "wgpu",
   "wayland",

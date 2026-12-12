@@ -36,6 +36,18 @@ fn criar_harness() -> Harness<'static, AppUi<TransporteMemoria>> {
 }
 
 #[test]
+fn tela_atualizacoes_abre_e_exibe_indisponibilidade_como_falha_visivel() {
+    let mut harness = criar_harness();
+    harness.get_by_label("Atualizações").click();
+    harness.run();
+    assert!(
+        harness
+            .query_by_label("Atualizador indisponível.")
+            .is_some()
+    );
+}
+
+#[test]
 fn streaming_mostra_texto_parcial_antes_do_fim_do_turno() {
     let mut harness = criar_harness();
     harness

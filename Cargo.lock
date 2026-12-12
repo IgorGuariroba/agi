@@ -160,6 +160,7 @@ dependencies = [
 name = "agi-ui"
 version = "0.1.0"
 dependencies = [
+ "agi-atualizacao",
  "agi-daemon",
  "agi-protocolo",
  "eframe",
