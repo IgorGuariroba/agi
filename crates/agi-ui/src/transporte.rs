@@ -455,6 +455,9 @@ fn executar_leitura(
                             emitir(tx_msg, despertar, MensagemTransporte::Recusa(recusa));
                             continue;
                         }
+                        if decodificar::<agi_protocolo::RespostaHarness>(texto).is_ok() {
+                            continue;
+                        }
                         emitir(
                             tx_msg,
                             despertar,
@@ -662,5 +665,60 @@ impl TransporteDaemon for TransporteMemoria {
 
     fn reconectar_agora(&mut self) {
         self.reconexoes_solicitadas += 1;
+    }
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+    use agi_protocolo::{ComandoId, CorpoEvento, RespostaHarness, ResultadoHarness, ThreadId};
+
+    #[test]
+    fn ignora_resposta_harness_sem_aviso_falso() {
+        let (mut daemon, ui) = UnixStream::pair().expect("par de sockets");
+        let resp = RespostaHarness {
+            comando: ComandoId("c1".into()),
+            resultado: ResultadoHarness::EdicaoRegistrada { seq: 1 },
+        };
+        let recusa = RespostaHarness {
+            comando: ComandoId("c2".into()),
+            resultado: ResultadoHarness::Recusado {
+                motivo: "split inválido".into(),
+            },
+        };
+        let ev = Evento {
+            seq: Sequencia(1),
+            thread: ThreadId("t1".into()),
+            corpo: CorpoEvento::TurnoIniciado,
+        };
+        daemon
+            .write_all(codificar(&resp).expect("codifica").as_bytes())
+            .expect("escreve resposta");
+        daemon
+            .write_all(codificar(&recusa).expect("codifica").as_bytes())
+            .expect("escreve recusa");
+        let listagem = RespostaHarness {
+            comando: ComandoId("c3".into()),
+            resultado: ResultadoHarness::EdicoesListadas {
+                registros: vec![],
+                mais: false,
+            },
+        };
+        daemon
+            .write_all(codificar(&listagem).expect("codifica").as_bytes())
+            .expect("escreve listagem");
+        daemon
+            .write_all(codificar(&ev).expect("codifica").as_bytes())
+            .expect("escreve evento");
+        drop(daemon);
+
+        let flag = AtomicBool::new(false);
+        let (tx_msg, rx_msg) = mpsc::channel();
+        let (tx_sinal, _rx_sinal) = mpsc::channel();
+        let despertar: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {});
+        executar_leitura(ui, 1, &flag, &tx_msg, &tx_sinal, &despertar);
+
+        let msgs: Vec<_> = rx_msg.try_iter().collect();
+        assert_eq!(msgs, vec![MensagemTransporte::Evento(ev)]);
     }
 }

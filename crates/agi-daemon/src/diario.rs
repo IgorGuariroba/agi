@@ -109,6 +109,18 @@ const CRIAR_OPCOES_TURNO: &str = "
 
 /// Origem, em `importacoes`, do diário JSON Lines das versões anteriores.
 const ORIGEM_LEGADO: &str = "diario.jsonl";
+const CRIAR_EDICOES_HARNESS: &str = "
+    CREATE TABLE IF NOT EXISTS edicoes_harness (
+        seq INTEGER PRIMARY KEY,
+        problema_id TEXT NOT NULL,
+        split TEXT NOT NULL,
+        registro TEXT NOT NULL
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS edicoes_harness_problema
+        ON edicoes_harness (problema_id, split, seq);
+    CREATE INDEX IF NOT EXISTS edicoes_harness_split
+        ON edicoes_harness (split, seq);
+";
 
 /// **Modelo** e **Esforço** escolhidos para um **Turno**; `None` usa o padrão
 /// do **Agente**.
@@ -145,6 +157,60 @@ pub struct Diario {
     /// Costura de teste: toda leitura de eventos do banco falha.
     #[cfg(test)]
     pub(crate) falhar_leitura: bool,
+}
+
+pub use agi_protocolo::{EdicaoHarness, ErroValidacaoHarness, RegistroEdicaoHarness};
+
+/// Limites de uma página da listagem: a resposta é uma linha só e, enquanto é
+/// escrita, a conexão não lê outros comandos.
+const MAX_PAGINA_HARNESS: usize = 50;
+const MAX_BYTES_PAGINA_HARNESS: usize = 64 * 1024;
+
+/// Erro de validação ou persistência de tentativa de harness.
+#[derive(Debug)]
+pub enum ErroEdicaoHarness {
+    Validacao(String),
+    /// O diário não aceita gravações (ver [`ErroDiario::Indeterminado`]).
+    Diario(ErroDiario),
+    Sqlite(rusqlite::Error),
+    Json(serde_json::Error),
+}
+
+impl fmt::Display for ErroEdicaoHarness {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Validacao(motivo) => write!(f, "registro de harness inválido: {motivo}"),
+            Self::Diario(erro) => write!(f, "{erro}"),
+            Self::Sqlite(erro) => write!(f, "SQLite do registro de harness: {erro}"),
+            Self::Json(erro) => write!(f, "JSON do registro de harness: {erro}"),
+        }
+    }
+}
+
+impl std::error::Error for ErroEdicaoHarness {}
+
+impl From<ErroDiario> for ErroEdicaoHarness {
+    fn from(erro: ErroDiario) -> Self {
+        Self::Diario(erro)
+    }
+}
+
+impl From<ErroValidacaoHarness> for ErroEdicaoHarness {
+    fn from(erro: ErroValidacaoHarness) -> Self {
+        Self::Validacao(erro.0)
+    }
+}
+
+impl From<rusqlite::Error> for ErroEdicaoHarness {
+    fn from(erro: rusqlite::Error) -> Self {
+        Self::Sqlite(erro)
+    }
+}
+
+impl From<serde_json::Error> for ErroEdicaoHarness {
+    fn from(erro: serde_json::Error) -> Self {
+        Self::Json(erro)
+    }
 }
 
 #[derive(Debug)]
@@ -319,6 +385,66 @@ impl From<ErroDecisao> for ErroDiario {
 }
 
 impl Diario {
+    /// Acrescenta uma tentativa validada e devolve sua ordem persistida.
+    pub fn registrar_edicao_harness(
+        &mut self,
+        registro: &EdicaoHarness,
+    ) -> Result<u64, ErroEdicaoHarness> {
+        registro.validar()?;
+        self.recusar_se_indeterminado()?;
+        let json = serde_json::to_string(registro)?;
+        self.banco.execute(
+            "INSERT INTO edicoes_harness (problema_id, split, registro) VALUES (?1, ?2, ?3)",
+            params![registro.problema_id, registro.split, json],
+        )?;
+        u64::try_from(self.banco.last_insert_rowid())
+            .map_err(|_| ErroEdicaoHarness::Validacao("sequência SQLite inválida".into()))
+    }
+
+    /// Lê uma página do histórico em ordem persistida, depois da sequência
+    /// `depois_de`. O `bool` diz se há mais. Sem `split`, só `evolve`: as
+    /// observações `held-out` não podem orientar edições (ADR 0011).
+    pub fn edicoes_harness(
+        &self,
+        problema_id: Option<&str>,
+        split: Option<&str>,
+        depois_de: u64,
+    ) -> Result<(Vec<RegistroEdicaoHarness>, bool), ErroEdicaoHarness> {
+        agi_protocolo::validar_filtro_harness(problema_id, split)?;
+        let split = split.unwrap_or("evolve");
+        let depois_de = i64::try_from(depois_de).unwrap_or(i64::MAX);
+        // Consultas separadas para cada uma usar seu índice.
+        let filtro = if problema_id.is_some() {
+            "problema_id = ?3 AND"
+        } else {
+            "?3 IS NULL AND"
+        };
+        let mut stmt = self.banco.prepare(&format!(
+            "SELECT seq, registro FROM edicoes_harness
+             WHERE {filtro} split = ?1 AND seq > ?2 ORDER BY seq"
+        ))?;
+        let mut linhas = stmt.query(params![split, depois_de, problema_id])?;
+        let mut pagina = Vec::new();
+        let mut bytes = 0;
+        while let Some(linha) = linhas.next()? {
+            let seq = u64::try_from(linha.get::<_, i64>(0)?)
+                .map_err(|_| ErroEdicaoHarness::Validacao("sequência SQLite inválida".into()))?;
+            let json: String = linha.get(1)?;
+            bytes += json.len();
+            // Um registro maior que o limite vai sozinho, para a leitura avançar.
+            if !pagina.is_empty()
+                && (pagina.len() == MAX_PAGINA_HARNESS || bytes > MAX_BYTES_PAGINA_HARNESS)
+            {
+                return Ok((pagina, true));
+            }
+            pagina.push(RegistroEdicaoHarness {
+                seq,
+                registro: serde_json::from_str(&json)?,
+            });
+        }
+        Ok((pagina, false))
+    }
+
     /// Diário num SQLite só em memória (testes; nada sobrevive ao processo).
     pub fn em_memoria() -> Result<Self, ErroDiario> {
         let banco = Connection::open_in_memory()?;
@@ -411,6 +537,7 @@ impl Diario {
             tx.pragma_update(None, "user_version", ESQUEMA)?;
         }
         tx.execute_batch(CRIAR_OPCOES_TURNO)?;
+        tx.execute_batch(CRIAR_EDICOES_HARNESS)?;
         if let Some(legado) = legado.as_mut() {
             let (feita, vazio): (bool, bool) = tx.query_row(
                 "SELECT EXISTS (SELECT 1 FROM importacoes WHERE origem = ?1),
@@ -1177,6 +1304,149 @@ mod testes {
             d.guardar_opcoes_turno(&t1(), &opcoes)?;
         }
         assert_eq!(Diario::abrir(&dir.arquivo())?.opcoes_turno(&t1())?, opcoes);
+        Ok(())
+    }
+
+    #[test]
+    fn exemplos_de_registro_harness_validam_conforme_schema()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let valido: EdicaoHarness = serde_json::from_str(include_str!(
+            "../../../docs/exemplos/registro-harness-valido.json"
+        ))?;
+        valido.validar()?;
+        let invalido: EdicaoHarness = serde_json::from_str(include_str!(
+            "../../../docs/exemplos/registro-harness-invalido.json"
+        ))?;
+        assert!(invalido.validar().is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn registro_harness_e_append_only_e_sobrevive_a_reabertura()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = DirTemp::novo("harness");
+        let caminho = dir.arquivo();
+        let registro: EdicaoHarness = serde_json::from_str(include_str!(
+            "../../../docs/exemplos/registro-harness-valido.json"
+        ))?;
+        {
+            let mut diario = Diario::abrir(&caminho)?;
+            assert_eq!(diario.registrar_edicao_harness(&registro)?, 1);
+            assert_eq!(diario.registrar_edicao_harness(&registro)?, 2);
+        }
+        let diario = Diario::abrir(&caminho)?;
+        let (historico, mais) = diario.edicoes_harness(Some("contexto-sem-criterios"), None, 0)?;
+        assert_eq!(seqs(&historico), [1, 2]);
+        assert!(historico.iter().all(|r| r.registro == registro));
+        assert!(!mais);
+        Ok(())
+    }
+
+    #[test]
+    fn registro_harness_filtra_por_split_e_recusa_filtro_invalido()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut diario = Diario::em_memoria()?;
+        let evolve: EdicaoHarness = serde_json::from_str(include_str!(
+            "../../../docs/exemplos/registro-harness-valido.json"
+        ))?;
+        let mut held_out = evolve.clone();
+        held_out.split = "held-out".into();
+
+        assert_eq!(diario.registrar_edicao_harness(&evolve)?, 1);
+        assert_eq!(diario.registrar_edicao_harness(&held_out)?, 2);
+        assert_eq!(
+            seqs(&diario.edicoes_harness(None, Some("evolve"), 0)?.0),
+            [1]
+        );
+        assert_eq!(
+            seqs(&diario.edicoes_harness(None, Some("held-out"), 0)?.0),
+            [2]
+        );
+        assert_eq!(
+            seqs(&diario.edicoes_harness(None, None, 0)?.0),
+            [1],
+            "held-out só com pedido explícito"
+        );
+        assert!(diario.edicoes_harness(None, Some("ambos"), 0).is_err());
+        assert!(diario.edicoes_harness(Some("   "), None, 0).is_err());
+        Ok(())
+    }
+
+    fn seqs(registros: &[RegistroEdicaoHarness]) -> Vec<u64> {
+        registros.iter().map(|r| r.seq).collect()
+    }
+
+    #[test]
+    fn listagem_de_harness_e_paginada_por_quantidade_e_tamanho()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut registro: EdicaoHarness = serde_json::from_str(include_str!(
+            "../../../docs/exemplos/registro-harness-valido.json"
+        ))?;
+        let mut diario = Diario::em_memoria()?;
+        for _ in 0..MAX_PAGINA_HARNESS {
+            diario.registrar_edicao_harness(&registro)?;
+        }
+        let (pagina, mais) = diario.edicoes_harness(None, None, 0)?;
+        assert_eq!(pagina.len(), MAX_PAGINA_HARNESS);
+        assert!(!mais, "página cheia sem próximo registro");
+
+        diario.registrar_edicao_harness(&registro)?;
+        let (pagina, mais) = diario.edicoes_harness(None, None, 0)?;
+        assert_eq!(seqs(&pagina), (1..=50).collect::<Vec<_>>());
+        assert!(mais);
+        let (resto, mais) = diario.edicoes_harness(None, None, 50)?;
+        assert_eq!(seqs(&resto), [51]);
+        assert!(!mais);
+
+        // Três de ~40% do limite: cabem dois; o terceiro estouraria.
+        registro.problema_id = "medio".into();
+        registro.descricao = "x".repeat(MAX_BYTES_PAGINA_HARNESS * 2 / 5);
+        for _ in 0..3 {
+            diario.registrar_edicao_harness(&registro)?;
+        }
+        let (pagina, mais) = diario.edicoes_harness(Some("medio"), None, 0)?;
+        assert_eq!(seqs(&pagina), [52, 53]);
+        assert!(mais);
+        let (pagina, mais) = diario.edicoes_harness(Some("medio"), None, 53)?;
+        assert_eq!(seqs(&pagina), [54]);
+        assert!(!mais);
+
+        // Maior que o limite: um por página, sem travar a leitura.
+        registro.problema_id = "grande".into();
+        registro.descricao = "x".repeat(MAX_BYTES_PAGINA_HARNESS);
+        diario.registrar_edicao_harness(&registro)?;
+        diario.registrar_edicao_harness(&registro)?;
+        let (pagina, mais) = diario.edicoes_harness(Some("grande"), None, 0)?;
+        assert_eq!(seqs(&pagina), [55]);
+        assert!(mais);
+        let (pagina, mais) = diario.edicoes_harness(Some("grande"), None, 55)?;
+        assert_eq!(seqs(&pagina), [56]);
+        assert!(!mais);
+        assert_eq!(
+            diario.edicoes_harness(None, None, u64::MAX)?,
+            (vec![], false)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn diario_indeterminado_nao_registra_edicao_de_harness()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let registro: EdicaoHarness = serde_json::from_str(include_str!(
+            "../../../docs/exemplos/registro-harness-valido.json"
+        ))?;
+        let mut d = Diario::em_memoria()?;
+        d.falhar_apos_gravar = true;
+        assert!(d.anexar(t1(), CorpoEvento::TurnoIniciado).is_err());
+        let r = d.registrar_edicao_harness(&registro);
+        assert!(
+            matches!(
+                r,
+                Err(ErroEdicaoHarness::Diario(ErroDiario::Indeterminado { .. }))
+            ),
+            "{r:?}"
+        );
+        assert_eq!(d.edicoes_harness(None, None, 0)?, (vec![], false));
         Ok(())
     }
 }

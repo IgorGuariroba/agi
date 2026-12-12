@@ -871,11 +871,11 @@ fn controlador_ui_troca_canal_aguarda_turno_e_sinaliza_reinicio() {
     .com_callback_mudanca(Arc::new(move || {
         notifs_cb.fetch_add(1, Ordering::Relaxed);
     }))
-    .com_timeout_espera(Duration::from_secs(5));
+    .com_timeout_espera(LIMITE_ESPERA);
 
     ctrl.solicitar_troca_canal(Canal::Alfa)
         .expect("troca canal");
-    esperar_ate(Duration::from_secs(3), || {
+    esperar_ate(LIMITE_ESPERA, || {
         let e = ctrl.estado();
         matches!(e.fase, FaseUiAtualizacao::Ocioso) && e.situacao.is_some()
     });
@@ -891,14 +891,14 @@ fn controlador_ui_troca_canal_aguarda_turno_e_sinaliza_reinicio() {
 
     // "Atualizar e reiniciar" agora deve falhar porque há Turno ativo.
     ctrl.solicitar_atualizar_e_reiniciar().expect("dispara");
-    esperar_ate(Duration::from_secs(3), || {
+    esperar_ate(LIMITE_ESPERA, || {
         matches!(ctrl.estado().fase, FaseUiAtualizacao::Erro { .. })
     });
 
     // "Atualizar quando terminar" entra em espera e conclui quando o Turno termina.
     ctrl.solicitar_atualizar_quando_terminar()
         .expect("agenda espera");
-    esperar_ate(Duration::from_secs(3), || {
+    esperar_ate(LIMITE_ESPERA, || {
         matches!(
             ctrl.estado().fase,
             FaseUiAtualizacao::AguardandoDaemonOcioso { .. }
@@ -907,7 +907,7 @@ fn controlador_ui_troca_canal_aguarda_turno_e_sinaliza_reinicio() {
 
     daemon.adicionar_evento("t1", CorpoEvento::TurnoConcluido);
 
-    esperar_ate(Duration::from_secs(5), || {
+    esperar_ate(LIMITE_ESPERA, || {
         matches!(
             ctrl.estado().fase,
             FaseUiAtualizacao::ProntaParaReiniciarUi { .. }
@@ -1022,6 +1022,10 @@ fn fonte_github_curl_baixa_via_servidor_http_loopback() {
     let _ = srv.join();
 }
 
+/// Folga para disco lento na CI: cada etapa faz vários `fsync`. Só é gasta por
+/// inteiro quando o teste falha.
+const LIMITE_ESPERA: Duration = Duration::from_secs(30);
+
 fn esperar_ate(limite: Duration, mut cond: impl FnMut() -> bool) {
     let inicio = Instant::now();
     while inicio.elapsed() < limite {
@@ -1055,15 +1059,11 @@ fn cancelar_espera_grafica_preserva_instalacao_e_limpa_agendamento() {
     })
     .expect("controlador");
     ctrl.solicitar_atualizar_quando_terminar().expect("agenda");
-    esperar_ate(Duration::from_secs(5), || ctrl.estado().pendente.is_some());
+    esperar_ate(LIMITE_ESPERA, || ctrl.estado().pendente.is_some());
     assert!(ctrl.cancelar_agendamento().expect("cancela"));
     daemon.adicionar_evento("t1", CorpoEvento::TurnoConcluido);
-    esperar_ate(Duration::from_secs(5), || {
-        ctrl.solicitar_verificacao().is_ok()
-    });
-    esperar_ate(Duration::from_secs(5), || {
-        ctrl.estado().ultima_verificacao.is_some()
-    });
+    esperar_ate(LIMITE_ESPERA, || ctrl.solicitar_verificacao().is_ok());
+    esperar_ate(LIMITE_ESPERA, || ctrl.estado().ultima_verificacao.is_some());
     let estado = ctrl.estado();
     assert!(matches!(estado.fase, FaseUiAtualizacao::Ocioso));
     assert!(estado.pendente.is_none());

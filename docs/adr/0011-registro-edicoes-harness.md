@@ -24,6 +24,8 @@ Cada registro documenta uma tentativa de resolver um problema em um contexto de 
 
 As partições de tarefas são disjuntas. Só as observações de `evolve` podem orientar a proposta ou a seleção da próxima edição. As observações de `held-out` ficam reservadas ao relatório de avaliação após a seleção.
 
+Por isso, a consulta ao daemon sem `split` devolve só `evolve`; ler `held-out` exige pedi-lo pelo nome. A resposta vem em páginas: `mais` indica que há registros seguintes, pedidos com `depois_de` igual à última `seq` recebida.
+
 ## Escrita e histórico
 
 O daemon acrescenta cada tentativa ao histórico no seu SQLite. O `problema_id` agrupa vários registros. Uma hipótese revisada, uma nova medição ou uma correção acrescenta um registro com o mesmo identificador e preserva os anteriores. Tentativas rejeitadas permanecem consultáveis com a justificativa, a previsão e o desfecho originais.

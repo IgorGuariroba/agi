@@ -1,6 +1,6 @@
 #![no_main]
 
-use agi_protocolo::{Comando, CorpoEvento, Evento, codificar, decodificar};
+use agi_protocolo::{Comando, CorpoEvento, Evento, RespostaHarness, codificar, decodificar};
 use libfuzzer_sys::fuzz_target;
 
 fn validar_evento_recodificado(original: &Evento, volta: &Evento) {
@@ -46,5 +46,14 @@ fuzz_target!(|dados: &[u8]| {
         assert_eq!(linha.matches('\n').count(), 1);
         let volta: Evento = decodificar(&linha).expect("evento recodificado precisa decodificar");
         validar_evento_recodificado(&ev, &volta);
+    }
+
+    if let Ok(resp) = decodificar::<RespostaHarness>(texto) {
+        let linha = codificar(&resp).expect("resposta decodificada precisa codificar");
+        assert!(linha.ends_with('\n'));
+        assert_eq!(linha.matches('\n').count(), 1);
+        let volta: RespostaHarness =
+            decodificar(&linha).expect("resposta recodificada precisa decodificar");
+        assert_eq!(resp, volta);
     }
 });
