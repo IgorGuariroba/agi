@@ -39,7 +39,7 @@
         { "id": "M1.6", "titulo": "Reconexão da UI sem perda nem duplicata; aprovação pendente única", "status": "feito", "refs": ["PR #16"], "depende_de": ["M1.1", "M1.2"] },
         { "id": "M1.7", "titulo": "Notificação desktop para aprovação pendente com UI fechada", "status": "feito", "refs": ["PR #16"] },
         { "id": "M1.8", "titulo": "Queda do daemon com aprovação pendente + --resume (critério 5)", "status": "feito", "refs": ["ADR 0009", "PR #16"], "depende_de": ["M1.4", "M1.2"] },
-        { "id": "M1.9", "titulo": "Unidade systemd de usuário instalável", "status": "em_andamento", "refs": ["ADR 0005", "ADR 0013", "packaging/agi-daemon.service"], "notas": "Falta subir a unidade instalada num systemd de usuário real; hoje só systemd-analyze e HOME isolado nos testes." },
+        { "id": "M1.9", "titulo": "Unidade systemd de usuário instalável", "status": "em_andamento", "refs": ["ADR 0005", "ADR 0013", "packaging/agi-daemon.service"], "notas": "Unidade instalada e exercitada no systemd de usuário real com nome e dados isolados por scripts/testar_systemd.sh." },
         { "id": "M1.10", "titulo": "Instalação por comando: install.sh no GitHub Releases, sem sudo, com AGI.desktop e ícone no lançador", "status": "em_andamento", "refs": [".github/workflows/release.yml", "ADR 0013", "packaging/install.sh", "packaging/AGI.desktop", "packaging/empacotar.sh"], "depende_de": ["M1.9"], "notas": "Baixa e verifica o pacote (SHA-256), instala agi-daemon, agi-ui e agi em ~/.local/bin, habilita a unidade systemd de usuário e adiciona AGI ao lançador. Testar numa conta limpa do Omarchy." }
       ]
     },
@@ -53,7 +53,7 @@
         { "id": "M2.4", "titulo": "Diff do Turno e Mudanças no Projeto", "status": "a_fazer" },
         { "id": "M2.5", "titulo": "Fila visível e editável por Thread", "status": "a_fazer" },
         { "id": "M2.6", "titulo": "Barra lateral direita: Ambiente, branch, uso, contexto", "status": "a_fazer" },
-        { "id": "M2.7", "titulo": "Atalhos de teclado configuráveis", "status": "a_fazer" },
+        { "id": "M2.7", "titulo": "Atalhos de teclado configuráveis", "status": "em_andamento" },
         { "id": "M2.8", "titulo": "Chat paralelo com Thread isolada (worktree opcional)", "status": "a_fazer" },
         { "id": "M2.9", "titulo": "Troca de Agente na Thread (resumo; fallback do SQLite)", "status": "a_fazer", "refs": ["ADR 0008"] },
         { "id": "M2.10", "titulo": "Geração de texto de apoio: título da Thread e sugestão do próximo prompt, com Modelo configurável (série do Agente ou OpenRouter)", "status": "a_fazer", "refs": ["ADR 0012"], "depende_de": ["M1.5"], "notas": "Modelo padrão e Modelo alternativo (fallback quando o provedor do padrão esgota a cota), Instruções extras para o título, regenerar título e sugestões, sugestões só de leitura (o usuário envia). Chamada de API só para texto de apoio, decidida na ADR 0012." },
