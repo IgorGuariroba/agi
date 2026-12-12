@@ -163,6 +163,8 @@ pub struct TurnoUi {
 /// Pedido local ainda editável, com as opções escolhidas no envio.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PedidoNaFila {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub imagens: Vec<agi_protocolo::Imagem>,
     #[serde(default)]
     pub destino: Option<agi_protocolo::Destino>,
     /// Identidade na tela: a posição muda quando a Fila anda, o id não.
@@ -186,6 +188,7 @@ impl PedidoNaFila {
     ) -> Self {
         Self {
             id: proximo_id_de_fila(),
+            imagens: Vec::new(),
             destino: None,
             texto,
             modelo,
@@ -197,6 +200,18 @@ impl PedidoNaFila {
     pub(crate) fn do_comando(comando: &Comando) -> Option<Self> {
         match comando {
             Comando::EnviarPedido { texto, .. } => Some(Self::novo(texto.clone(), None, None)),
+            Comando::EnviarComImagens {
+                texto,
+                imagens,
+                modelo,
+                esforco,
+                destino,
+                ..
+            } => Some(Self {
+                imagens: imagens.clone(),
+                destino: destino.clone(),
+                ..Self::novo(texto.clone(), modelo.clone(), *esforco)
+            }),
             Comando::EnviarNoProjeto {
                 texto,
                 modelo,
@@ -224,6 +239,9 @@ pub(crate) const fn id_do_pedido(comando: &Comando) -> Option<(&ComandoId, &Thre
         Comando::EnviarPedido {
             comando, thread, ..
         }
+        | Comando::EnviarComImagens {
+            comando, thread, ..
+        }
         | Comando::EnviarNoProjeto {
             comando, thread, ..
         }
@@ -237,6 +255,9 @@ pub(crate) const fn id_do_pedido(comando: &Comando) -> Option<(&ComandoId, &Thre
 /// Estado completo de uma **Thread** aberta ou observada pelo daemon.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EstadoThread {
+    pub modelo: String,
+    pub esforco: Option<agi_protocolo::Esforco>,
+    pub perfil: agi_protocolo::PerfilPermissao,
     pub agente: Option<agi_protocolo::Agente>,
     pub id: ThreadId,
     pub projeto: ProjetoId,
@@ -251,6 +272,7 @@ pub struct EstadoThread {
     envios_atribuidos: VecDeque<(Comando, usize)>,
     pub pedidos_aguardando_inicio: VecDeque<String>,
     pub rascunho: String,
+    pub imagens: Vec<agi_protocolo::Imagem>,
     pub ultima_atividade_seq: Sequencia,
 }
 
@@ -272,6 +294,9 @@ impl EstadoThread {
             id,
             projeto,
             titulo: None,
+            modelo: String::new(),
+            esforco: None,
+            perfil: agi_protocolo::PerfilPermissao::default(),
             agente: None,
             turnos: Vec::new(),
             fila: VecDeque::new(),
@@ -280,6 +305,7 @@ impl EstadoThread {
             envios_atribuidos: VecDeque::new(),
             pedidos_aguardando_inicio: VecDeque::new(),
             rascunho: String::new(),
+            imagens: Vec::new(),
             ultima_atividade_seq: Sequencia(0),
         }
     }
@@ -436,6 +462,8 @@ pub struct EstadoApp {
     pub busca: String,
     pub filtro_estado: FiltroEstado,
     pub rascunho_inicial: String,
+    pub imagens_iniciais: Vec<agi_protocolo::Imagem>,
+    pub favoritos: Vec<(Option<agi_protocolo::Agente>, String)>,
     pub modelo: String,
     pub esforco: Option<agi_protocolo::Esforco>,
     decisoes_em_voo: BTreeMap<String, (AprovacaoId, ComandoId, Decisao)>,
@@ -472,6 +500,8 @@ impl EstadoApp {
             busca: String::new(),
             filtro_estado: FiltroEstado::Todas,
             rascunho_inicial: String::new(),
+            imagens_iniciais: Vec::new(),
+            favoritos: Vec::new(),
             modelo: String::new(),
             esforco: None,
             decisoes_em_voo: BTreeMap::new(),
@@ -556,7 +586,10 @@ impl EstadoApp {
             }
         };
         let mut nova = EstadoThread::nova(id.clone(), projeto_id);
-        if self.thread_ativa.is_none() && !self.rascunho_inicial.is_empty() {
+        if self.thread_ativa.is_none() {
+            nova.imagens = std::mem::take(&mut self.imagens_iniciais);
+            nova.modelo = std::mem::take(&mut self.modelo);
+            nova.esforco = self.esforco.take();
             nova.rascunho = std::mem::take(&mut self.rascunho_inicial);
         }
         self.ordem_threads.push(id.clone());
@@ -851,7 +884,12 @@ impl EstadoApp {
         esforco: Option<agi_protocolo::Esforco>,
     ) -> Option<Comando> {
         let texto_limpo = texto.trim();
-        if texto_limpo.is_empty() {
+        if texto_limpo.is_empty()
+            && thread.as_ref().or(self.thread_ativa.as_ref()).map_or_else(
+                || self.imagens_iniciais.is_empty(),
+                |id| self.threads.get(id).is_none_or(|t| t.imagens.is_empty()),
+            )
+        {
             return None;
         }
         let thread_id = match thread.or_else(|| self.thread_ativa.clone()) {
@@ -868,12 +906,17 @@ impl EstadoApp {
             .find(|p| p.id == t.projeto)
             .and_then(|p| p.caminho.clone());
         let mut pedido = PedidoNaFila::novo(texto_limpo.to_owned(), modelo, esforco);
-        if pasta.is_some() || t.agente.is_some() {
+        if pasta.is_some()
+            || t.agente.is_some()
+            || t.perfil != agi_protocolo::PerfilPermissao::default()
+        {
             pedido.destino = Some(agi_protocolo::Destino {
                 pasta,
+                perfil: t.perfil,
                 agente: t.agente,
             });
         }
+        pedido.imagens = std::mem::take(&mut t.imagens);
         t.fila.push_back(pedido);
         t.rascunho.clear();
         if self.thread_ativa.as_ref() == Some(&thread_id) {
@@ -919,12 +962,13 @@ impl EstadoApp {
         if t.turno_em_andamento() || t.fila_pausada || !t.pedidos_aguardando_inicio.is_empty() {
             return None;
         }
-        if t.fila.front()?.texto.trim().is_empty() {
+        if t.fila.front()?.texto.trim().is_empty() && t.fila.front()?.imagens.is_empty() {
             // Pausa à vista do usuário, em vez de travar os pedidos de trás.
             t.fila_pausada = true;
             return None;
         }
         let PedidoNaFila {
+            imagens,
             destino,
             texto,
             modelo,
@@ -936,7 +980,17 @@ impl EstadoApp {
             .push_back(texto_limpo.to_owned());
         let thread_id = id.clone();
         let comando = self.proximo_comando_id();
-        if let Some(destino) = destino {
+        if !imagens.is_empty() {
+            Some(Comando::EnviarComImagens {
+                comando,
+                thread: thread_id,
+                texto: texto_limpo.to_owned(),
+                imagens,
+                modelo,
+                esforco,
+                destino,
+            })
+        } else if let Some(destino) = destino {
             Some(Comando::EnviarNoProjeto {
                 comando,
                 thread: thread_id,

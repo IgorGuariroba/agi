@@ -378,7 +378,7 @@ impl Turnos {
         modelo: Option<String>,
         esforco: Option<agi_protocolo::Esforco>,
     ) -> Result<(), ErroTurno> {
-        self.enviar_no_projeto(thread, texto, modelo, esforco, None)
+        self.enviar_no_projeto(thread, (texto, Vec::new()), modelo, esforco, None)
             .await
     }
 
@@ -402,14 +402,20 @@ impl Turnos {
     pub async fn enviar_no_projeto(
         &self,
         thread: ThreadId,
-        texto: String,
+        (texto, imagens): (String, Vec<agi_protocolo::Imagem>),
         modelo: Option<String>,
         esforco: Option<agi_protocolo::Esforco>,
         destino: Option<Destino>,
     ) -> Result<(), ErroTurno> {
         let Some(mut destino) = destino else {
             return self
-                .executar(thread, texto, modelo, esforco, CorpoEvento::TurnoIniciado)
+                .executar(
+                    thread,
+                    (texto, imagens),
+                    modelo,
+                    esforco,
+                    CorpoEvento::TurnoIniciado,
+                )
                 .await;
         };
         let alvo = self.direcionar(&destino);
@@ -427,7 +433,7 @@ impl Turnos {
         let pedido = texto.clone();
         alvo.executar(
             thread,
-            texto,
+            (texto, imagens),
             modelo,
             esforco,
             CorpoEvento::TurnoNoProjeto { destino, pedido },
@@ -448,9 +454,11 @@ impl Turnos {
         let mut turno = origem
             .provedor
             .iniciar_turno(PedidoTurno {
+                perfil: agi_protocolo::PerfilPermissao::default(),
                 projeto: origem.projeto,
                 sessao: Some(sessao),
                 texto: texto.into(),
+                imagens: Vec::new(),
                 modelo: None,
                 esforco: None,
             })
@@ -480,7 +488,7 @@ impl Turnos {
     async fn executar(
         &self,
         thread: ThreadId,
-        texto: String,
+        (texto, imagens): (String, Vec<agi_protocolo::Imagem>),
         modelo: Option<String>,
         esforco: Option<agi_protocolo::Esforco>,
         inicio: CorpoEvento,
@@ -489,6 +497,10 @@ impl Turnos {
         let modelo = modelo
             .map(|m| m.trim().to_owned())
             .filter(|m| !m.is_empty());
+        let perfil = match &inicio {
+            CorpoEvento::TurnoNoProjeto { destino, .. } => destino.perfil,
+            _ => agi_protocolo::PerfilPermissao::default(),
+        };
         let opcoes = OpcoesTurno { modelo, esforco };
         let (reserva, sessao, contexto) = self
             .abrir_turno(&thread, &opcoes, inicio)
@@ -508,8 +520,10 @@ impl Turnos {
         let provedor_id = self.provedor.id();
 
         let turno = match self.provedor.iniciar_turno(PedidoTurno {
+            perfil,
             projeto: self.projeto.clone(),
             texto,
+            imagens,
             sessao,
             modelo: opcoes.modelo,
             esforco: opcoes.esforco,
@@ -632,8 +646,10 @@ impl Turnos {
         };
         let opcoes = self.publicador.opcoes_turno(&thread).await?;
         let turno = match self.provedor.iniciar_turno(PedidoTurno {
+            perfil: agi_protocolo::PerfilPermissao::default(),
             projeto: self.projeto.clone(),
             texto: TEXTO_RETOMADA.into(),
+            imagens: Vec::new(),
             sessao: Some(sessao),
             modelo: opcoes.modelo,
             esforco: opcoes.esforco,

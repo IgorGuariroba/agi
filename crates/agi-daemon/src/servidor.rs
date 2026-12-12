@@ -133,7 +133,7 @@ async fn tratar(
     let Some(comando) = ler_comando(bytes) else {
         return Ok(None);
     };
-    match comando {
+    let (id, thread, conteudo, opcoes, destino) = match comando {
         Comando::Assinar { desde } => {
             let assinatura = publicador
                 .assinar(desde)
@@ -147,32 +147,41 @@ async fn tratar(
             decisao,
         } => {
             decidir(turnos, publicador, comando, aprovacao, decisao).await;
+            return Ok(None);
         }
         Comando::EnviarPedido {
             comando,
             thread,
             texto,
-        } => {
-            tratar_pedido(escrita, turnos, comando, thread, texto, (None, None), None).await?;
-        }
+        } => (comando, thread, (texto, Vec::new()), (None, None), None),
         Comando::EnviarPedidoConfigurado {
             comando,
             thread,
             texto,
             modelo,
             esforco,
-        } => {
-            tratar_pedido(
-                escrita,
-                turnos,
-                comando,
-                thread,
-                texto,
-                (modelo, esforco),
-                None,
-            )
-            .await?;
-        }
+        } => (
+            comando,
+            thread,
+            (texto, Vec::new()),
+            (modelo, esforco),
+            None,
+        ),
+        Comando::EnviarComImagens {
+            comando,
+            thread,
+            texto,
+            imagens,
+            modelo,
+            esforco,
+            destino,
+        } => (
+            comando,
+            thread,
+            (texto, imagens),
+            (modelo, esforco),
+            destino,
+        ),
         Comando::EnviarNoProjeto {
             comando,
             thread,
@@ -180,28 +189,20 @@ async fn tratar(
             modelo,
             esforco,
             destino,
-        } => {
-            tratar_pedido(
-                escrita,
-                turnos,
-                comando,
-                thread,
-                texto,
-                (modelo, esforco),
-                Some(destino),
-            )
-            .await?;
+        } => (
+            comando,
+            thread,
+            (texto, Vec::new()),
+            (modelo, esforco),
+            Some(destino),
+        ),
+        Comando::Interromper { thread, .. } => {
+            interromper(turnos, &thread).await;
+            return Ok(None);
         }
-        Comando::Interromper { thread, .. } => match turnos {
-            Some(t) => {
-                if let Err(e) = t.interromper(&thread).await {
-                    eprintln!("interrupção para {thread:?} recusada: {e}");
-                }
-            }
-            None => eprintln!("comando ainda não suportado: Interromper({thread:?})"),
-        },
         Comando::RegistrarEdicaoHarness { comando, registro } => {
             tratar_registrar_harness(escrita, publicador, comando, &registro).await?;
+            return Ok(None);
         }
         Comando::ListarEdicoesHarness {
             comando,
@@ -218,9 +219,22 @@ async fn tratar(
                 depois_de,
             )
             .await?;
+            return Ok(None);
         }
-    }
+    };
+    tratar_pedido(escrita, turnos, id, thread, conteudo, opcoes, destino).await?;
     Ok(None)
+}
+
+async fn interromper(turnos: Option<&Turnos>, thread: &agi_protocolo::ThreadId) {
+    match turnos {
+        Some(t) => {
+            if let Err(e) = t.interromper(thread).await {
+                eprintln!("interrupção para {thread:?} recusada: {e}");
+            }
+        }
+        None => eprintln!("comando ainda não suportado: Interromper({thread:?})"),
+    }
 }
 
 async fn decidir(
@@ -253,13 +267,24 @@ async fn tratar_pedido(
     turnos: Option<&Turnos>,
     comando: agi_protocolo::ComandoId,
     thread: agi_protocolo::ThreadId,
-    texto: String,
+    (texto, imagens): (String, Vec<agi_protocolo::Imagem>),
     opcoes: (Option<String>, Option<agi_protocolo::Esforco>),
     destino: Option<agi_protocolo::Destino>,
 ) -> io::Result<()> {
-    let motivo = if let Some(t) = turnos {
+    let motivo = if imagens.len() > agi_protocolo::MAX_IMAGENS
+        || imagens.iter().map(|i| i.0.len()).sum::<usize>() > agi_protocolo::MAX_BASE64
+        || imagens.iter().any(|i| !i.0.starts_with("/9j/"))
+    {
+        "Imagens inválidas ou acima do limite.".to_owned()
+    } else if let Some(t) = turnos {
         match t
-            .enviar_no_projeto(thread.clone(), texto, opcoes.0, opcoes.1, destino)
+            .enviar_no_projeto(
+                thread.clone(),
+                (texto, imagens),
+                opcoes.0,
+                opcoes.1,
+                destino,
+            )
             .await
         {
             Ok(()) => return Ok(()),
