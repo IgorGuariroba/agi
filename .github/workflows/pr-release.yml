@@ -1,0 +1,114 @@
+name: PR de release
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: pr-release
+  cancel-in-progress: false
+jobs:
+  preparar:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write       # enviar a branch release/proxima
+      pull-requests: write  # abrir ou atualizar o PR de release
+      actions: write        # disparar ci.yml na branch do PR
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: rustup show active-toolchain
+      - name: Verificar se há mudanças publicáveis desde a última tag
+        id: verificar
+        run: |
+          set -euo pipefail
+          python3 -m unittest scripts/proxima_versao.py
+          atual="$(sed -n '/^\[workspace\.package\]/,/^\[/ s/^version = "\(.*\)"/\1/p' Cargo.toml)"
+          tag="v${atual}"
+          if ! git rev-parse -q --verify "refs/tags/${tag}" >/dev/null; then
+            echo "A tag ${tag} ainda não existe; tag-automatica.yml cuida da publicação."
+            echo "precisa=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if git diff --quiet "refs/tags/${tag}" HEAD -- crates packaging assets; then
+            echo "Nenhuma mudança em crates/, packaging/ ou assets/ desde ${tag}."
+            echo "precisa=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          proxima="$(git log --format=%B "refs/tags/${tag}..HEAD" | python3 scripts/proxima_versao.py --commits-stdin)"
+          {
+            echo "precisa=true"
+            echo "atual=${atual}"
+            echo "proxima=${proxima}"
+          } >> "$GITHUB_OUTPUT"
+          echo "Mudanças detectadas desde ${tag}; próxima versão: v${proxima}."
+      - name: Atualizar versão, lockfiles e abrir ou atualizar PR de release
+        if: steps.verificar.outputs.precisa == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ATUAL: ${{ steps.verificar.outputs.atual }}
+          PROXIMA: ${{ steps.verificar.outputs.proxima }}
+        run: |
+          set -euo pipefail
+          tag_atual="v${ATUAL}"
+          tag_proxima="v${PROXIMA}"
+          branch="release/proxima"
+
+          git log --format=%B "refs/tags/${tag_atual}..HEAD" \
+            | python3 scripts/proxima_versao.py --commits-stdin --aplicar
+          cargo update --workspace
+          cargo update --manifest-path fuzz/Cargo.toml -p agi-protocolo
+
+          mudancas="$(git log --no-merges --format='- %s (%h)' "refs/tags/${tag_atual}..HEAD" -- crates packaging assets)"
+          if [[ -z "$mudancas" ]]; then
+            mudancas="- Atualização de pacote desde ${tag_atual}"
+          fi
+          corpo=$(cat <<EOF
+          ## Summary
+
+          Incrementa a versão do workspace de \`${ATUAL}\` para \`${PROXIMA}\` (atualizando \`Cargo.toml\`, \`Cargo.lock\` e \`fuzz/Cargo.lock\`).
+
+          ### Mudanças desde \`${tag_atual}\`
+
+          ${mudancas}
+
+          Ao fazer o merge na \`master\`, o workflow \`tag-automatica.yml\` cria a tag \`${tag_proxima}\` e dispara o \`release.yml\`.
+          EOF
+          )
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -C "$branch"
+          git add Cargo.toml Cargo.lock fuzz/Cargo.lock
+          git commit -m "chore(release): ${tag_proxima}"
+
+          auth_header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=${auth_header}" \
+            fetch --no-tags origin "$branch" 2>/dev/null || true
+
+          pr_aberto="$(gh pr list --state open --head "$branch" --json number --jq '.[0].number // empty')"
+          if git rev-parse -q --verify "refs/remotes/origin/${branch}" >/dev/null \
+            && git diff --quiet "refs/remotes/origin/${branch}" HEAD \
+            && [[ -n "$pr_aberto" ]]; then
+            echo "PR #${pr_aberto} já está atualizado para ${tag_proxima}."
+            exit 0
+          fi
+
+          git -c "http.https://github.com/.extraheader=${auth_header}" \
+            push --force-with-lease origin "HEAD:refs/heads/${branch}"
+
+          if [[ -n "$pr_aberto" ]]; then
+            gh pr edit "$pr_aberto" --title "release: ${tag_proxima}" --body "$corpo"
+            echo "PR #${pr_aberto} atualizado para ${tag_proxima}."
+          else
+            gh pr create \
+              --base master \
+              --head "$branch" \
+              --title "release: ${tag_proxima}" \
+              --body "$corpo"
+          fi
+
+          gh workflow run ci.yml --ref "$branch"
+          echo "CI disparado em ${branch} para ${tag_proxima}."
