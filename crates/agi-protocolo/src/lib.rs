@@ -55,9 +55,12 @@ impl fmt::Display for ErroValidacaoHarness {
 
 impl std::error::Error for ErroValidacaoHarness {}
 
-/// Espaço como no `\s` do schema (ECMA-262), que inclui o BOM.
+/// Espaço como no `\s` do schema (ECMA-262), que inclui o BOM e,
+/// ao contrário do Unicode `White_Space`, exclui o NEL.
 fn sem_conteudo(valor: &str) -> bool {
-    valor.chars().all(|c| c.is_whitespace() || c == '\u{FEFF}')
+    valor
+        .chars()
+        .all(|c| (c.is_whitespace() && c != '\u{85}') || c == '\u{FEFF}')
 }
 
 fn split_harness_valido(split: &str) -> bool {
@@ -505,11 +508,26 @@ mod testes {
                 assert!(erro.0.contains(campo), "{erro}");
             }
             assert_eq!(validar(campo, "texto"), Ok(()));
+            assert_eq!(validar(campo, "\u{85}"), Ok(()), "NEL não é \\s no schema");
         }
         assert!(validar("decisao", "talvez").is_err());
         assert!(validar("split", "ambos").is_err());
         assert_eq!(validar("decisao", "aceita"), Ok(()));
         assert_eq!(validar("split", "held-out"), Ok(()));
+    }
+
+    #[test]
+    fn listagem_de_harness_sem_filtros_comeca_do_inicio() {
+        let linha = r#"{"v":1,"dados":{"tipo":"listar_edicoes_harness","comando":"c1"}}"#;
+        assert_eq!(
+            decodificar::<Comando>(linha).unwrap(),
+            Comando::ListarEdicoesHarness {
+                comando: ComandoId("c1".into()),
+                problema_id: None,
+                split: None,
+                depois_de: 0,
+            }
+        );
     }
 
     #[test]

@@ -427,13 +427,16 @@ impl Diario {
         let mut pagina = Vec::new();
         let mut bytes = 0;
         while let Some(linha) = linhas.next()? {
-            if pagina.len() == MAX_PAGINA_HARNESS || bytes >= MAX_BYTES_PAGINA_HARNESS {
-                return Ok((pagina, true));
-            }
             let seq = u64::try_from(linha.get::<_, i64>(0)?)
                 .map_err(|_| ErroEdicaoHarness::Validacao("sequência SQLite inválida".into()))?;
             let json: String = linha.get(1)?;
             bytes += json.len();
+            // Um registro maior que o limite vai sozinho, para a leitura avançar.
+            if !pagina.is_empty()
+                && (pagina.len() == MAX_PAGINA_HARNESS || bytes > MAX_BYTES_PAGINA_HARNESS)
+            {
+                return Ok((pagina, true));
+            }
             pagina.push(RegistroEdicaoHarness {
                 seq,
                 registro: serde_json::from_str(&json)?,
@@ -1380,23 +1383,45 @@ mod testes {
             "../../../docs/exemplos/registro-harness-valido.json"
         ))?;
         let mut diario = Diario::em_memoria()?;
-        for _ in 0..=MAX_PAGINA_HARNESS {
+        for _ in 0..MAX_PAGINA_HARNESS {
             diario.registrar_edicao_harness(&registro)?;
         }
         let (pagina, mais) = diario.edicoes_harness(None, None, 0)?;
         assert_eq!(pagina.len(), MAX_PAGINA_HARNESS);
+        assert!(!mais, "página cheia sem próximo registro");
+
+        diario.registrar_edicao_harness(&registro)?;
+        let (pagina, mais) = diario.edicoes_harness(None, None, 0)?;
+        assert_eq!(seqs(&pagina), (1..=50).collect::<Vec<_>>());
         assert!(mais);
-        let (resto, mais) = diario.edicoes_harness(None, None, pagina[pagina.len() - 1].seq)?;
-        assert_eq!(resto.len(), 1);
+        let (resto, mais) = diario.edicoes_harness(None, None, 50)?;
+        assert_eq!(seqs(&resto), [51]);
         assert!(!mais);
 
+        // Três de ~40% do limite: cabem dois; o terceiro estouraria.
+        registro.problema_id = "medio".into();
+        registro.descricao = "x".repeat(MAX_BYTES_PAGINA_HARNESS * 2 / 5);
+        for _ in 0..3 {
+            diario.registrar_edicao_harness(&registro)?;
+        }
+        let (pagina, mais) = diario.edicoes_harness(Some("medio"), None, 0)?;
+        assert_eq!(seqs(&pagina), [52, 53]);
+        assert!(mais);
+        let (pagina, mais) = diario.edicoes_harness(Some("medio"), None, 53)?;
+        assert_eq!(seqs(&pagina), [54]);
+        assert!(!mais);
+
+        // Maior que o limite: um por página, sem travar a leitura.
         registro.problema_id = "grande".into();
         registro.descricao = "x".repeat(MAX_BYTES_PAGINA_HARNESS);
         diario.registrar_edicao_harness(&registro)?;
         diario.registrar_edicao_harness(&registro)?;
         let (pagina, mais) = diario.edicoes_harness(Some("grande"), None, 0)?;
-        assert_eq!(pagina.len(), 1);
+        assert_eq!(seqs(&pagina), [55]);
         assert!(mais);
+        let (pagina, mais) = diario.edicoes_harness(Some("grande"), None, 55)?;
+        assert_eq!(seqs(&pagina), [56]);
+        assert!(!mais);
         assert_eq!(
             diario.edicoes_harness(None, None, u64::MAX)?,
             (vec![], false)

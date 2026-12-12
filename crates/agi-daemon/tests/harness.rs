@@ -216,6 +216,42 @@ fn registra_e_lista_em_ordem_sem_entrar_no_diario_de_eventos() {
 }
 
 #[test]
+fn pagina_a_listagem_pelo_socket() {
+    let dir = DirTemp::novo();
+    let daemon = Daemon::abrir(&dir.caminho("diario.sqlite"), &dir.caminho("daemon.sock"));
+    let mut cliente = daemon.conectar();
+    let registro = exemplo("p-alpha", "evolve", "aceita", "2026-01-15T10:30:00Z");
+
+    daemon.rt.block_on(async {
+        for i in 1..=51 {
+            cliente.registrar(&format!("r{i}"), &registro).await;
+        }
+        let mut seqs = Vec::new();
+        for (depois_de, esperado_mais) in [(0, true), (50, false)] {
+            cliente
+                .enviar(&Comando::ListarEdicoesHarness {
+                    comando: ComandoId(format!("l{depois_de}")),
+                    problema_id: None,
+                    split: None,
+                    depois_de,
+                })
+                .await;
+            let ResultadoHarness::EdicoesListadas { registros, mais } =
+                cliente.receber_resposta().await.resultado
+            else {
+                panic!("esperava listagem");
+            };
+            assert_eq!(mais, esperado_mais);
+            seqs.extend(registros.iter().map(|r| r.seq));
+        }
+        assert_eq!(seqs, (1..=51).collect::<Vec<_>>());
+    });
+
+    drop(cliente);
+    daemon.derrubar();
+}
+
+#[test]
 fn filtra_por_problema_e_split() {
     let dir = DirTemp::novo();
     let daemon = Daemon::abrir(&dir.caminho("diario.sqlite"), &dir.caminho("daemon.sock"));
