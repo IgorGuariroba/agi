@@ -25,6 +25,8 @@ pub enum MensagemTransporte {
     Conexao(EstadoConexao),
     Evento(Evento),
     AvisoProtocolo(String),
+    ComandoNaoEnviado(Comando, String),
+    Recusa(agi_protocolo::PedidoRecusado),
 }
 
 /// Contrato abstrato de comunicação com o daemon, permitindo testes sem socket.
@@ -170,11 +172,8 @@ fn executar_supervisor(
     let backoff_maximo = config.backoff_maximo.max(espera_atual);
     let mut conexao_ativa: Option<ConexaoAtiva> = None;
 
-    emitir(
-        &tx_msg,
-        &despertar,
-        MensagemTransporte::Conexao(EstadoConexao::Conectando),
-    );
+    let inicio = MensagemTransporte::Conexao(EstadoConexao::Conectando);
+    emitir(&tx_msg, &despertar, inicio);
 
     loop {
         if conexao_ativa.is_none() {
@@ -245,7 +244,13 @@ fn executar_supervisor(
             Ok(Sinal::Comando(comando)) => {
                 if let Some(ativa) = conexao_ativa.as_mut()
                     && let Err(motivo) = escrever_comando(&mut ativa.escrita, &comando)
-                    && !tratar_queda_com_backoff(
+                {
+                    emitir(
+                        &tx_msg,
+                        &despertar,
+                        MensagemTransporte::ComandoNaoEnviado(comando, motivo.clone()),
+                    );
+                    if !tratar_queda_com_backoff(
                         &mut conexao_ativa,
                         &mut tentativa,
                         &mut espera_atual,
@@ -255,9 +260,9 @@ fn executar_supervisor(
                         &rx_sinal,
                         &tx_msg,
                         &despertar,
-                    )
-                {
-                    break;
+                    ) {
+                        break;
+                    }
                 }
             }
         }
@@ -385,11 +390,12 @@ fn aguardar_backoff(
         match rx_sinal.recv_timeout(restante) {
             Ok(Sinal::Encerrar) | Err(mpsc::RecvTimeoutError::Disconnected) => return false,
             Ok(Sinal::ReconectarAgora) | Err(mpsc::RecvTimeoutError::Timeout) => return true,
-            Ok(Sinal::Comando(_)) => {
+            Ok(Sinal::Comando(comando)) => {
                 emitir(
                     tx_msg,
                     despertar,
-                    MensagemTransporte::AvisoProtocolo(
+                    MensagemTransporte::ComandoNaoEnviado(
+                        comando,
                         "Comando não enviado porque o daemon está desconectado.".into(),
                     ),
                 );
@@ -445,6 +451,10 @@ fn executar_leitura(
                         break msg;
                     }
                     Err(ErroProtocolo::Json(e)) => {
+                        if let Ok(recusa) = decodificar::<agi_protocolo::PedidoRecusado>(texto) {
+                            emitir(tx_msg, despertar, MensagemTransporte::Recusa(recusa));
+                            continue;
+                        }
                         emitir(
                             tx_msg,
                             despertar,
@@ -580,6 +590,20 @@ impl TransporteMemoria {
     /// Enfileira um [`Evento`] para a UI consumir no próximo quadro.
     pub fn empurrar_evento(&mut self, evento: Evento) {
         self.entrada.push_back(MensagemTransporte::Evento(evento));
+    }
+
+    /// Enfileira a recusa de um pedido para a UI consumir no próximo quadro.
+    pub fn empurrar_recusa(&mut self, recusa: agi_protocolo::PedidoRecusado) {
+        self.entrada.push_back(MensagemTransporte::Recusa(recusa));
+    }
+
+    /// Enfileira a notícia de que um comando não saiu para o daemon.
+    pub fn empurrar_nao_enviado(&mut self, comando: Comando, motivo: impl Into<String>) {
+        self.entrada
+            .push_back(MensagemTransporte::ComandoNaoEnviado(
+                comando,
+                motivo.into(),
+            ));
     }
 
     /// Enfileira um aviso de protocolo para a UI exibir.

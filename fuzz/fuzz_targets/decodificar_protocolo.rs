@@ -1,7 +1,6 @@
 #![no_main]
 
 use agi_protocolo::{Comando, CorpoEvento, Evento, codificar, decodificar};
-use agi_protocolo_fuzz::comandos_iguais;
 use libfuzzer_sys::fuzz_target;
 
 fn validar_evento_recodificado(original: &Evento, volta: &Evento) {
@@ -38,7 +37,7 @@ fuzz_target!(|dados: &[u8]| {
         assert!(linha.ends_with('\n'));
         assert_eq!(linha.matches('\n').count(), 1);
         let volta: Comando = decodificar(&linha).expect("linha recodificada precisa decodificar");
-        assert!(comandos_iguais(&cmd, &volta));
+        assert_eq!(cmd, volta);
     }
 
     if let Ok(ev) = decodificar::<Evento>(texto) {

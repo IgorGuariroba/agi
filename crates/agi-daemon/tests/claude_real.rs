@@ -42,6 +42,8 @@ fn iniciar(projeto: &Path, texto: &str) -> Turno {
             projeto: projeto.to_path_buf(),
             texto: texto.into(),
             sessao: None,
+            modelo: Some(std::env::var("AGI_CLAUDE_MODELO").unwrap_or_else(|_| "haiku".into())),
+            esforco: None,
         })
         .expect("inicia o claude real")
 }

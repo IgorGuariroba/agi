@@ -772,6 +772,141 @@ async fn encerramento_aguarda_evento_final_e_recusa_novos_pedidos() {
     assert!(turnos.enviar_pedido(thread, "tarde".into()).await.is_err());
 }
 
+#[tokio::test]
+async fn pedido_que_nao_inicia_turno_devolve_recusa_so_ao_remetente() {
+    let (_tx, liberar) = watch::channel(false);
+    let daemon = DaemonTeste::subir(
+        Diario::em_memoria().expect("diário"),
+        Arc::new(ProvedorMemoria {
+            liberar,
+            inicios: AtomicUsize::new(0),
+        }),
+        PathBuf::new(),
+    );
+    let mut ui = daemon.conectar().await;
+    let pedir = |id: &str, thread: &str| Comando::EnviarPedidoConfigurado {
+        comando: ComandoId(id.into()),
+        thread: ThreadId(thread.into()),
+        texto: "pedido".into(),
+        modelo: Some("m".into()),
+        esforco: None,
+    };
+    let recusa = async |ui: &mut Cliente| {
+        let linha = tokio::time::timeout(Duration::from_secs(5), ui.linhas.next_line())
+            .await
+            .expect("recusa dentro do prazo")
+            .expect("ler linha")
+            .expect("conexão aberta");
+        decodificar::<agi_protocolo::PedidoRecusado>(&linha).expect("recusa válida")
+    };
+
+    let mut outra = daemon.conectar().await;
+    outra.assinar(0).await;
+
+    // Sem assinatura, só as recusas chegam: a primeira resposta é a do c2.
+    ui.enviar(&pedir("c1", "t1")).await;
+    ui.enviar(&pedir("c2", "t1")).await;
+    let r = recusa(&mut ui).await;
+    assert_eq!(r.recusado, ComandoId("c2".into()));
+    assert_eq!(r.thread, ThreadId("t1".into()));
+
+    // Daemon encerrando: o Turno não começa e nenhum evento avisaria a UI.
+    daemon.turnos.encerrar().await;
+    let ultima = daemon.publicador.ultima().await;
+    ui.enviar(&pedir("c3", "t2")).await;
+    let r = recusa(&mut ui).await;
+    assert_eq!(r.recusado, ComandoId("c3".into()));
+    assert_eq!(daemon.publicador.ultima().await, ultima);
+
+    // A outra conexão recebe só os eventos do Turno do c1, nenhuma recusa.
+    assert_eq!(outra.receber().await.corpo, CorpoEvento::TurnoIniciado);
+    for _ in 1..ultima.0 {
+        outra.receber().await;
+    }
+    let extra = tokio::time::timeout(Duration::from_millis(200), outra.linhas.next_line()).await;
+    assert!(extra.is_err(), "linha inesperada: {extra:?}");
+    daemon.derrubar().await;
+}
+
+#[derive(Debug)]
+struct ProvedorQueRegistra(std::sync::Mutex<Vec<PedidoTurno>>);
+
+impl Provedor for ProvedorQueRegistra {
+    fn id(&self) -> ProvedorId {
+        ProvedorId("registra".into())
+    }
+
+    fn iniciar_turno(&self, pedido: PedidoTurno) -> Result<Turno, ErroProvedor> {
+        self.0.lock().expect("pedidos").push(pedido);
+        let (eventos, rx) = mpsc::channel(1);
+        let (tx, _comandos) = mpsc::channel(1);
+        eventos
+            .try_send(EventoProvedor::TurnoConcluido)
+            .expect("canal vazio");
+        Ok(Turno::novo(tx, rx))
+    }
+}
+
+#[tokio::test]
+async fn modelo_e_esforco_do_pedido_chegam_ao_provedor_e_voltam_na_retomada() {
+    use agi_protocolo::Esforco;
+    let provedor = Arc::new(ProvedorQueRegistra(std::sync::Mutex::default()));
+    let daemon = DaemonTeste::subir(
+        Diario::em_memoria().expect("diário"),
+        provedor.clone(),
+        PathBuf::new(),
+    );
+    let mut ui = daemon.conectar().await;
+    ui.assinar(0).await;
+    let t = ThreadId("t".into());
+    for (modelo, esforco) in [("  ", None), (" opus ", Some(Esforco::High))] {
+        ui.enviar(&Comando::EnviarPedidoConfigurado {
+            comando: ComandoId("c".into()),
+            thread: t.clone(),
+            texto: "pedido".into(),
+            modelo: Some(modelo.into()),
+            esforco,
+        })
+        .await;
+        assert_eq!(ui.receber().await.corpo, CorpoEvento::TurnoIniciado);
+        assert_eq!(ui.receber().await.corpo, CorpoEvento::TurnoConcluido);
+    }
+
+    // Queda no meio do Turno: o diário fica com ele aberto.
+    let publicador = daemon.publicador.clone();
+    publicador
+        .guardar_sessao_cli(&t, &provedor.id(), &SessaoCliId("s".into()))
+        .await
+        .expect("sessão");
+    publicador
+        .anexar(t.clone(), CorpoEvento::TurnoIniciado)
+        .await
+        .expect("início");
+    daemon.turnos.retomar_abertos().await.expect("retoma");
+    let usados: Vec<_> = provedor
+        .0
+        .lock()
+        .expect("pedidos")
+        .iter()
+        .map(|p| (p.modelo.clone(), p.esforco))
+        .collect();
+    let opus = (Some("opus".to_owned()), Some(Esforco::High));
+    assert_eq!(usados, vec![(None, None), opus.clone(), opus]);
+
+    // Um Turno sem opções não herda as anteriores numa retomada.
+    esperar_corpos(&publicador, 6).await;
+    daemon
+        .turnos
+        .enviar_pedido(t.clone(), "padrão".into())
+        .await
+        .expect("inicia");
+    assert_eq!(
+        publicador.opcoes_turno(&t).await.expect("opções"),
+        agi_daemon::diario::OpcoesTurno::default()
+    );
+    daemon.derrubar().await;
+}
+
 #[derive(Debug)]
 struct ProvedorSemCancelamento;
 

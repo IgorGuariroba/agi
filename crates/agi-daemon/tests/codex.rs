@@ -39,6 +39,8 @@ fn pedido(projeto: PathBuf, texto: &str, sessao: Option<&str>) -> PedidoTurno {
         projeto,
         texto: texto.into(),
         sessao: sessao.map(|id| SessaoCliId(id.into())),
+        modelo: None,
+        esforco: None,
     }
 }
 
@@ -109,7 +111,11 @@ with open({log:?}, "w") as f:
     let provedor = Codex::new(script);
     assert_eq!(provedor.id(), ProvedorId("codex".into()));
     let mut turno = provedor
-        .iniciar_turno(pedido(projeto.clone(), "olá", None))
+        .iniciar_turno(PedidoTurno {
+            modelo: Some("modelo-teste".into()),
+            esforco: Some(agi_protocolo::Esforco::High),
+            ..pedido(projeto.clone(), "olá", None)
+        })
         .expect("inicia");
     assert_eq!(
         todos(&mut turno).await,
@@ -122,6 +128,8 @@ with open({log:?}, "w") as f:
     assert!(mensagens.iter().any(|m| m["method"] == "thread/start"
         && m["params"]["cwd"] == projeto.to_string_lossy().as_ref()));
     assert!(mensagens.iter().any(|m| m["method"] == "turn/start"
+        && m["params"]["model"] == "modelo-teste"
+        && m["params"]["effort"] == "high"
         && m["params"]["threadId"] == "thread-1"
         && m["params"]["input"][0]["text"] == "olá"));
 }

@@ -15,11 +15,21 @@ pub trait Mensagem: Serialize + DeserializeOwned + selado::Selado {}
 
 impl Mensagem for Comando {}
 impl Mensagem for Evento {}
+impl Mensagem for PedidoRecusado {}
+
+/// Resposta privada ao remetente, sem alterar o histórico da Thread ativa.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PedidoRecusado {
+    pub recusado: ComandoId,
+    pub thread: ThreadId,
+    pub motivo: String,
+}
 
 mod selado {
     pub trait Selado {}
     impl Selado for super::Comando {}
     impl Selado for super::Evento {}
+    impl Selado for super::PedidoRecusado {}
 }
 
 #[derive(Serialize)]
@@ -110,8 +120,27 @@ pub struct AprovacaoId(pub String);
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ComandoId(pub String);
 
+/// Níveis de esforço comuns aos dois provedores.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Esforco {
+    Low,
+    Medium,
+    High,
+}
+impl Esforco {
+    #[must_use]
+    pub const fn nome(self) -> &'static str {
+        match self {
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::High => "high",
+        }
+    }
+}
+
 /// UI → daemon.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "tipo", rename_all = "snake_case")]
 pub enum Comando {
     /// Recebe histórico e eventos a partir da sequência informada.
@@ -120,6 +149,16 @@ pub enum Comando {
         comando: ComandoId,
         thread: ThreadId,
         texto: String,
+    },
+    /// Envio configurável (M2.3). O comando legado permanece para versões anteriores da UI.
+    EnviarPedidoConfigurado {
+        comando: ComandoId,
+        thread: ThreadId,
+        texto: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        modelo: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        esforco: Option<Esforco>,
     },
     Decidir {
         comando: ComandoId,

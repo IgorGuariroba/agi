@@ -59,8 +59,8 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
 use agi_protocolo::{
-    AprovacaoId, ComandoId, CorpoEvento, Decisao, ErroProtocolo, Evento, Sequencia, ThreadId,
-    codificar, decodificar,
+    AprovacaoId, ComandoId, CorpoEvento, Decisao, ErroProtocolo, Esforco, Evento, Sequencia,
+    ThreadId, codificar, decodificar,
 };
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, ErrorCode, OptionalExtension, params};
@@ -96,8 +96,27 @@ const CRIAR_ESQUEMA: &str = "
     ) STRICT;
 ";
 
+/// Tabela acrescentada sem mudar a versão do esquema: criada também em bancos
+/// anteriores e ignorada por versões que não a conhecem.
+const CRIAR_OPCOES_TURNO: &str = "
+    -- Modelo e Esforço do último Turno da Thread, para a retomada (ADR 0009).
+    CREATE TABLE IF NOT EXISTS opcoes_turno (
+        thread TEXT PRIMARY KEY,
+        modelo TEXT,
+        esforco TEXT
+    ) STRICT;
+";
+
 /// Origem, em `importacoes`, do diário JSON Lines das versões anteriores.
 const ORIGEM_LEGADO: &str = "diario.jsonl";
+
+/// **Modelo** e **Esforço** escolhidos para um **Turno**; `None` usa o padrão
+/// do **Agente**.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OpcoesTurno {
+    pub modelo: Option<String>,
+    pub esforco: Option<Esforco>,
+}
 
 /// Id da sessão que o CLI do **Agente** devolve, usado só no `--resume`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -391,6 +410,7 @@ impl Diario {
             tx.execute_batch(CRIAR_ESQUEMA)?;
             tx.pragma_update(None, "user_version", ESQUEMA)?;
         }
+        tx.execute_batch(CRIAR_OPCOES_TURNO)?;
         if let Some(legado) = legado.as_mut() {
             let (feita, vazio): (bool, bool) = tx.query_row(
                 "SELECT EXISTS (SELECT 1 FROM importacoes WHERE origem = ?1),
@@ -557,6 +577,41 @@ impl Diario {
             params![thread.0, provedor.0, sessao.0],
         )?;
         Ok(())
+    }
+
+    /// Guarda **Modelo** e **Esforço** do **Turno** que vai começar na Thread,
+    /// substituindo os do anterior. Só a retomada os lê.
+    pub fn guardar_opcoes_turno(
+        &mut self,
+        thread: &ThreadId,
+        opcoes: &OpcoesTurno,
+    ) -> Result<(), ErroDiario> {
+        self.recusar_se_indeterminado()?;
+        self.banco.execute(
+            "INSERT INTO opcoes_turno (thread, modelo, esforco) VALUES (?1, ?2, ?3)
+             ON CONFLICT (thread) DO UPDATE
+             SET modelo = excluded.modelo, esforco = excluded.esforco",
+            params![thread.0, opcoes.modelo, opcoes.esforco.map(Esforco::nome)],
+        )?;
+        Ok(())
+    }
+
+    /// Opções do último Turno da Thread; padrão se nenhuma foi guardada.
+    pub fn opcoes_turno(&self, thread: &ThreadId) -> Result<OpcoesTurno, ErroDiario> {
+        let linha: Option<(Option<String>, Option<String>)> = self
+            .banco
+            .query_row(
+                "SELECT modelo, esforco FROM opcoes_turno WHERE thread = ?1",
+                params![thread.0],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let (modelo, esforco) = linha.unwrap_or_default();
+        // Nível desconhecido (banco de versão mais nova) vira o padrão do Agente.
+        let esforco = [Esforco::Low, Esforco::Medium, Esforco::High]
+            .into_iter()
+            .find(|e| Some(e.nome()) == esforco.as_deref());
+        Ok(OpcoesTurno { modelo, esforco })
     }
 
     /// Id de sessão do CLI do Provedor guardado para a Thread, se houver.
@@ -1100,6 +1155,28 @@ mod testes {
             })
         ));
         assert_eq!(d.desde(Sequencia(0))?.len(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn banco_anterior_sem_opcoes_de_turno_ganha_a_tabela_ao_abrir() -> Result<(), ErroDiario> {
+        let dir = DirTemp::novo("opcoes");
+        {
+            let mut d = Diario::abrir(&dir.arquivo())?;
+            d.anexar(t1(), CorpoEvento::TurnoIniciado)?;
+            d.banco.execute_batch("DROP TABLE opcoes_turno")?;
+        }
+        let opcoes = OpcoesTurno {
+            modelo: Some("opus".into()),
+            esforco: Some(Esforco::Low),
+        };
+        {
+            let mut d = Diario::abrir(&dir.arquivo())?;
+            assert_eq!(d.desde(Sequencia(0))?.len(), 1);
+            assert_eq!(d.opcoes_turno(&t1())?, OpcoesTurno::default());
+            d.guardar_opcoes_turno(&t1(), &opcoes)?;
+        }
+        assert_eq!(Diario::abrir(&dir.arquivo())?.opcoes_turno(&t1())?, opcoes);
         Ok(())
     }
 }

@@ -49,9 +49,9 @@
       "itens": [
         { "id": "M2.1", "titulo": "Barra lateral esquerda: Projetos, Threads, busca, estados", "status": "a_fazer" },
         { "id": "M2.2", "titulo": "provedor::codex (app-server)", "status": "feito", "refs": ["PR #20"], "depende_de": ["M1.3"] },
-        { "id": "M2.3", "titulo": "Seletor de Modelo e Esforço", "status": "a_fazer" },
+        { "id": "M2.3", "titulo": "Seletor de Modelo e Esforço", "status": "feito", "refs": ["PR #24"] },
         { "id": "M2.4", "titulo": "Diff do Turno e Mudanças no Projeto", "status": "a_fazer" },
-        { "id": "M2.5", "titulo": "Fila visível e editável por Thread", "status": "a_fazer" },
+        { "id": "M2.5", "titulo": "Fila visível e editável por Thread", "status": "feito", "refs": ["PR #24"] },
         { "id": "M2.6", "titulo": "Barra lateral direita: Ambiente, branch, uso, contexto", "status": "a_fazer" },
         { "id": "M2.7", "titulo": "Atalhos de teclado configuráveis", "status": "feito", "refs": ["PR #21", "crates/agi-ui/tests/ui_kittest.rs"] },
         { "id": "M2.8", "titulo": "Chat paralelo com Thread isolada (worktree opcional)", "status": "a_fazer" },

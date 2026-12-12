@@ -721,3 +721,347 @@ fn atalhos_persistem_ao_reabrir_e_restaurar_padroes() {
     }
     std::fs::remove_dir_all(pasta).expect("limpa configuração temporária");
 }
+
+#[test]
+fn fila_preserva_opcoes_e_so_envia_uma_vez_apos_reconectar() {
+    let mut h = criar_harness();
+    h.state_mut()
+        .transporte_mut()
+        .empurrar_evento(ev(1, "fila", CorpoEvento::TurnoIniciado));
+    h.run();
+    h.state_mut().estado_mut().modelo = "modelo-a".into();
+    h.state_mut().estado_mut().esforco = Some(agi_protocolo::Esforco::High);
+    h.get_by_role_and_label(Role::MultilineTextInput, "Pedido")
+        .click();
+    h.run();
+    h.get_by_role_and_label(Role::MultilineTextInput, "Pedido")
+        .type_text("depois");
+    h.run();
+    h.get_by_label("Enfileirar").click();
+    h.run();
+    assert!(h.query_by_label("Fila desta Thread").is_some());
+    h.state_mut().estado_mut().modelo = "modelo-b".into();
+    h.state_mut()
+        .transporte_mut()
+        .empurrar_conexao(EstadoConexao::Conectando);
+    h.state_mut()
+        .transporte_mut()
+        .empurrar_evento(ev(2, "fila", CorpoEvento::TurnoConcluido));
+    h.run();
+    assert_eq!(h.state().transporte().comandos_enviados(), &[]);
+    h.state_mut()
+        .transporte_mut()
+        .empurrar_conexao(EstadoConexao::Conectado);
+    h.run();
+    h.state_mut()
+        .transporte_mut()
+        .empurrar_evento(ev(2, "fila", CorpoEvento::TurnoConcluido));
+    h.run();
+    assert!(
+        matches!(h.state().transporte().comandos_enviados(),[Comando::EnviarPedidoConfigurado{texto,modelo:Some(m),esforco:Some(agi_protocolo::Esforco::High),..}] if texto=="depois" && m=="modelo-a")
+    );
+}
+
+#[test]
+fn fila_pausa_em_falha_e_permite_reordenar_excluir_e_retomar() {
+    let mut h = criar_harness();
+    h.state_mut()
+        .transporte_mut()
+        .empurrar_evento(ev(1, "fila", CorpoEvento::TurnoIniciado));
+    h.run();
+    for pedido in ["primeiro", "segundo"] {
+        assert!(
+            h.state_mut()
+                .estado_mut()
+                .preparar_envio_pedido(None, pedido)
+                .is_none()
+        );
+    }
+    h.state_mut().transporte_mut().empurrar_evento(ev(
+        2,
+        "fila",
+        CorpoEvento::TurnoFalhou {
+            motivo: "erro".into(),
+        },
+    ));
+    h.run();
+    assert_eq!(h.state().transporte().comandos_enviados(), &[]);
+    h.get_all_by_label("↓").next().expect("mover").click();
+    h.run();
+    assert_eq!(
+        h.state().estado().thread_ativa().expect("ativa").fila[0].texto,
+        "segundo"
+    );
+    h.get_all_by_label("Excluir")
+        .next()
+        .expect("excluir")
+        .click();
+    h.run();
+    h.get_by_label("Retomar fila").click();
+    h.run();
+    assert!(
+        matches!(h.state().transporte().comandos_enviados(),[Comando::EnviarPedido{texto,..}] if texto=="primeiro")
+    );
+}
+
+#[test]
+fn recusa_devolve_o_pedido_a_fila_pausada_e_ignora_outro_comando() {
+    let mut h = criar_harness();
+    h.state_mut().estado_mut().modelo = "modelo-a".into();
+    h.get_by_role_and_label(Role::MultilineTextInput, "Pedido")
+        .click();
+    h.run();
+    h.get_by_role_and_label(Role::MultilineTextInput, "Pedido")
+        .type_text("recusado");
+    h.run();
+    h.get_by_label("Enviar").click();
+    h.run();
+    let [
+        Comando::EnviarPedidoConfigurado {
+            comando, thread, ..
+        },
+    ] = h.state().transporte().comandos_enviados()
+    else {
+        panic!("esperava um pedido configurado");
+    };
+    let recusa = |recusado| agi_protocolo::PedidoRecusado {
+        recusado,
+        thread: thread.clone(),
+        motivo: "daemon encerrando".into(),
+    };
+    let (alheia, propria) = (
+        recusa(agi_protocolo::ComandoId("outro".into())),
+        recusa(comando.clone()),
+    );
+
+    h.state_mut().transporte_mut().empurrar_recusa(alheia);
+    h.run();
+    let t = h.state().estado().thread_ativa().expect("ativa");
+    assert!(t.fila.is_empty());
+    assert_eq!(t.pedidos_aguardando_inicio.len(), 1);
+
+    h.state_mut().transporte_mut().empurrar_recusa(propria);
+    h.run();
+    let t = h.state().estado().thread_ativa().expect("ativa");
+    assert_eq!(t.pedidos_aguardando_inicio.len(), 0);
+    assert!(t.fila_pausada);
+    assert_eq!(t.fila[0].texto, "recusado");
+    assert_eq!(t.fila[0].modelo.as_deref(), Some("modelo-a"));
+    // Pausada: nada é reenviado sem o usuário retomar.
+    assert_eq!(h.state().transporte().comandos_enviados().len(), 1);
+}
+
+fn enviar_um_pedido(h: &mut Harness<'_, AppUi<TransporteMemoria>>) -> Comando {
+    h.get_by_role_and_label(Role::MultilineTextInput, "Pedido")
+        .click();
+    h.run();
+    h.get_by_role_and_label(Role::MultilineTextInput, "Pedido")
+        .type_text("meu pedido");
+    h.run();
+    h.get_by_label("Enviar").click();
+    h.run();
+    h.state().transporte().comandos_enviados()[0].clone()
+}
+
+#[test]
+fn recusa_apos_turno_de_outro_cliente_nao_perde_o_pedido() {
+    let mut h = criar_harness();
+    let Comando::EnviarPedido {
+        comando, thread, ..
+    } = enviar_um_pedido(&mut h)
+    else {
+        panic!("esperava EnviarPedido");
+    };
+    // Outro cliente iniciou um Turno antes; o evento dele chega primeiro.
+    h.state_mut()
+        .transporte_mut()
+        .empurrar_evento(ev(1, &thread.0, CorpoEvento::TurnoIniciado));
+    h.state_mut()
+        .transporte_mut()
+        .empurrar_recusa(agi_protocolo::PedidoRecusado {
+            recusado: comando,
+            thread,
+            motivo: "já existe um Turno ativo".into(),
+        });
+    h.run();
+    let t = h.state().estado().thread_ativa().expect("ativa");
+    assert_eq!(t.fila.len(), 1);
+    assert_eq!(t.fila[0].texto, "meu pedido");
+    assert!(t.fila_pausada);
+    assert_eq!(t.turnos[0].pedido, None, "o Turno é de outro pedido");
+}
+
+#[test]
+fn aviso_repetido_de_nao_envio_devolve_o_pedido_uma_unica_vez() {
+    let mut h = criar_harness();
+    let comando = enviar_um_pedido(&mut h);
+    for _ in 0..2 {
+        h.state_mut()
+            .transporte_mut()
+            .empurrar_nao_enviado(comando.clone(), "daemon desconectado");
+    }
+    h.run();
+    let t = h.state().estado().thread_ativa().expect("ativa");
+    assert_eq!(t.fila.len(), 1);
+    assert_eq!(t.pedidos_aguardando_inicio.len(), 0);
+
+    // Retomado com outro comando, o aviso atrasado do primeiro é ignorado.
+    h.get_by_label("Retomar fila").click();
+    h.run();
+    assert_eq!(h.state().transporte().comandos_enviados().len(), 2);
+    h.state_mut()
+        .transporte_mut()
+        .empurrar_nao_enviado(comando, "atrasado");
+    h.run();
+    let t = h.state().estado().thread_ativa().expect("ativa");
+    assert!(t.fila.is_empty());
+    assert_eq!(t.pedidos_aguardando_inicio.len(), 1);
+}
+
+fn harness_com_fila(pedidos: &[&str]) -> Harness<'static, AppUi<TransporteMemoria>> {
+    let mut h = criar_harness();
+    h.state_mut()
+        .transporte_mut()
+        .empurrar_evento(ev(1, "fila", CorpoEvento::TurnoIniciado));
+    h.run();
+    for pedido in pedidos {
+        let cmd = h
+            .state_mut()
+            .estado_mut()
+            .preparar_envio_pedido(None, pedido);
+        assert!(cmd.is_none(), "com Turno ativo o pedido espera na Fila");
+    }
+    h.run();
+    h
+}
+
+#[test]
+fn excluir_no_quadro_em_que_o_turno_conclui_nao_apaga_o_pedido_seguinte() {
+    let mut h = harness_com_fila(&["primeiro", "segundo"]);
+    h.get_all_by_label("Excluir")
+        .next()
+        .expect("excluir")
+        .click();
+    h.state_mut()
+        .transporte_mut()
+        .empurrar_evento(ev(2, "fila", CorpoEvento::TurnoConcluido));
+    h.run();
+    // O primeiro já tinha saído quando o clique terminou: o segundo, que tomou
+    // o lugar dele na tela, não pode ser apagado.
+    assert!(
+        matches!(h.state().transporte().comandos_enviados(), [Comando::EnviarPedido { texto, .. }] if texto == "primeiro")
+    );
+    let t = h.state().estado().thread_ativa().expect("ativa");
+    assert_eq!(t.fila.len(), 1);
+    assert_eq!(t.fila[0].texto, "segundo");
+}
+
+#[test]
+fn evento_final_repetido_nao_envia_o_segundo_pedido_da_fila() {
+    let mut h = harness_com_fila(&["primeiro", "segundo"]);
+    for _ in 0..2 {
+        h.state_mut()
+            .transporte_mut()
+            .empurrar_evento(ev(2, "fila", CorpoEvento::TurnoConcluido));
+        h.run();
+    }
+    assert_eq!(h.state().transporte().comandos_enviados().len(), 1);
+    assert_eq!(
+        h.state().estado().thread_ativa().expect("ativa").fila.len(),
+        1
+    );
+}
+
+#[test]
+fn recusa_de_envio_ja_atribuido_sobrevive_a_envios_seguintes() {
+    let mut h = harness_com_fila(&["primeiro", "segundo"]);
+    let concluir = |h: &mut Harness<'_, AppUi<TransporteMemoria>>, seq| {
+        h.state_mut().transporte_mut().empurrar_evento(ev(
+            seq,
+            "fila",
+            CorpoEvento::TurnoConcluido,
+        ));
+        h.run();
+    };
+    let iniciar = |h: &mut Harness<'_, AppUi<TransporteMemoria>>, seq| {
+        h.state_mut()
+            .transporte_mut()
+            .empurrar_evento(ev(seq, "fila", CorpoEvento::TurnoIniciado));
+        h.run();
+    };
+    // "primeiro" sai e é atribuído a um Turno alheio; "segundo" sai depois.
+    concluir(&mut h, 2);
+    iniciar(&mut h, 3);
+    concluir(&mut h, 4);
+    iniciar(&mut h, 5);
+    let Comando::EnviarPedido {
+        comando, thread, ..
+    } = h.state().transporte().comandos_enviados()[0].clone()
+    else {
+        panic!("esperava EnviarPedido");
+    };
+    h.state_mut()
+        .transporte_mut()
+        .empurrar_recusa(agi_protocolo::PedidoRecusado {
+            recusado: comando,
+            thread,
+            motivo: "ocupada".into(),
+        });
+    h.run();
+    let t = h.state().estado().thread_ativa().expect("ativa");
+    assert_eq!(t.fila[0].texto, "primeiro");
+    assert_eq!(t.turnos[1].pedido, None);
+    assert_eq!(t.turnos[2].pedido.as_deref(), Some("segundo"));
+}
+
+#[test]
+fn controles_de_modelo_e_esforco_definem_o_pedido() {
+    let mut h = criar_harness();
+    h.get_by_role_and_label(Role::TextInput, "Modelo").click();
+    h.run();
+    h.get_by_role_and_label(Role::TextInput, "Modelo")
+        .type_text("opus");
+    h.run();
+    h.get_by_role_and_label(Role::ComboBox, "Esforço").click();
+    h.run();
+    h.get_by_label("high").click();
+    h.run();
+    let comando = enviar_um_pedido(&mut h);
+    assert!(
+        matches!(&comando, Comando::EnviarPedidoConfigurado { modelo: Some(m), esforco: Some(agi_protocolo::Esforco::High), .. } if m == "opus"),
+        "{comando:?}"
+    );
+}
+
+#[test]
+fn pedido_vazio_que_chega_a_frente_pausa_a_fila_em_vez_de_trava_la() {
+    let mut h = harness_com_fila(&["primeiro", "segundo"]);
+    let id = h.state().estado().thread_ativa().expect("ativa").id.clone();
+    h.state_mut()
+        .estado_mut()
+        .threads
+        .get_mut(&id)
+        .expect("thread")
+        .fila[1]
+        .texto
+        .clear();
+    for (seq, corpo) in [
+        (2, CorpoEvento::TurnoConcluido),
+        (3, CorpoEvento::TurnoIniciado),
+        (4, CorpoEvento::TurnoConcluido),
+    ] {
+        h.state_mut()
+            .transporte_mut()
+            .empurrar_evento(ev(seq, "fila", corpo));
+        h.run();
+    }
+    assert_eq!(h.state().transporte().comandos_enviados().len(), 1);
+    assert!(
+        h.state()
+            .estado()
+            .thread_ativa()
+            .expect("ativa")
+            .fila_pausada
+    );
+    assert!(h.query_by_label("Retomar fila").is_some());
+}

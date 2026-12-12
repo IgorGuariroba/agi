@@ -28,6 +28,8 @@ pub struct PedidoTurno {
     pub texto: String,
     /// Id de sessão do CLI guardado para `--resume` (ADR 0008/0009), se houver.
     pub sessao: Option<SessaoCliId>,
+    pub modelo: Option<String>,
+    pub esforco: Option<agi_protocolo::Esforco>,
 }
 
 /// Uso de tokens reportado pelo **Agente** no **Turno**.
