@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Espelha localmente as verificações do CI (rust, seguranca e qualidade).
+set -euo pipefail
+
+raiz="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$raiz"
+
+echo "==> Formatação e lints Rust"
+cargo fmt --all -- --check
+cargo clippy --locked --workspace --all-targets -- -D warnings
+
+echo "==> Testes Rust e doctests"
+if command -v cargo-nextest >/dev/null 2>&1; then
+    cargo nextest run --locked --workspace
+else
+    cargo test --locked --workspace
+fi
+cargo test --locked --doc --workspace
+
+echo "==> Documentação sem avisos"
+RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps --workspace
+
+echo "==> Scripts Python e roadmap"
+python3 scripts/verificar_roadmap.py
+python3 -m unittest scripts/proxima_versao.py scripts/ui_wayland.py
+
+echo "==> Qualidade e segurança"
+cargo shear
+typos
+if command -v taplo >/dev/null 2>&1; then
+    taplo fmt --check
+fi
+if command -v actionlint >/dev/null 2>&1; then
+    actionlint -color
+fi
+if command -v zizmor >/dev/null 2>&1; then
+    zizmor .github/workflows
+fi
+if command -v markdownlint-cli2 >/dev/null 2>&1; then
+    markdownlint-cli2
+fi
+if command -v lychee >/dev/null 2>&1; then
+    lychee --offline --no-progress --include-fragments '**/*.md'
+fi
+
+echo "==> Cobertura de linhas (mínimo 80%)"
+if command -v cargo-llvm-cov >/dev/null 2>&1; then
+    if command -v cargo-nextest >/dev/null 2>&1; then
+        cargo llvm-cov nextest --locked --workspace \
+            --ignore-filename-regex '(^|/)src/main\.rs$' \
+            --summary-only --fail-under-lines 80
+    else
+        cargo llvm-cov --locked --workspace \
+            --ignore-filename-regex '(^|/)src/main\.rs$' \
+            --summary-only --fail-under-lines 80
+    fi
+else
+    echo "Aviso: cargo-llvm-cov não instalado; cobertura de 80% será verificada no CI."
+    echo "Para ativar localmente: cargo install cargo-llvm-cov && rustup component add llvm-tools-preview"
+fi
