@@ -3,6 +3,7 @@ on:
   pull_request:
   push:
     branches: [master]
+  workflow_dispatch:
   # Reusado pelo release: nenhuma tag é publicada sem o CI verde no mesmo commit.
   workflow_call:
 permissions:
