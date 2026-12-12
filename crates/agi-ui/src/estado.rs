@@ -4,9 +4,10 @@
 //! pendentes** e deduplicação por [`Sequencia`] sem depender do `egui`, o que
 //! facilita testes determinísticos de estado e reconexão.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use agi_protocolo::{
     AprovacaoId, Comando, ComandoId, CorpoEvento, Decisao, Evento, Sequencia, ThreadId,
@@ -271,6 +272,11 @@ pub struct EstadoThread {
     pub rascunho: String,
     pub anexos: Vec<std::path::PathBuf>,
     pub ultima_atividade_seq: Sequencia,
+    pub ultima_atividade_unix_s: u64,
+    pub turno_iniciado_unix_s: Option<u64>,
+    pub concluida_na_barra: bool,
+    pub adiada_ate_unix_s: Option<u64>,
+    pub arquivada: bool,
 }
 
 impl EstadoThread {
@@ -301,6 +307,20 @@ impl EstadoThread {
             rascunho: String::new(),
             anexos: Vec::new(),
             ultima_atividade_seq: Sequencia(0),
+            ultima_atividade_unix_s: agora_unix_s(),
+            turno_iniciado_unix_s: None,
+            concluida_na_barra: false,
+            adiada_ate_unix_s: None,
+            arquivada: false,
+        }
+    }
+
+    /// Indica se a **Thread** está adiada no instante informado.
+    #[must_use]
+    pub const fn esta_adiada(&self, agora_s: u64) -> bool {
+        match self.adiada_ate_unix_s {
+            Some(ate) => ate > agora_s,
+            None => false,
         }
     }
 
@@ -443,6 +463,24 @@ pub enum ResultadoAplicacao {
     },
 }
 
+/// Metadados locais de uma **Thread** restaurados da persistência da barra lateral.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MetadadosBarraThread {
+    pub concluida: bool,
+    pub arquivada: bool,
+    pub titulo: Option<String>,
+    pub adiada_ate_unix_s: Option<u64>,
+}
+
+/// Resumo agregado de tokens consumidos nas **Threads** conhecidas.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ResumoUso {
+    pub entrada_total: u64,
+    pub saida_total: u64,
+    pub turnos_com_uso: usize,
+    pub por_thread: Vec<(ThreadId, String, u64, u64)>,
+}
+
 /// Estado agregado da aplicação na UI.
 #[derive(Debug)]
 pub struct EstadoApp {
@@ -455,6 +493,10 @@ pub struct EstadoApp {
     pub thread_ativa: Option<ThreadId>,
     pub busca: String,
     pub filtro_estado: FiltroEstado,
+    pub filtro_projeto: Option<ProjetoId>,
+    pub historico_navegacao: Vec<ThreadId>,
+    pub indice_historico: Option<usize>,
+    pub(crate) metadados_pendentes: BTreeMap<String, MetadadosBarraThread>,
     pub rascunho_inicial: String,
     pub modelo: String,
     pub esforco: Option<agi_protocolo::Esforco>,
@@ -491,6 +533,10 @@ impl EstadoApp {
             thread_ativa: None,
             busca: String::new(),
             filtro_estado: FiltroEstado::Todas,
+            filtro_projeto: None,
+            historico_navegacao: Vec::new(),
+            indice_historico: None,
+            metadados_pendentes: BTreeMap::new(),
             rascunho_inicial: String::new(),
             modelo: String::new(),
             esforco: None,
@@ -581,6 +627,7 @@ impl EstadoApp {
         }
         self.ordem_threads.push(id.clone());
         self.threads.insert(id.clone(), nova);
+        self.registrar_selecao_historico(&id);
         self.thread_ativa = Some(id.clone());
         id
     }
@@ -588,10 +635,129 @@ impl EstadoApp {
     /// Seleciona uma **Thread** existente como ativa.
     pub fn selecionar_thread(&mut self, thread: &ThreadId) -> bool {
         if self.threads.contains_key(thread) {
+            self.registrar_selecao_historico(thread);
             self.thread_ativa = Some(thread.clone());
             true
         } else {
             false
+        }
+    }
+
+    fn registrar_selecao_historico(&mut self, thread: &ThreadId) {
+        if let Some(atual) = self.indice_historico
+            && self.historico_navegacao.get(atual) == Some(thread)
+        {
+            return;
+        }
+        if let Some(atual) = self.indice_historico {
+            self.historico_navegacao.truncate(atual + 1);
+        }
+        self.historico_navegacao.push(thread.clone());
+        if self.historico_navegacao.len() > 64 {
+            let excesso = self.historico_navegacao.len() - 64;
+            self.historico_navegacao.drain(0..excesso);
+        }
+        self.indice_historico = Some(self.historico_navegacao.len() - 1);
+    }
+
+    /// Indica se existe uma **Thread** anterior no histórico de navegação.
+    #[must_use]
+    pub fn pode_voltar(&self) -> bool {
+        self.indice_historico.is_some_and(|idx| {
+            self.historico_navegacao[..idx]
+                .iter()
+                .rev()
+                .any(|id| self.thread_navegavel(id))
+        })
+    }
+
+    /// Indica se existe uma **Thread** posterior no histórico de navegação.
+    #[must_use]
+    pub fn pode_avancar(&self) -> bool {
+        self.indice_historico.is_some_and(|idx| {
+            self.historico_navegacao
+                .get(idx + 1..)
+                .is_some_and(|fatia| fatia.iter().any(|id| self.thread_navegavel(id)))
+        })
+    }
+
+    /// Volta para a **Thread** anterior no histórico de navegação.
+    pub fn voltar_thread(&mut self) -> Option<ThreadId> {
+        let atual = self.indice_historico?;
+        let destino = (0..atual)
+            .rev()
+            .find(|&i| self.thread_navegavel(&self.historico_navegacao[i]))?;
+        self.indice_historico = Some(destino);
+        let id = self.historico_navegacao[destino].clone();
+        self.thread_ativa = Some(id.clone());
+        Some(id)
+    }
+
+    /// Avança para a **Thread** seguinte no histórico de navegação.
+    pub fn avancar_thread(&mut self) -> Option<ThreadId> {
+        let atual = self.indice_historico?;
+        let destino = ((atual + 1)..self.historico_navegacao.len())
+            .find(|&i| self.thread_navegavel(&self.historico_navegacao[i]))?;
+        self.indice_historico = Some(destino);
+        let id = self.historico_navegacao[destino].clone();
+        self.thread_ativa = Some(id.clone());
+        Some(id)
+    }
+
+    fn thread_navegavel(&self, id: &ThreadId) -> bool {
+        self.threads.get(id).is_some_and(|t| !t.arquivada)
+    }
+
+    /// Marca uma **Thread** como concluída na barra lateral (move para `Concluídas`).
+    pub fn concluir_thread(&mut self, thread: &ThreadId) {
+        if let Some(t) = self.threads.get_mut(thread) {
+            t.concluida_na_barra = true;
+            t.adiada_ate_unix_s = None;
+        }
+    }
+
+    /// Move uma **Thread** de volta para a entrada da barra lateral.
+    pub fn reabrir_thread(&mut self, thread: &ThreadId) {
+        if let Some(t) = self.threads.get_mut(thread) {
+            t.concluida_na_barra = false;
+            t.adiada_ate_unix_s = None;
+            t.arquivada = false;
+        }
+    }
+
+    /// Adia uma **Thread** da entrada pelo intervalo informado em segundos.
+    pub fn adiar_thread(&mut self, thread: &ThreadId, segundos: u64) {
+        if let Some(t) = self.threads.get_mut(thread) {
+            t.adiada_ate_unix_s = Some(agora_unix_s().saturating_add(segundos));
+            t.concluida_na_barra = false;
+        }
+    }
+
+    /// Renomeia uma **Thread** localmente (texto vazio limpa o título manual).
+    pub fn renomear_thread(&mut self, thread: &ThreadId, novo_titulo: &str) {
+        if let Some(t) = self.threads.get_mut(thread) {
+            let limpo = novo_titulo.trim();
+            t.titulo = (!limpo.is_empty()).then(|| limpo.to_owned());
+        }
+    }
+
+    /// Oculta uma **Thread** da barra lateral e troca a seleção se necessário.
+    pub fn arquivar_thread(&mut self, thread: &ThreadId) {
+        if let Some(t) = self.threads.get_mut(thread) {
+            t.arquivada = true;
+            t.adiada_ate_unix_s = None;
+        }
+        if self.thread_ativa.as_ref() == Some(thread) {
+            self.thread_ativa = self.threads_filtradas().into_iter().next();
+        }
+    }
+
+    /// Aplica metadados restaurados da persistência local da barra lateral.
+    pub(crate) fn aplicar_metadados_barra(&mut self, thread: ThreadId, meta: MetadadosBarraThread) {
+        if let Some(t) = self.threads.get_mut(&thread) {
+            aplicar_meta_em_thread(t, &meta);
+        } else {
+            self.metadados_pendentes.insert(thread.0, meta);
         }
     }
 
@@ -614,6 +780,7 @@ impl EstadoApp {
             None => 0,
         };
         let escolhido = visiveis[proximo_idx].clone();
+        self.registrar_selecao_historico(&escolhido);
         self.thread_ativa = Some(escolhido.clone());
         Some(escolhido)
     }
@@ -627,21 +794,168 @@ impl EstadoApp {
             .map_or(projeto.0.as_str(), |p| p.nome.as_str())
     }
 
-    /// Ids das **Threads** visíveis considerando busca textual e filtro de estado.
+    /// Nome curto do **Projeto** para exibição nos cartões e cabeçalho.
+    #[must_use]
+    pub fn nome_curto_projeto<'a>(&'a self, projeto: &'a ProjetoId) -> &'a str {
+        let nome = self.nome_projeto(projeto);
+        if nome == "Projeto local" {
+            return "local";
+        }
+        std::path::Path::new(nome)
+            .file_name()
+            .and_then(std::ffi::OsStr::to_str)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(nome)
+    }
+
+    fn thread_passa_filtros(&self, t: &EstadoThread, consulta_minuscula: &str) -> bool {
+        if t.arquivada {
+            return false;
+        }
+        if let Some(proj) = &self.filtro_projeto
+            && &t.projeto != proj
+        {
+            return false;
+        }
+        let nome_projeto = self.nome_projeto(&t.projeto);
+        self.filtro_estado.aceita(t.situacao())
+            && t.corresponde_busca(consulta_minuscula, nome_projeto)
+    }
+
+    /// Ids das **Threads** visíveis considerando busca textual, projeto e filtro de estado.
     #[must_use]
     pub fn threads_filtradas(&self) -> Vec<ThreadId> {
         let consulta = self.busca.trim().to_lowercase();
         self.ordem_threads
             .iter()
             .filter(|id| {
-                self.threads.get(*id).is_some_and(|t| {
-                    let nome_projeto = self.nome_projeto(&t.projeto);
-                    self.filtro_estado.aceita(t.situacao())
-                        && t.corresponde_busca(&consulta, nome_projeto)
-                })
+                self.threads
+                    .get(*id)
+                    .is_some_and(|t| self.thread_passa_filtros(t, &consulta))
             })
             .cloned()
             .collect()
+    }
+
+    /// **Threads** na caixa de entrada principal (não em andamento, não concluídas, não adiadas).
+    #[must_use]
+    pub fn threads_entrada(&self, agora_s: u64) -> Vec<&EstadoThread> {
+        let consulta = self.busca.trim().to_lowercase();
+        let mut lista: Vec<&EstadoThread> = self
+            .ordem_threads
+            .iter()
+            .rev()
+            .filter_map(|id| self.threads.get(id))
+            .filter(|t| {
+                (!t.concluida_na_barra || t.total_aprovacoes_pendentes() > 0)
+                    && !t.esta_adiada(agora_s)
+                    && t.situacao() != SituacaoThread::EmAndamento
+                    && self.thread_passa_filtros(t, &consulta)
+            })
+            .collect();
+        lista.sort_by(|a, b| {
+            b.ultima_atividade_unix_s
+                .cmp(&a.ultima_atividade_unix_s)
+                .then_with(|| b.ultima_atividade_seq.0.cmp(&a.ultima_atividade_seq.0))
+        });
+        lista
+    }
+
+    /// **Threads** atualmente em execução (seção `Trabalhando`).
+    #[must_use]
+    pub fn threads_trabalhando(&self) -> Vec<&EstadoThread> {
+        let consulta = self.busca.trim().to_lowercase();
+        let mut lista: Vec<&EstadoThread> = self
+            .ordem_threads
+            .iter()
+            .rev()
+            .filter_map(|id| self.threads.get(id))
+            .filter(|t| {
+                !t.concluida_na_barra
+                    && t.situacao() == SituacaoThread::EmAndamento
+                    && self.thread_passa_filtros(t, &consulta)
+            })
+            .collect();
+        lista.sort_by(|a, b| {
+            b.ultima_atividade_unix_s
+                .cmp(&a.ultima_atividade_unix_s)
+                .then_with(|| b.ultima_atividade_seq.0.cmp(&a.ultima_atividade_seq.0))
+        });
+        lista
+    }
+
+    /// **Threads** temporariamente adiadas pelo usuário.
+    #[must_use]
+    pub fn threads_adiadas(&self, agora_s: u64) -> Vec<&EstadoThread> {
+        let consulta = self.busca.trim().to_lowercase();
+        let mut lista: Vec<&EstadoThread> = self
+            .ordem_threads
+            .iter()
+            .rev()
+            .filter_map(|id| self.threads.get(id))
+            .filter(|t| {
+                !t.concluida_na_barra
+                    && t.esta_adiada(agora_s)
+                    && t.situacao() != SituacaoThread::EmAndamento
+                    && self.thread_passa_filtros(t, &consulta)
+            })
+            .collect();
+        lista.sort_by_key(|a| a.adiada_ate_unix_s);
+        lista
+    }
+
+    /// **Threads** marcadas como concluídas na barra lateral (seção `Concluídas`).
+    #[must_use]
+    pub fn threads_concluidas(&self) -> Vec<&EstadoThread> {
+        let consulta = self.busca.trim().to_lowercase();
+        let mut lista: Vec<&EstadoThread> = self
+            .ordem_threads
+            .iter()
+            .rev()
+            .filter_map(|id| self.threads.get(id))
+            .filter(|t| {
+                t.concluida_na_barra
+                    && t.total_aprovacoes_pendentes() == 0
+                    && self.thread_passa_filtros(t, &consulta)
+            })
+            .collect();
+        lista.sort_by(|a, b| {
+            b.ultima_atividade_unix_s
+                .cmp(&a.ultima_atividade_unix_s)
+                .then_with(|| b.ultima_atividade_seq.0.cmp(&a.ultima_atividade_seq.0))
+        });
+        lista
+    }
+
+    /// Agrega tokens consumidos em todas as **Threads** conhecidas.
+    #[must_use]
+    pub fn resumo_uso(&self) -> ResumoUso {
+        let mut resumo = ResumoUso::default();
+        for id in &self.ordem_threads {
+            let Some(t) = self.threads.get(id) else {
+                continue;
+            };
+            let mut entrada_t = 0_u64;
+            let mut saida_t = 0_u64;
+            for turno in &t.turnos {
+                if let Some((e, s)) = turno.uso {
+                    entrada_t = entrada_t.saturating_add(e);
+                    saida_t = saida_t.saturating_add(s);
+                    resumo.turnos_com_uso += 1;
+                }
+            }
+            if entrada_t > 0 || saida_t > 0 {
+                resumo.entrada_total = resumo.entrada_total.saturating_add(entrada_t);
+                resumo.saida_total = resumo.saida_total.saturating_add(saida_t);
+                resumo
+                    .por_thread
+                    .push((t.id.clone(), t.titulo_exibido(), entrada_t, saida_t));
+            }
+        }
+        resumo
+            .por_thread
+            .sort_by_key(|a| std::cmp::Reverse(a.2 + a.3));
+        resumo
     }
 
     /// Agrupa as **Threads** visíveis por **Projeto**, mantendo a ordem cadastrada.
@@ -650,16 +964,13 @@ impl EstadoApp {
         let consulta = self.busca.trim().to_lowercase();
         self.projetos
             .iter()
+            .filter(|p| self.filtro_projeto.as_ref().is_none_or(|f| f == &p.id))
             .filter_map(|projeto| {
                 let lista: Vec<&EstadoThread> = self
                     .ordem_threads
                     .iter()
                     .filter_map(|id| self.threads.get(id))
-                    .filter(|t| {
-                        t.projeto == projeto.id
-                            && self.filtro_estado.aceita(t.situacao())
-                            && t.corresponde_busca(&consulta, &projeto.nome)
-                    })
+                    .filter(|t| t.projeto == projeto.id && self.thread_passa_filtros(t, &consulta))
                     .collect();
                 if lista.is_empty() && !consulta.is_empty() {
                     None
@@ -670,13 +981,17 @@ impl EstadoApp {
             .collect()
     }
 
-    /// Conta quantas **Threads** (sem filtro de estado) caem em cada filtro.
+    /// Conta quantas **Threads** (não arquivadas, respeitando filtro de projeto) caem em cada filtro.
     #[must_use]
     pub fn contar_por_filtro(&self, filtro: FiltroEstado) -> usize {
         self.ordem_threads
             .iter()
             .filter_map(|id| self.threads.get(id))
-            .filter(|t| filtro.aceita(t.situacao()))
+            .filter(|t| {
+                !t.arquivada
+                    && self.filtro_projeto.as_ref().is_none_or(|f| f == &t.projeto)
+                    && filtro.aceita(t.situacao())
+            })
             .count()
     }
 
@@ -701,8 +1016,10 @@ impl EstadoApp {
         self.ultima_seq = evento.seq;
         let thread_id = evento.thread;
         self.garantir_thread(&thread_id);
+        let agora = agora_unix_s();
         if let Some(t) = self.threads.get_mut(&thread_id) {
             t.ultima_atividade_seq = evento.seq;
+            t.ultima_atividade_unix_s = agora;
         }
         self.aplicar_corpo_evento(thread_id, evento.corpo);
         ResultadoAplicacao::Aplicado
@@ -712,12 +1029,18 @@ impl EstadoApp {
         let projeto = self.incluir_pasta(pasta);
         self.busca.clear();
         self.filtro_estado = FiltroEstado::Todas;
+        self.filtro_projeto = Some(projeto.clone());
         self.criar_thread_local(Some(projeto))
     }
 
     pub(crate) fn incluir_pasta(&mut self, pasta: PathBuf) -> ProjetoId {
-        let nome = pasta.display().to_string();
-        let id = ProjetoId(nome.clone());
+        let id_str = pasta.display().to_string();
+        let nome = pasta
+            .file_name()
+            .and_then(std::ffi::OsStr::to_str)
+            .filter(|s| !s.is_empty())
+            .map_or_else(|| id_str.clone(), str::to_owned);
+        let id = ProjetoId(id_str);
         self.registrar_projeto(ProjetoResumo {
             id: id.clone(),
             nome,
@@ -741,6 +1064,7 @@ impl EstadoApp {
             if dados.is_some() {
                 t.agente = agente;
             }
+            t.turno_iniciado_unix_s = Some(agora_unix_s());
             t.turnos.push(TurnoUi {
                 uso: None,
                 diff: String::new(),
@@ -835,12 +1159,14 @@ impl EstadoApp {
                 if let Some(t) = self.threads.get_mut(&thread_id) {
                     let turno = turno_ativo_ou_novo(t);
                     turno.estado = EstadoTurno::Concluido;
+                    t.turno_iniciado_unix_s = None;
                 }
             }
             CorpoEvento::TurnoInterrompido => {
                 if let Some(t) = self.threads.get_mut(&thread_id) {
                     let turno = turno_ativo_ou_novo(t);
                     turno.estado = EstadoTurno::Interrompido;
+                    t.turno_iniciado_unix_s = None;
                     t.fila_pausada = !t.fila.is_empty();
                 }
             }
@@ -848,6 +1174,7 @@ impl EstadoApp {
                 if let Some(t) = self.threads.get_mut(&thread_id) {
                     let turno = turno_ativo_ou_novo(t);
                     turno.estado = EstadoTurno::Falhou { motivo };
+                    t.turno_iniciado_unix_s = None;
                     t.fila_pausada = !t.fila.is_empty();
                 }
             }
@@ -892,6 +1219,10 @@ impl EstadoApp {
             None => self.criar_thread_local(None),
         };
         let t = self.threads.get_mut(&thread_id)?;
+        t.concluida_na_barra = false;
+        t.adiada_ate_unix_s = None;
+        t.arquivada = false;
+        t.ultima_atividade_unix_s = agora_unix_s();
         let pasta = self
             .projetos
             .iter()
@@ -1101,15 +1432,26 @@ impl EstadoApp {
 
     pub(crate) fn garantir_thread(&mut self, thread: &ThreadId) {
         if !self.threads.contains_key(thread) {
+            let mut nova = EstadoThread::nova(thread.clone(), ProjetoId::padrao());
+            if let Some(meta) = self.metadados_pendentes.remove(&thread.0) {
+                aplicar_meta_em_thread(&mut nova, &meta);
+            }
             self.ordem_threads.push(thread.clone());
-            self.threads.insert(
-                thread.clone(),
-                EstadoThread::nova(thread.clone(), ProjetoId::padrao()),
-            );
+            self.threads.insert(thread.clone(), nova);
         }
-        if self.thread_ativa.is_none() {
+        if self.thread_ativa.is_none() && self.threads.get(thread).is_some_and(|t| !t.arquivada) {
+            self.registrar_selecao_historico(thread);
             self.thread_ativa = Some(thread.clone());
         }
+    }
+
+    /// Remove projetos vazios duplicados e devolve todos os caminhos de projetos abertos.
+    #[must_use]
+    pub fn caminhos_projetos(&self) -> BTreeSet<PathBuf> {
+        self.projetos
+            .iter()
+            .filter_map(|p| p.caminho.clone())
+            .collect()
     }
 
     fn proximo_comando_id(&mut self) -> ComandoId {
@@ -1118,6 +1460,51 @@ impl EstadoApp {
             "{}-{}",
             self.prefixo_comando, self.contador_comando
         ))
+    }
+}
+
+fn aplicar_meta_em_thread(t: &mut EstadoThread, meta: &MetadadosBarraThread) {
+    t.concluida_na_barra = meta.concluida;
+    t.arquivada = meta.arquivada;
+    if let Some(titulo) = &meta.titulo {
+        t.titulo = Some(titulo.clone());
+    }
+    t.adiada_ate_unix_s = meta.adiada_ate_unix_s;
+}
+
+/// Instante atual em segundos desde o epoch Unix.
+#[must_use]
+pub fn agora_unix_s() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// Formata tempo relativo compacto no estilo da barra lateral (`agora`, `4min`, `1h`, `2d`).
+#[must_use]
+pub fn formatar_tempo_relativo(timestamp_s: u64, agora_s: u64) -> String {
+    let delta = agora_s.saturating_sub(timestamp_s);
+    if delta < 60 {
+        "agora".into()
+    } else if delta < 3_600 {
+        format!("{}min", delta / 60)
+    } else if delta < 86_400 {
+        format!("{}h", delta / 3_600)
+    } else {
+        format!("{}d", delta / 86_400)
+    }
+}
+
+/// Formata duração decorrida para a seção `Trabalhando` (`12s`, `2min`, `1h`).
+#[must_use]
+pub fn formatar_duracao(inicio_s: u64, agora_s: u64) -> String {
+    let delta = agora_s.saturating_sub(inicio_s);
+    if delta < 60 {
+        format!("{delta}s")
+    } else if delta < 3_600 {
+        format!("{}min", delta / 60)
+    } else {
+        format!("{}h", delta / 3_600)
     }
 }
 
@@ -1398,6 +1785,87 @@ mod testes {
         assert_eq!(estado.thread_ativa, Some(ThreadId("t1".into())));
         assert_eq!(estado.navegar_thread(1), Some(ThreadId("t2".into())));
         assert_eq!(estado.navegar_thread(1), Some(ThreadId("t1".into())));
+    }
+
+    #[test]
+    fn historico_voltar_avancar_prateleiras_e_uso_da_barra_lateral() {
+        let mut estado = EstadoApp::new();
+        let proj = estado.incluir_pasta(PathBuf::from("/tmp/meu-app"));
+        assert_eq!(estado.nome_curto_projeto(&proj), "meu-app");
+        assert_eq!(estado.nome_curto_projeto(&ProjetoId::padrao()), "local");
+
+        estado.aplicar_evento(ev(1, "t1", CorpoEvento::TurnoIniciado));
+        estado.aplicar_evento(ev(2, "t1", CorpoEvento::TurnoConcluido));
+        estado.aplicar_evento(ev(
+            3,
+            "t1",
+            CorpoEvento::Uso {
+                entrada: 120,
+                saida: 45,
+            },
+        ));
+        estado.aplicar_evento(ev(4, "t2", CorpoEvento::TurnoIniciado));
+        estado.aplicar_evento(ev(5, "t3", CorpoEvento::TurnoConcluido));
+        estado.associar_thread_projeto(&ThreadId("t3".into()), proj.clone());
+
+        assert!(estado.selecionar_thread(&ThreadId("t2".into())));
+        assert!(estado.selecionar_thread(&ThreadId("t3".into())));
+        assert!(estado.pode_voltar());
+        assert!(!estado.pode_avancar());
+        assert_eq!(estado.voltar_thread(), Some(ThreadId("t2".into())));
+        assert!(estado.pode_avancar());
+        assert_eq!(estado.avancar_thread(), Some(ThreadId("t3".into())));
+
+        // t2 está trabalhando, t1 e t3 na entrada.
+        let agora = agora_unix_s();
+        assert_eq!(estado.threads_trabalhando().len(), 1);
+        assert_eq!(estado.threads_trabalhando()[0].id, ThreadId("t2".into()));
+        assert_eq!(estado.threads_entrada(agora).len(), 2);
+
+        // Concluir t1 move para Concluídas; renomear atualiza título.
+        estado.renomear_thread(&ThreadId("t1".into()), "  Revisar PR  ");
+        assert_eq!(
+            estado
+                .threads
+                .get(&ThreadId("t1".into()))
+                .expect("t1")
+                .titulo_exibido(),
+            "Revisar PR"
+        );
+        estado.concluir_thread(&ThreadId("t1".into()));
+        assert_eq!(estado.threads_concluidas().len(), 1);
+        assert_eq!(estado.threads_entrada(agora).len(), 1);
+
+        // Adiar t3 move para Adiadas até expirar; reabrir devolve à entrada.
+        estado.adiar_thread(&ThreadId("t3".into()), 3600);
+        assert_eq!(estado.threads_adiadas(agora).len(), 1);
+        assert_eq!(estado.threads_entrada(agora).len(), 0);
+        estado.reabrir_thread(&ThreadId("t3".into()));
+        assert_eq!(estado.threads_entrada(agora).len(), 1);
+
+        // Filtro por projeto isola t3.
+        estado.filtro_projeto = Some(proj);
+        assert_eq!(estado.threads_filtradas(), vec![ThreadId("t3".into())]);
+        estado.filtro_projeto = None;
+
+        // Arquivar t3 oculta e troca seleção.
+        estado.arquivar_thread(&ThreadId("t3".into()));
+        assert_eq!(estado.threads_entrada(agora).len(), 0);
+
+        // Resumo de uso agrega tokens.
+        let uso = estado.resumo_uso();
+        assert_eq!(uso.entrada_total, 120);
+        assert_eq!(uso.saida_total, 45);
+        assert_eq!(uso.turnos_com_uso, 1);
+
+        // Formatação de tempo relativo e duração.
+        assert_eq!(formatar_tempo_relativo(100, 120), "agora");
+        assert_eq!(formatar_tempo_relativo(100, 400), "5min");
+        assert_eq!(formatar_tempo_relativo(100, 7300), "2h");
+        assert_eq!(formatar_tempo_relativo(100, 200_000), "2d");
+        assert_eq!(formatar_duracao(100, 148), "48s");
+        assert_eq!(formatar_duracao(100, 280), "3min");
+        assert_eq!(formatar_duracao(100, 7300), "2h");
     }
 }
 

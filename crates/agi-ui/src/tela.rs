@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 mod atualizacoes;
+mod barra_lateral;
 mod entrada;
 mod lucide;
 mod projetos;
@@ -16,7 +17,7 @@ use eframe::egui;
 use crate::atalhos::{AcaoAtalho, MapaAtalhos};
 use crate::estado::{
     AprovacaoUi, EstadoApp, EstadoAprovacao, EstadoConexao, EstadoThread, EstadoTurno,
-    FiltroEstado, ProjetoResumo, ResultadoAplicacao, SituacaoThread, TurnoUi, id_do_pedido,
+    ResultadoAplicacao, TurnoUi, id_do_pedido,
 };
 use crate::transporte::{MensagemTransporte, TransporteDaemon};
 
@@ -50,18 +51,6 @@ enum FocoPendente {
     Compositor,
 }
 
-struct ItemThread {
-    id: ThreadId,
-    titulo: String,
-    situacao: SituacaoThread,
-    pendentes: usize,
-}
-
-struct GrupoProjeto {
-    projeto: ProjetoResumo,
-    threads: Vec<ItemThread>,
-}
-
 /// Aplicação principal da interface conectada a um [`TransporteDaemon`].
 #[derive(Debug)]
 pub struct AppUi<T: TransporteDaemon> {
@@ -71,12 +60,14 @@ pub struct AppUi<T: TransporteDaemon> {
     caminho_atalhos: Option<PathBuf>,
     entrada: entrada::Entrada,
     projetos: projetos::Projetos,
+    barra_lateral: barra_lateral::BarraLateral,
     barra_lateral_visivel: bool,
     foco_pendente: Option<FocoPendente>,
     editor_atalhos: EditorAtalhos,
     conectado_antes: bool,
     atualizacoes: Painel,
     filas: Option<crate::filas::ArquivoFilas>,
+    barra_persistencia: Option<crate::barra_estado::ArquivoBarra>,
 }
 
 impl<T: TransporteDaemon> AppUi<T> {
@@ -91,12 +82,14 @@ impl<T: TransporteDaemon> AppUi<T> {
             caminho_atalhos,
             entrada: entrada::Entrada::default(),
             projetos: projetos::Projetos::default(),
+            barra_lateral: barra_lateral::BarraLateral::default(),
             barra_lateral_visivel: true,
             foco_pendente: None,
             editor_atalhos: EditorAtalhos::default(),
             conectado_antes: false,
             atualizacoes: Painel::default(),
             filas: None,
+            barra_persistencia: None,
         }
     }
 
@@ -109,6 +102,19 @@ impl<T: TransporteDaemon> AppUi<T> {
             }
             Err(e) => self.estado.registrar_aviso(format!(
                 "Não foi possível restaurar as filas. O arquivo foi preservado e novos pedidos na Fila não serão salvos: {e}"
+            )),
+        }
+    }
+
+    /// Restaura e passa a persistir os metadados locais da barra lateral.
+    pub fn configurar_barra(&mut self, caminho: PathBuf) {
+        let mut arquivo = crate::barra_estado::ArquivoBarra::novo(caminho);
+        match arquivo.restaurar(&mut self.estado) {
+            Ok(()) => {
+                self.barra_persistencia = Some(arquivo);
+            }
+            Err(e) => self.estado.registrar_aviso(format!(
+                "Não foi possível restaurar o estado da barra lateral: {e}"
             )),
         }
     }
@@ -207,10 +213,23 @@ impl<T: TransporteDaemon> AppUi<T> {
         self.entrada.atualizar(ctx, &mut self.estado);
         self.processar_atalhos(ctx);
 
-        self.desenhar_barra_superior(ctx);
+        // A barra lateral ocupa toda a altura da janela (de cima a baixo), como no T3 Code.
         if self.barra_lateral_visivel {
-            self.desenhar_barra_lateral(ctx);
+            let mut focar_busca = self.foco_pendente == Some(FocoPendente::Busca);
+            let acoes = self.barra_lateral.desenhar(
+                ctx,
+                &mut self.estado,
+                &self.atalhos,
+                &mut focar_busca,
+                self.projetos.aberto,
+            );
+            if !focar_busca && self.foco_pendente == Some(FocoPendente::Busca) {
+                self.foco_pendente = None;
+            }
+            self.aplicar_acoes_barra(&acoes);
         }
+
+        self.desenhar_barra_superior(ctx);
         self.projetos.desenhar(ctx, &mut self.estado);
         self.desenhar_compositor(ctx);
         self.desenhar_painel_central(ctx);
@@ -223,6 +242,12 @@ impl<T: TransporteDaemon> AppUi<T> {
             self.estado.registrar_aviso(format!(
                 "Falha ao salvar as filas. Pedidos mantidos apenas em memória até a próxima mudança: {e}"
             ));
+        }
+        if let Some(barra) = &mut self.barra_persistencia
+            && let Err(e) = barra.salvar_se_mudou(&self.estado)
+        {
+            self.estado
+                .registrar_aviso(format!("Falha ao salvar o estado da barra lateral: {e}"));
         }
         // Inclui a edição do compositor deste quadro na decisão de reinício.
         self.atualizacoes.desenhar(ctx, &self.estado);
@@ -303,6 +328,8 @@ impl<T: TransporteDaemon> AppUi<T> {
             AcaoAtalho::ProximaThread | AcaoAtalho::ThreadAnterior => {
                 !self.estado.threads_filtradas().is_empty()
             }
+            AcaoAtalho::VoltarThread => self.estado.pode_voltar(),
+            AcaoAtalho::AvancarThread => self.estado.pode_avancar(),
         }
     }
 
@@ -313,8 +340,12 @@ impl<T: TransporteDaemon> AppUi<T> {
             AcaoAtalho::AprovarPendente => self.decidir_aprovacao_ativa(Decisao::Aprovar),
             AcaoAtalho::RecusarPendente => self.decidir_aprovacao_ativa(Decisao::Recusar),
             AcaoAtalho::NovaThread => {
-                self.estado
-                    .criar_thread_local(self.estado.thread_ativa().map(|t| t.projeto.clone()));
+                let projeto = self
+                    .estado
+                    .filtro_projeto
+                    .clone()
+                    .or_else(|| self.estado.thread_ativa().map(|t| t.projeto.clone()));
+                self.estado.criar_thread_local(projeto);
                 self.foco_pendente = Some(FocoPendente::Compositor);
             }
             AcaoAtalho::FocarBusca => {
@@ -330,8 +361,52 @@ impl<T: TransporteDaemon> AppUi<T> {
             AcaoAtalho::ThreadAnterior => {
                 self.estado.navegar_thread(-1);
             }
+            AcaoAtalho::VoltarThread => {
+                self.estado.voltar_thread();
+            }
+            AcaoAtalho::AvancarThread => {
+                self.estado.avancar_thread();
+            }
             AcaoAtalho::AbrirAtalhos => {
                 self.editor_atalhos.abrir(&self.atalhos);
+            }
+        }
+    }
+
+    fn aplicar_acoes_barra(&mut self, acoes: &[barra_lateral::AcaoBarra]) {
+        for &acao in acoes {
+            match acao {
+                barra_lateral::AcaoBarra::OcultarBarra => {
+                    self.barra_lateral_visivel = false;
+                }
+                barra_lateral::AcaoBarra::NovaThread { no_projeto_atual } => {
+                    let projeto = if no_projeto_atual {
+                        self.estado.thread_ativa().map(|t| t.projeto.clone())
+                    } else {
+                        self.estado
+                            .filtro_projeto
+                            .clone()
+                            .or_else(|| self.estado.thread_ativa().map(|t| t.projeto.clone()))
+                    };
+                    self.estado.criar_thread_local(projeto);
+                    self.foco_pendente = Some(FocoPendente::Compositor);
+                }
+                barra_lateral::AcaoBarra::AbrirConfiguracoes => {
+                    self.editor_atalhos.abrir(&self.atalhos);
+                }
+                barra_lateral::AcaoBarra::AlternarAmbiente => {
+                    self.projetos.aberto = !self.projetos.aberto;
+                }
+                barra_lateral::AcaoBarra::AbrirAtualizacoes => {
+                    self.atualizacoes.aberta = true;
+                }
+                barra_lateral::AcaoBarra::Reconectar => {
+                    self.transporte.reconectar_agora();
+                }
+                barra_lateral::AcaoBarra::ProjetoAberto => {
+                    self.projetos.aberto = true;
+                    self.foco_pendente = Some(FocoPendente::Compositor);
+                }
             }
         }
     }
@@ -448,38 +523,42 @@ impl<T: TransporteDaemon> AppUi<T> {
     fn desenhar_barra_superior(&mut self, ctx: &egui::Context) {
         egui::TopBottomPanel::top("barra_superior")
             .exact_height(42.)
+            .show_separator_line(false)
+            .frame(
+                egui::Frame::NONE
+                    .fill(ctx.style().visuals.panel_fill)
+                    .inner_margin(egui::Margin::symmetric(12, 0)),
+            )
             .show(ctx, |ui| {
                 ui.horizontal_centered(|ui| {
-                    if Icone::Lateral
-                        .controle(ui, "Barra lateral", true, self.barra_lateral_visivel)
-                        .clicked()
-                    {
-                        self.barra_lateral_visivel = !self.barra_lateral_visivel;
+                    if !self.barra_lateral_visivel {
+                        if Icone::Lateral
+                            .controle(ui, "Barra lateral", true, false)
+                            .clicked()
+                        {
+                            self.barra_lateral_visivel = true;
+                        }
+                        ui.strong("AGI");
+                        ui.add_space(10.);
                     }
-                    ui.strong("AGI");
-                    ui.add_space(
-                        if self.barra_lateral_visivel && ui.available_width() > 800. {
-                            160.
-                        } else {
-                            8.
-                        },
-                    );
-                    let titulo = self.estado.thread_ativa().map_or_else(
-                        || "Nova conversa".to_owned(),
-                        |t| {
-                            let projeto = self
-                                .estado
-                                .projetos
-                                .iter()
-                                .find(|p| p.id == t.projeto)
-                                .map_or("Local", |p| p.nome.as_str());
-                            format!("{projeto}  /  {}", t.titulo_exibido())
-                        },
-                    );
-                    let largura = (ui.available_width() - 220.).max(40.);
-                    ui.allocate_ui(egui::vec2(largura, 24.), |ui| {
-                        ui.add(egui::Label::new(titulo).truncate());
+                    let cabecalho = self.estado.thread_ativa().map(|t| {
+                        (
+                            self.estado.nome_curto_projeto(&t.projeto).to_owned(),
+                            t.titulo_exibido(),
+                        )
                     });
+                    if let Some((projeto_curto, titulo_thread)) = cabecalho {
+                        barra_lateral::desenhar_selo_projeto(ui, &projeto_curto, 18.0, false);
+                        ui.weak(&projeto_curto);
+                        ui.weak("/");
+                        let largura = (ui.available_width() - 180.).max(40.);
+                        ui.allocate_ui(egui::vec2(largura, 24.), |ui| {
+                            ui.add(egui::Label::new(titulo_thread).truncate());
+                        });
+                    } else {
+                        ui.weak("Nova conversa");
+                    }
+
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if Icone::Ambiente
                             .controle(ui, "Ambiente", true, self.projetos.aberto)
@@ -487,11 +566,13 @@ impl<T: TransporteDaemon> AppUi<T> {
                         {
                             self.projetos.aberto = !self.projetos.aberto;
                         }
-                        if Icone::Configuracao.botao(ui, "Atalhos").clicked() {
-                            self.editor_atalhos.abrir(&self.atalhos);
-                        }
-                        if Icone::Atualizar.botao(ui, "Atualizações").clicked() {
-                            self.atualizacoes.aberta = true;
+                        if !self.barra_lateral_visivel {
+                            if Icone::Configuracao.botao(ui, "Atalhos").clicked() {
+                                self.editor_atalhos.abrir(&self.atalhos);
+                            }
+                            if Icone::Atualizar.botao(ui, "Atualizações").clicked() {
+                                self.atualizacoes.aberta = true;
+                            }
                         }
                         let texto_conexao = match &self.estado.conexao {
                             EstadoConexao::Conectado => "Daemon: conectado".to_owned(),
@@ -519,155 +600,6 @@ impl<T: TransporteDaemon> AppUi<T> {
                     });
                 });
             });
-    }
-
-    fn desenhar_barra_lateral(&mut self, ctx: &egui::Context) {
-        egui::SidePanel::left("barra_lateral")
-            .default_width(240.0)
-            .max_width((ctx.content_rect().width() * 0.33).max(220.))
-            .frame(visual::lateral(ctx))
-            .min_width(220.0)
-            .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    ui.weak("Conversas");
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if Icone::Nova
-                            .botao(ui, "Nova conversa")
-                            .on_hover_text(format!(
-                                "Criar Thread ({})",
-                                self.atalhos.combinacao(AcaoAtalho::NovaThread)
-                            ))
-                            .clicked()
-                        {
-                            self.estado.criar_thread_local(
-                                self.estado.thread_ativa().map(|t| t.projeto.clone()),
-                            );
-                            self.foco_pendente = Some(FocoPendente::Compositor);
-                        }
-                        self.projetos.botao_pasta(ui);
-                    });
-                });
-
-                ui.add_space(4.0);
-                self.projetos.abrir(ui, &mut self.estado);
-
-                ui.horizontal(|ui| {
-                    Icone::Busca.mostrar(ui);
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if !self.estado.busca.is_empty()
-                            && Icone::Limpar.botao(ui, "Limpar").clicked()
-                        {
-                            self.estado.busca.clear();
-                        }
-                        let largura = ui.available_width().max(80.0);
-                        let resp_busca = ui.add(
-                            egui::TextEdit::singleline(&mut self.estado.busca)
-                                .id_salt("busca_threads")
-                                .hint_text("Pesquisar…")
-                                .desired_width(largura),
-                        );
-                        visual::rotulo(&resp_busca, "Buscar threads");
-                        if self.foco_pendente == Some(FocoPendente::Busca) {
-                            resp_busca.request_focus();
-                            self.foco_pendente = None;
-                        }
-                    });
-                });
-
-                ui.add_space(4.0);
-                ui.horizontal_wrapped(|ui| {
-                    for filtro in FiltroEstado::TODAS {
-                        if self.estado.threads.len() < 2
-                            && self.estado.filtro_estado == FiltroEstado::TODAS[0]
-                        {
-                            break;
-                        }
-                        let qtd = self.estado.contar_por_filtro(filtro);
-                        let selecionado = self.estado.filtro_estado == filtro;
-                        if qtd == 0 && !selecionado && filtro != FiltroEstado::TODAS[0] {
-                            continue;
-                        }
-                        if ui
-                            .selectable_label(selecionado, format!("{} ({qtd})", filtro.rotulo()))
-                            .clicked()
-                        {
-                            self.estado.filtro_estado = filtro;
-                        }
-                    }
-                });
-
-                ui.separator();
-                self.desenhar_lista_threads(ui);
-            });
-    }
-
-    fn desenhar_lista_threads(&mut self, ui: &mut egui::Ui) {
-        let grupos: Vec<GrupoProjeto> = self
-            .estado
-            .threads_por_projeto()
-            .into_iter()
-            .map(|(projeto, lista)| GrupoProjeto {
-                projeto: projeto.clone(),
-                threads: lista
-                    .into_iter()
-                    .map(|t| ItemThread {
-                        id: t.id.clone(),
-                        titulo: t.titulo_exibido(),
-                        situacao: t.situacao(),
-                        pendentes: t.total_aprovacoes_pendentes(),
-                    })
-                    .collect(),
-            })
-            .collect();
-
-        let total_visiveis: usize = grupos.iter().map(|g| g.threads.len()).sum();
-        let ativa = self.estado.thread_ativa.clone();
-        let mut selecionada_clique: Option<ThreadId> = None;
-
-        egui::ScrollArea::vertical()
-            .id_salt("lista_threads")
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                if total_visiveis == 0 {
-                    if !self.estado.threads.is_empty() {
-                        ui.weak("Nenhuma conversa encontrada");
-                    }
-                    return;
-                }
-                for grupo in grupos.into_iter().filter(|g| !g.threads.is_empty()) {
-                    ui.push_id(&grupo.projeto.id.0, |ui| {
-                        ui.colored_label(ui.visuals().hyperlink_color, &grupo.projeto.nome);
-
-                        for item in grupo.threads {
-                            ui.push_id(&item.id.0, |ui| {
-                                let selecionada = ativa.as_ref() == Some(&item.id);
-                                if ui
-                                    .add_sized(
-                                        [ui.available_width(), 28.],
-                                        egui::Button::selectable(selecionada, &item.titulo)
-                                            .truncate(),
-                                    )
-                                    .on_hover_text(&item.titulo)
-                                    .clicked()
-                                {
-                                    selecionada_clique = Some(item.id.clone());
-                                }
-                                ui.horizontal(|ui| {
-                                    ui.weak(egui::RichText::new(item.situacao.rotulo()).small());
-                                    if item.pendentes > 0 {
-                                        ui.small(format!("· {} pend.", item.pendentes));
-                                    }
-                                });
-                            });
-                        }
-                        ui.add_space(6.0);
-                    });
-                }
-            });
-
-        if let Some(tid) = selecionada_clique {
-            self.estado.selecionar_thread(&tid);
-        }
     }
 
     fn opcoes_turno(&mut self, ui: &mut egui::Ui) {

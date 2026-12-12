@@ -65,6 +65,7 @@ fn construir_app(ctx: &egui::Context) -> AppUi<TransportePadrao> {
                 .map(|p| p.join(".local/state"))
         });
     if let Some(base) = base {
+        app.configurar_barra(base.join("agi/barra_lateral.json"));
         app.configurar_filas(base.join("agi/filas.json"));
     }
     app.configurar_atualizacoes(ctx);
