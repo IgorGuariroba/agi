@@ -110,3 +110,16 @@ async fn canal_estourado_e_publicador_descartado_ainda_entregam_tudo_e_terminam(
     );
     assert_eq!(proximo(&mut assinatura).await, None);
 }
+
+#[tokio::test]
+async fn informa_se_ha_assinantes_ativos() {
+    let publicador =
+        Publicador::com_capacidade(Diario::em_memoria().expect("diário em memória"), 1);
+    assert!(!publicador.tem_assinantes());
+
+    let assinatura = publicador.assinar(Sequencia(0)).await.expect("assina");
+    assert!(publicador.tem_assinantes());
+
+    drop(assinatura);
+    assert!(!publicador.tem_assinantes());
+}

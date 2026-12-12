@@ -18,6 +18,55 @@ fn thread() -> ThreadId {
     ThreadId("t1".into())
 }
 
+#[test]
+fn erros_do_diario_exibem_mensagem_e_causa() {
+    use std::error::Error;
+
+    let causa = std::io::Error::other("disco indisponível");
+    let erro = ErroDiario::Io(causa);
+    assert_eq!(erro.to_string(), "E/S do diário: disco indisponível");
+    assert_eq!(
+        erro.source().expect("causa de E/S").to_string(),
+        "disco indisponível"
+    );
+
+    let sqlite = rusqlite::Error::InvalidQuery;
+    let protocolo = agi_protocolo::ErroProtocolo::VersaoIncompativel { recebida: 99 };
+    for (erro, causa) in [
+        (
+            ErroDiario::Sqlite(rusqlite::Error::InvalidQuery),
+            sqlite.to_string(),
+        ),
+        (
+            ErroDiario::Protocolo(agi_protocolo::ErroProtocolo::VersaoIncompativel {
+                recebida: 99,
+            }),
+            protocolo.to_string(),
+        ),
+        (
+            ErroDiario::Indeterminado {
+                seq: Sequencia(1),
+                causa: Some(rusqlite::Error::InvalidQuery),
+            },
+            sqlite.to_string(),
+        ),
+    ] {
+        assert_eq!(erro.source().expect("causa original").to_string(), causa);
+    }
+    let erro = ErroDiario::Decisao(ErroDecisao::AprovacaoDesconhecida);
+    assert_eq!(erro.to_string(), "aprovação desconhecida");
+    assert!(erro.source().is_none());
+
+    let erro = ErroDiario::Indeterminado {
+        seq: Sequencia(7),
+        causa: None,
+    };
+    assert_eq!(
+        erro.to_string(),
+        "não se sabe se o evento 7 foi gravado; o diário não aceita gravações até ser reaberto"
+    );
+}
+
 fn texto(t: &str) -> CorpoEvento {
     CorpoEvento::TextoParcial { texto: t.into() }
 }
@@ -538,6 +587,7 @@ fn daemon_antigo_nao_grava_no_jsonl_depois_da_importacao() -> R {
             "--exact",
             "filho_daemon_antigo_grava_no_jsonl",
             "--nocapture",
+            "--quiet",
         ])
         .env(VAR_ANTIGO, &legado)
         .stderr(std::process::Stdio::null())
@@ -888,6 +938,7 @@ fn subir_filho(arquivo: &std::path::Path) -> std::io::Result<(std::process::Chil
             "--exact",
             "filho_grava_e_segura_o_diario",
             "--nocapture",
+            "--quiet",
         ])
         .env(VAR_FILHO, arquivo)
         .stdin(Stdio::piped())
@@ -955,6 +1006,7 @@ fn outro_processo_tenta_abrir(arquivo: &std::path::Path) -> std::io::Result<Stri
             "--exact",
             "filho_tenta_abrir_o_diario",
             "--nocapture",
+            "--quiet",
         ])
         .env(VAR_FILHO_TENTA, arquivo)
         .stderr(std::process::Stdio::null())
@@ -1016,6 +1068,54 @@ fn historico_e_sessao_sobrevivem_a_queda_abrupta_do_daemon() -> R {
     assert_eq!(
         diario.anexar(thread(), CorpoEvento::TurnoConcluido)?,
         Sequencia(3)
+    );
+    Ok(())
+}
+
+#[test]
+fn linha_vazia_final_do_legado_nao_e_cauda_incompleta() -> R {
+    let dir = DirTemp::novo();
+    let legado = dir.caminho("diario.jsonl");
+    escrever_legado(&legado, &[evento(1, CorpoEvento::TurnoIniciado)], "\n")?;
+    let r = Diario::abrir_importando(&dir.caminho("diario.sqlite3"), &legado, &guarda(&dir)?);
+    assert!(
+        matches!(r, Err(ErroDiario::LegadoCorrompido { linha: 2, .. })),
+        "{r:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn falha_de_criacao_nao_e_confundida_com_banco_existente() {
+    let dir = DirTemp::novo();
+    // Com a barra final o lock fica em .abertura dentro do diretório, mas
+    // a criação do banco falha com EISDIR mesmo com privilégios de root.
+    let resultado = Diario::abrir(&dir.caminho(""));
+    assert!(
+        matches!(&resultado, Err(ErroDiario::Io(e)) if e.kind() == std::io::ErrorKind::IsADirectory),
+        "{resultado:?}"
+    );
+}
+
+#[test]
+fn legado_com_link_invalido_nao_cria_destino_nem_mascara_erro_de_leitura() -> R {
+    let dir = DirTemp::novo();
+    let legado = dir.caminho("legado");
+    let destino = dir.caminho("ausente");
+    let banco = dir.caminho("banco");
+    let instancia = guarda(&dir)?;
+    std::os::unix::fs::symlink(&destino, &legado)?;
+    assert!(Diario::abrir_importando(&banco, &legado, &instancia).is_err());
+    assert!(!destino.exists());
+    std::fs::remove_file(&legado)?;
+    std::os::unix::fs::symlink(&legado, &legado)?;
+    let esperado = std::fs::File::open(&legado)
+        .expect_err("ciclo")
+        .raw_os_error();
+    let r = Diario::abrir_importando(&banco, &legado, &instancia);
+    assert!(
+        matches!(r,Err(ErroDiario::Io(ref e)) if e.raw_os_error()==esperado),
+        "{r:?}"
     );
     Ok(())
 }
