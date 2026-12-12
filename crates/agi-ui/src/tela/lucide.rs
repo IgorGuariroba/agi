@@ -27,9 +27,15 @@ macro_rules! icones {
 }
 
 icones! {
-    Lateral => "panel-left", Ambiente => "panel-right", Configuracao => "settings",
+    Lateral => "panel-left", FecharLateral => "panel-left-close",
+    Ambiente => "panel-right", Configuracao => "settings",
     Atualizar => "refresh-cw", Nova => "square-pen", Pasta => "folder-open",
+    PastaFechada => "folder", PastaNova => "folder-plus",
     Busca => "search", Limpar => "x", Subir => "arrow-up", Descer => "arrow-down",
+    Voltar => "arrow-left", Avancar => "arrow-right",
+    Check => "check", Relogio => "clock", Reabrir => "rotate-ccw",
+    SetaBaixo => "chevron-down", SetaDireita => "chevron-right",
+    PullRequest => "git-pull-request", CirculoPonto => "circle-dot", Uso => "chart-no-axes-column",
     Copiar => "copy", Parar => "square", Excluir => "trash-2", Git => "git-branch",
     Computador => "monitor", Inicio => "sparkles",
     Microfone => "mic", Anexar => "paperclip",

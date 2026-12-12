@@ -103,8 +103,6 @@ fn isolar(pasta: &Path, copia: &Path) -> Result<(), String> {
 #[derive(Debug, Default)]
 pub(super) struct Projetos {
     pub aberto: bool,
-    mostrar_pasta: bool,
-    pasta: String,
     copia: String,
     origem: Option<PathBuf>,
     concluido: Option<agi_protocolo::Sequencia>,
@@ -125,31 +123,6 @@ fn executar<T: Send + 'static>(
     rx
 }
 impl Projetos {
-    pub fn botao_pasta(&mut self, ui: &mut egui::Ui) {
-        if Icone::Pasta
-            .controle(ui, "Abrir projeto", true, self.mostrar_pasta)
-            .clicked()
-        {
-            self.mostrar_pasta = !self.mostrar_pasta;
-        }
-    }
-    pub fn abrir(&mut self, ui: &mut egui::Ui, app: &mut EstadoApp) {
-        if self.mostrar_pasta {
-            ui.add(egui::TextEdit::singleline(&mut self.pasta).hint_text("/caminho/do/projeto"));
-            if ui.button("Abrir em nova Thread").clicked() {
-                match std::fs::canonicalize(&self.pasta) {
-                    Ok(pasta) if pasta.is_dir() => {
-                        app.abrir_projeto(pasta);
-                        app.busca.clear();
-                        self.pasta.clear();
-                        self.mostrar_pasta = false;
-                        self.aberto = true;
-                    }
-                    _ => app.registrar_aviso("Escolha uma pasta existente."),
-                }
-            }
-        }
-    }
     fn isolamento(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, pasta: &Path) {
         ui.collapsing("Thread isolada", |ui| {
             ui.weak("Worktree no HEAD atual, sem branch. A pasta permanece ao fechar.");

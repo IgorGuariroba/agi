@@ -25,12 +25,14 @@ pub enum AcaoAtalho {
     AlternarBarraLateral,
     ProximaThread,
     ThreadAnterior,
+    VoltarThread,
+    AvancarThread,
     AbrirAtalhos,
 }
 
 impl AcaoAtalho {
     /// Todas as ações suportadas, em ordem fixa para exibição e edição.
-    pub const TODAS: [Self; 10] = [
+    pub const TODAS: [Self; 12] = [
         Self::EnviarPedido,
         Self::InterromperTurno,
         Self::AprovarPendente,
@@ -40,6 +42,8 @@ impl AcaoAtalho {
         Self::AlternarBarraLateral,
         Self::ProximaThread,
         Self::ThreadAnterior,
+        Self::VoltarThread,
+        Self::AvancarThread,
         Self::AbrirAtalhos,
     ];
 
@@ -56,6 +60,8 @@ impl AcaoAtalho {
             Self::AlternarBarraLateral => "Mostrar ou ocultar barra lateral",
             Self::ProximaThread => "Próxima Thread",
             Self::ThreadAnterior => "Thread anterior",
+            Self::VoltarThread => "Voltar no histórico",
+            Self::AvancarThread => "Avançar no histórico",
             Self::AbrirAtalhos => "Abrir atalhos",
         }
     }
@@ -73,6 +79,8 @@ impl AcaoAtalho {
             Self::AlternarBarraLateral => CombinacaoTeclas::ctrl(TeclaAtalho::B),
             Self::ProximaThread => CombinacaoTeclas::alt(TeclaAtalho::ArrowDown),
             Self::ThreadAnterior => CombinacaoTeclas::alt(TeclaAtalho::ArrowUp),
+            Self::VoltarThread => CombinacaoTeclas::ctrl(TeclaAtalho::BracketLeft),
+            Self::AvancarThread => CombinacaoTeclas::ctrl(TeclaAtalho::BracketRight),
             Self::AbrirAtalhos => CombinacaoTeclas::ctrl(TeclaAtalho::Comma),
         }
     }

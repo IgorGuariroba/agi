@@ -505,17 +505,23 @@ fn barra_lateral_multiplas_threads_busca_e_filtros_de_estado() {
         Some("nota t1")
     );
 
-    // Filtros de estado.
+    // Filtros de estado via popover no rodapé da barra lateral.
+    harness.get_by_label("Filtros de estado").click();
+    harness.run();
     harness.get_by_label("Aprovação (1)").click();
     harness.run();
     assert!(botao_thread_visivel(&harness, "Thread t1"));
     assert!(!botao_thread_visivel(&harness, "Thread t2"));
 
+    harness.get_by_label("Filtros de estado").click();
+    harness.run();
     harness.get_by_label("Falhas (1)").click();
     harness.run();
     assert!(botao_thread_visivel(&harness, "Thread t3"));
     assert!(!botao_thread_visivel(&harness, "Thread t1"));
 
+    harness.get_by_label("Filtros de estado").click();
+    harness.run();
     harness.get_by_label("Todas (4)").click();
     harness.run();
 
@@ -1129,12 +1135,202 @@ fn conversa_exibe_codigo_sem_cercas_e_preserva_o_texto_seguinte() {
 #[test]
 fn icone_de_pasta_alterna_a_abertura_de_projeto() {
     let mut h = criar_harness();
-    for visivel in [true, false] {
-        h.get_by_role_and_label(Role::Button, "Abrir projeto")
-            .click();
-        h.run();
-        assert_eq!(h.query_by_label("Abrir em nova Thread").is_some(), visivel);
+    h.get_by_role_and_label(Role::Button, "Projetos").click();
+    h.run();
+    assert!(
+        h.query_by_role_and_label(Role::Button, "Todos os projetos")
+            .is_some()
+    );
+    assert!(h.query_by_label("Adicionar projeto").is_some());
+    h.get_by_label("Adicionar projeto").click();
+    h.run();
+    assert!(h.query_by_label("Abrir em nova Thread").is_some());
+    h.get_by_label("Adicionar projeto").click();
+    h.run();
+    assert!(h.query_by_label("Abrir em nova Thread").is_none());
+}
+
+#[test]
+fn barra_lateral_v2_historico_prateleiras_concluidas_e_uso() {
+    let mut h = criar_harness();
+    for i in 1..=12_u64 {
+        let tid = format!("c{i}");
+        h.state_mut().transporte_mut().empurrar_evento(ev(
+            i * 2 - 1,
+            &tid,
+            CorpoEvento::TurnoIniciado,
+        ));
+        h.state_mut().transporte_mut().empurrar_evento(ev(
+            i * 2,
+            &tid,
+            CorpoEvento::TurnoConcluido,
+        ));
     }
+    h.state_mut()
+        .transporte_mut()
+        .empurrar_evento(ev(25, "ativa", CorpoEvento::TurnoIniciado));
+    h.state_mut().transporte_mut().empurrar_evento(ev(
+        26,
+        "c1",
+        CorpoEvento::Uso {
+            entrada: 500,
+            saida: 120,
+        },
+    ));
+    h.run();
+
+    // Marca as 12 threads como concluídas na barra lateral.
+    for i in 1..=12_u64 {
+        h.state_mut()
+            .estado_mut()
+            .concluir_thread(&ThreadId(format!("c{i}")));
+    }
+    h.run();
+
+    // Trabalhando (1) e Concluídas (12) aparecem nas prateleiras inferiores.
+    assert!(h.query_by_label("Trabalhando (1)").is_some());
+    assert!(h.query_by_label("Concluídas (12)").is_some());
+
+    // Expandir Concluídas exibe até 10 itens e botão "Mostrar mais 2".
+    h.get_by_label("Concluídas (12)").click();
+    h.run();
+    assert!(h.query_by_label("Mostrar mais 2").is_some());
+    h.get_by_label("Mostrar mais 2").click();
+    h.run();
+    assert!(h.query_by_label("Mostrar mais 2").is_none());
+
+    // Navegação voltar / avançar no histórico.
+    h.state_mut()
+        .estado_mut()
+        .selecionar_thread(&ThreadId("c1".into()));
+    h.state_mut()
+        .estado_mut()
+        .selecionar_thread(&ThreadId("ativa".into()));
+    h.run();
+    h.get_by_label("Voltar").click();
+    h.run();
+    assert_eq!(h.state().estado().thread_ativa, Some(ThreadId("c1".into())));
+    h.get_by_label("Avançar").click();
+    h.run();
+    assert_eq!(
+        h.state().estado().thread_ativa,
+        Some(ThreadId("ativa".into()))
+    );
+
+    // Popover Uso no rodapé exibe tokens agregados.
+    h.get_by_label("Uso").click();
+    h.run();
+    assert!(h.query_by_label("Uso de tokens").is_some());
+    assert!(h.query_by_label("Entrada: 500 · Saída: 120").is_some());
+}
+
+#[test]
+fn hover_no_cartao_permite_clicar_concluir_e_mover_para_concluidas() {
+    let mut h = criar_harness();
+    h.state_mut()
+        .transporte_mut()
+        .empurrar_evento(ev(1, "t1", CorpoEvento::TurnoConcluido));
+    h.run();
+
+    // Passa o mouse sobre o cartão para exibir os botões rápidos (Adiar / Concluir).
+    h.get_by_role_and_label(Role::Button, "Thread t1").hover();
+    h.run();
+    h.get_by_label("Concluir Thread t1").click();
+    h.run();
+
+    assert!(h.query_by_label("Concluídas (1)").is_some());
+    assert!(
+        h.state()
+            .estado()
+            .threads
+            .get(&ThreadId("t1".into()))
+            .expect("t1")
+            .concluida_na_barra
+    );
+}
+
+#[test]
+fn barra_lateral_v2_projetos_adiar_reabrir_chips_e_rodape() {
+    let mut h = criar_harness();
+    let dir = tempfile::tempdir().expect("pasta projeto");
+    let caminho = dir.path().display().to_string();
+
+    // Abre popover Projetos, adiciona um projeto real e verifica chip de filtro.
+    h.get_by_role_and_label(Role::Button, "Projetos").click();
+    h.run();
+    h.get_by_label("Adicionar projeto").click();
+    h.run();
+    digitar_em(&mut h, Role::TextInput, "Caminho do projeto", &caminho);
+    h.get_by_label("Abrir em nova Thread").click();
+    h.run();
+    assert!(h.state().estado().filtro_projeto.is_some());
+
+    // Limpa filtro de projeto pelo chip removível.
+    let nome_curto = dir
+        .path()
+        .file_name()
+        .expect("nome")
+        .to_string_lossy()
+        .into_owned();
+    let limpar = format!("Limpar filtro {nome_curto}");
+    h.get_by_label(&limpar).click();
+    h.run();
+    assert!(h.state().estado().filtro_projeto.is_none());
+
+    // Adiar via botão rápido no hover move a thread para a prateleira Adiadas.
+    let tid = h.state().estado().thread_ativa.clone().expect("ativa");
+    let titulo = h
+        .state()
+        .estado()
+        .thread_ativa()
+        .expect("ativa")
+        .titulo_exibido();
+    h.get_by_role_and_label(Role::Button, titulo.as_str())
+        .hover();
+    h.run();
+    let adiar = format!("Adiar {titulo}");
+    h.get_by_label(&adiar).click();
+    h.run();
+    assert!(h.query_by_label("Adiadas (1)").is_some());
+
+    // Expande Adiadas e reabre a thread via hover.
+    h.get_by_label("Adiadas (1)").click();
+    h.run();
+    h.get_by_role_and_label(Role::Button, titulo.as_str())
+        .hover();
+    h.run();
+    let reabrir = format!("Reabrir {titulo}");
+    h.get_by_label(&reabrir).click();
+    h.run();
+    assert!(h.query_by_label("Adiadas (1)").is_none());
+    assert!(
+        h.state()
+            .estado()
+            .threads
+            .get(&tid)
+            .expect("thread")
+            .adiada_ate_unix_s
+            .is_none()
+    );
+
+    // Popover Uso sem turnos exibe estado vazio; botão Mudanças no Projeto alterna painel direito.
+    h.get_by_label("Uso").click();
+    h.run();
+    assert!(
+        h.query_by_label("Nenhum uso informado pelos Agentes ainda.")
+            .is_some()
+    );
+    h.get_by_role_and_label(Role::Button, "Mudanças no Projeto")
+        .click();
+    h.run();
+
+    // Ocultar e reabrir barra lateral pelos botões de topo.
+    h.get_by_label("Barra lateral").click();
+    h.run();
+    assert!(!h.state().barra_lateral_visivel());
+    h.get_by_label("Barra lateral").click();
+    h.run();
+    assert!(h.state().barra_lateral_visivel());
 }
 
 #[test]
