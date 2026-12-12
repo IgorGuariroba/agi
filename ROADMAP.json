@@ -71,7 +71,7 @@
         { "id": "D.5", "titulo": "Tarefas agendadas", "status": "adiado" },
         { "id": "D.6", "titulo": "Canais + Caixa de entrada (WhatsApp primeiro, via CLI Go/whatsmeow)", "status": "adiado", "refs": ["ADR 0004", "ADR 0007"] },
         { "id": "D.7", "titulo": "Acesso remoto (celular e outra máquina)", "status": "adiado" },
-        { "id": "D.8", "titulo": "Registrar tentativas de edição de harness por problema recorrente no daemon", "status": "a_fazer", "refs": ["docs/adr/0011-registro-edicoes-harness.md"], "depende_de": ["M1.2"] }
+        { "id": "D.8", "titulo": "Registrar tentativas de edição de harness por problema recorrente no daemon", "status": "feito", "refs": ["docs/adr/0011-registro-edicoes-harness.md", "PR #25"], "depende_de": ["M1.2"] }
       ]
     },
     {
