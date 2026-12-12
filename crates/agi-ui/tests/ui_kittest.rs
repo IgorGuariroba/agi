@@ -93,14 +93,9 @@ fn streaming_mostra_texto_parcial_antes_do_fim_do_turno() {
         .empurrar_evento(ev(4, "t1", CorpoEvento::TurnoConcluido));
     harness.run();
 
-    assert!(
-        harness
-            .get_by_label("Interromper")
-            .accesskit_node()
-            .is_disabled()
-    );
+    assert!(harness.query_by_label("Interromper").is_none());
     assert!(harness.query_by_label("Concluído").is_some());
-    assert!(harness.query_by_label("seq 4").is_some());
+    assert_eq!(harness.state().estado().ultima_seq, Sequencia(4));
 }
 
 #[test]
@@ -534,7 +529,7 @@ fn barra_lateral_multiplas_threads_busca_e_filtros_de_estado() {
     assert!(botao_thread_visivel(&harness, "Thread t1"));
 
     // Botão + Nova thread.
-    harness.get_by_label("+ Nova thread").click();
+    harness.get_by_label("Nova conversa").click();
     harness.run();
     assert_eq!(harness.state().estado().ordem_threads.len(), 5);
 }
@@ -786,7 +781,10 @@ fn fila_pausa_em_falha_e_permite_reordenar_excluir_e_retomar() {
     ));
     h.run();
     assert_eq!(h.state().transporte().comandos_enviados(), &[]);
-    h.get_all_by_label("↓").next().expect("mover").click();
+    h.get_all_by_label("Mover para baixo")
+        .next()
+        .expect("mover")
+        .click();
     h.run();
     assert_eq!(
         h.state().estado().thread_ativa().expect("ativa").fila[0].texto,
@@ -1106,4 +1104,111 @@ fn ambiente_e_diff_reconstroem_dados_do_turno() {
     h.get_by_label("Diff do Turno").click();
     h.run_steps(6);
     assert!(h.query_by_label("+ item novo").is_some());
+}
+
+#[test]
+fn conversa_exibe_codigo_sem_cercas_e_preserva_o_texto_seguinte() {
+    let mut h = criar_harness();
+    assert!(h.query_by_label("Em que vamos trabalhar?").is_some());
+    assert!(h.query_by_label("Daemon: conectado").is_none());
+    let transporte = h.state_mut().transporte_mut();
+    transporte.empurrar_evento(ev(1, "t1", CorpoEvento::TurnoIniciado));
+    transporte.empurrar_evento(ev(
+        2,
+        "t1",
+        CorpoEvento::TextoParcial {
+            texto: "Versão\n```sh\nagi --version\n```\nFim".into(),
+        },
+    ));
+    h.run();
+    assert!(h.query_by_label("agi --version").is_some());
+    assert!(h.query_by_label("Copiar").is_some());
+    assert!(h.query_by_label("Fim").is_some());
+}
+
+#[test]
+fn icone_de_pasta_alterna_a_abertura_de_projeto() {
+    let mut h = criar_harness();
+    for visivel in [true, false] {
+        h.get_by_role_and_label(Role::Button, "Abrir projeto")
+            .click();
+        h.run();
+        assert_eq!(h.query_by_label("Abrir em nova Thread").is_some(), visivel);
+    }
+}
+
+#[test]
+fn anexos_arrastados_podem_ser_removidos_e_enviados_sem_texto() {
+    let mut h = criar_harness();
+    let dir = tempfile::tempdir().expect("pasta");
+    let a = dir.path().join("exemplo um.txt");
+    let b = dir.path().join("outro.png");
+    for p in [&a, &b, &a] {
+        std::fs::write(p, "teste").expect("arquivo");
+        h.input_mut().dropped_files.push(egui::DroppedFile {
+            path: Some(p.clone()),
+            ..Default::default()
+        });
+    }
+    h.run_steps(5);
+    assert_eq!(h.query_all_by_label("exemplo um.txt").count(), 1);
+    h.get_by_label("Remover outro.png").click();
+    h.run_steps(5);
+    h.get_by_label("Enviar").click();
+    h.run_steps(5);
+    assert!(
+        matches!(h.state().transporte().comandos_enviados(),[Comando::EnviarMultimodal{anexos,..}] if anexos.len()==1 && anexos[0].nome=="exemplo um.txt" && anexos[0].dados.as_ref()=="teste")
+    );
+    assert_eq!(
+        h.state()
+            .estado()
+            .thread_ativa()
+            .expect("thread")
+            .anexos
+            .len(),
+        0
+    );
+}
+
+#[test]
+fn anexo_ausente_bloqueia_envio_e_mantem_rascunho() {
+    let mut h = criar_harness();
+    let arquivo = tempfile::NamedTempFile::new().expect("arquivo");
+    h.input_mut().dropped_files.push(egui::DroppedFile {
+        path: Some(arquivo.path().to_path_buf()),
+        ..Default::default()
+    });
+    h.run_steps(5);
+    drop(arquivo);
+    h.get_by_label("Enviar").click();
+    h.run_steps(5);
+    assert_eq!(h.state().transporte().comandos_enviados(), []);
+    assert_eq!(
+        h.state()
+            .estado()
+            .thread_ativa()
+            .expect("thread")
+            .anexos
+            .len(),
+        1
+    );
+    assert!(h.query_by_label_contains("arquivo ausente").is_some());
+}
+
+#[test]
+fn remover_anexo_da_fila_preserva_o_pedido() {
+    let mut h = harness_com_fila(&["analise"]);
+    let estado = h.state_mut().estado_mut();
+    let id = estado.thread_ativa.clone().expect("ativa");
+    let t = estado.threads.get_mut(&id).expect("thread");
+    t.fila[0]
+        .anexos
+        .push(agi_protocolo::Anexo::novo("nota.txt".into(), b"texto").expect("anexo"));
+    h.run_steps(5);
+    h.get_by_label("Remover nota.txt da fila").click();
+    h.run_steps(5);
+    let t = h.state().estado().thread_ativa().expect("thread");
+    assert!(t.fila_pausada);
+    assert_eq!(t.fila[0].anexos.len(), 0);
+    assert_eq!(t.fila[0].texto, "analise");
 }

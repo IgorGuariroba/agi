@@ -1,0 +1,67 @@
+//! SVGs do lucide-static 1.91.0 com traço branco para receber a cor do tema.
+//! A licença ISC e os créditos do Feather estão em assets/lucide/LICENSE.
+use eframe::egui;
+
+macro_rules! icones {
+    ($($nome:ident => $arquivo:literal),+ $(,)?) => {
+        #[derive(Clone, Copy)]
+        pub(super) enum Icone { $($nome),+ }
+
+        impl Icone {
+            fn fonte(self) -> egui::ImageSource<'static> {
+                match self {
+                    $(Self::$nome => egui::include_image!(concat!("../../assets/lucide/", $arquivo, ".svg"))),+
+                }
+            }
+        }
+
+        #[test]
+        fn todos_os_icones_renderizam_com_transparencia() {
+            for dados in [$(include_bytes!(concat!("../../assets/lucide/", $arquivo, ".svg")).as_slice()),+] {
+                let imagem = egui_extras::image::load_svg_bytes(dados, &Default::default()).expect("SVG válido");
+                assert!(imagem.pixels.iter().any(|p| p.a() > 0 && p.r() == p.a()));
+                assert!(imagem.pixels.iter().any(|p| p.a() == 0));
+            }
+        }
+    };
+}
+
+icones! {
+    Lateral => "panel-left", Ambiente => "panel-right", Configuracao => "settings",
+    Atualizar => "refresh-cw", Nova => "square-pen", Pasta => "folder-open",
+    Busca => "search", Limpar => "x", Subir => "arrow-up", Descer => "arrow-down",
+    Copiar => "copy", Parar => "square", Excluir => "trash-2", Git => "git-branch",
+    Computador => "monitor", Inicio => "sparkles",
+    Microfone => "mic", Anexar => "paperclip",
+}
+
+impl Icone {
+    pub(super) fn imagem(self, tamanho: f32) -> egui::Image<'static> {
+        egui::Image::new(self.fonte()).fit_to_exact_size(egui::Vec2::splat(tamanho))
+    }
+
+    pub(super) fn mostrar(self, ui: &mut egui::Ui) {
+        ui.add(self.imagem(15.).tint(ui.visuals().weak_text_color()));
+    }
+
+    pub(super) fn botao(self, ui: &mut egui::Ui, nome: &str) -> egui::Response {
+        self.controle(ui, nome, true, false)
+    }
+
+    pub(super) fn controle(
+        self,
+        ui: &mut egui::Ui,
+        nome: &str,
+        habilitado: bool,
+        selecionado: bool,
+    ) -> egui::Response {
+        let botao = egui::Button::image(self.imagem(16.))
+            .image_tint_follows_text_color(true)
+            .frame_when_inactive(false)
+            .selected(selecionado)
+            .min_size(egui::Vec2::splat(26.));
+        let r = ui.add_enabled(habilitado, botao);
+        super::visual::rotulo(&r, nome);
+        r.on_hover_text(nome)
+    }
+}

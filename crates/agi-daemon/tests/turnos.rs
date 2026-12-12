@@ -1281,3 +1281,34 @@ async fn troca_de_agente_usa_apenas_contexto_da_thread_e_pasta_escolhida() {
     ui.fechar().await;
     daemon.derrubar().await;
 }
+
+#[tokio::test]
+async fn socket_transporta_anexo_sem_publicar_conteudo_no_historico() {
+    let dir = DirTemp::novo();
+    let provedor = Arc::new(ProvedorQueRegistra(std::sync::Mutex::default()));
+    let daemon = DaemonTeste::subir(
+        Diario::em_memoria().expect("diário"),
+        provedor.clone(),
+        dir.caminho("."),
+    );
+    let mut ui = daemon.conectar().await;
+    ui.assinar(0).await;
+    let anexo = agi_protocolo::Anexo::novo("nota.txt".into(), b"conteudo privado").expect("anexo");
+    ui.enviar(&Comando::EnviarMultimodal {
+        comando: ComandoId("m".into()),
+        thread: ThreadId("t".into()),
+        texto: "leia".into(),
+        modelo: None,
+        esforco: None,
+        destino: None,
+        anexos: vec![anexo.clone()],
+    })
+    .await;
+    assert!(
+        matches!(ui.receber().await.corpo,CorpoEvento::TurnoNoProjeto{pedido,..} if pedido=="leia\n[Anexo: nota.txt]")
+    );
+    assert_eq!(ui.receber().await.corpo, CorpoEvento::TurnoConcluido);
+    assert_eq!(provedor.0.lock().expect("pedidos")[0].anexos, vec![anexo]);
+    ui.fechar().await;
+    daemon.derrubar().await;
+}

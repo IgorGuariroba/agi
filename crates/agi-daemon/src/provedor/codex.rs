@@ -216,8 +216,7 @@ impl Ator {
         }
     }
     async fn begin_turn(&mut self, pending: &mut HashMap<Value, String>) {
-        let mut params =
-            json!({"threadId":self.thread,"input":[{"type":"text","text":self.pedido.texto}]});
+        let mut params = json!({"threadId":self.thread,"input":super::entrada_codex(&self.pedido.texto,&self.pedido.anexos)});
         if let Some(modelo) = &self.pedido.modelo {
             params["model"] = json!(modelo);
         }

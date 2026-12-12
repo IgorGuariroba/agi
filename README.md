@@ -20,17 +20,19 @@ Aguarde o término dos Turnos antes de reiniciar o serviço com
 `systemctl --user restart agi-daemon.service`. A variável define o Agente padrão.
 Cada Provedor mantém sua própria sessão por Thread.
 
-## Instalar a primeira alfa
+## Instalar a beta 1 no Omarchy
 
-Baixe o instalador e o checksum da [alfa para Linux x86_64](https://github.com/IgorGuariroba/agi/releases/tag/v0.1.0-alfa.1).
+Baixe o instalador e o checksum da [beta para Linux x86_64](https://github.com/IgorGuariroba/agi/releases/tag/v0.1.0-beta.1).
 Na pasta dos arquivos, execute sem sudo.
 
 ```sh
-sha256sum -c install.sh.sha256
-bash install.sh --channel alfa --version v0.1.0-alfa.1
+sha256sum -c install.sh.sha256 &&
+bash install.sh --channel alfa --version v0.1.0-beta.1
 ```
 
-## Projetos e Threads na versão em desenvolvimento
+O canal `alfa` distribui todas as pré-versões, inclusive as betas. Aguarde o fim dos turnos e feche o AGI antes de atualizar. Depois, abra **AGI** no lançador.
+
+## Projetos e Threads
 
 Estas funções chegaram depois da primeira alfa. Use a UI e o daemon da
 mesma revisão. Antes de testar, preserve uma cópia do banco com o daemon
@@ -54,3 +56,34 @@ parado. A primeira alfa não reconhece os novos eventos do histórico.
 A pasta, o pedido e os diffs reportados dos Turnos em Projetos ficam no
 histórico SQLite local. Ao trocar de Agente, o contexto é compartilhado
 com o Provedor escolhido.
+
+## Ditado e anexos
+
+Clique no microfone para gravar e no quadrado para transcrever. O botão ×
+descarta a gravação em andamento. Após cinco minutos, o AGI encerra a gravação
+e inicia a transcrição. Revise o texto no rascunho da conversa original antes
+de enviar.
+
+O ditado usa `pw-record` do PipeWire e a CLI `superwhisper`. A transcrição segue
+o modo e as configurações de histórico do Superwhisper. Se quiser manter o áudio
+no computador, verifique se o modo offline está ativo antes de gravar. O AGI
+remove seu WAV temporário ao concluir ou descartar a gravação.
+
+Clique no clipe para selecionar arquivos com o Zenity ou arraste até 16 arquivos
+para a janela. Confira os nomes e remova itens com ×. Ao enviar ou enfileirar,
+o AGI lê o conteúdo e o encaminha ao provedor selecionado. O arquivo original
+pode ser movido após o envio. Use a interface e o daemon da mesma versão.
+
+| Formato | Claude | Codex |
+| --- | --- | --- |
+| PNG, JPEG, WebP e GIF | Imagem | Imagem |
+| Texto UTF-8, inclusive código | Bloco de texto | Bloco de texto |
+| PDF | Documento | Incompatível |
+| WAV e MP3 | Incompatível | Áudio |
+
+O modelo e a versão do CLI precisam aceitar o formato. O limite do AGI é
+4 MiB por arquivo, 256 KiB por arquivo de texto e 8 MiB no total por pedido.
+O AGI guarda cópias dos anexos enquanto os pedidos estão na fila ou aguardam
+confirmação. O arquivo local de fila tem permissões 0600 e não é criptografado.
+O evento de início no histórico contém os nomes dos anexos. A resposta do
+modelo pode reproduzir conteúdo e o provedor pode manter seu próprio histórico.

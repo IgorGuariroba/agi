@@ -24,6 +24,7 @@ static PROXIMO_CONTADOR_APROVACAO: AtomicU64 = AtomicU64::new(1);
 /// Pedido para executar um **Turno** em um **Projeto** via **Provedor**.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PedidoTurno {
+    pub anexos: Vec<agi_protocolo::Anexo>,
     pub projeto: PathBuf,
     pub texto: String,
     /// Id de sessão do CLI guardado para `--resume` (ADR 0008/0009), se houver.
@@ -335,4 +336,47 @@ fn lancar(cmd: &mut tokio::process::Command) -> std::io::Result<tokio::process::
             resultado => return resultado,
         }
     }
+}
+
+fn bloco_texto(a: &agi_protocolo::Anexo) -> serde_json::Value {
+    serde_json::json!({"type":"text","text":format!("Arquivo de texto: {}\n{}",a.nome,a.dados)})
+}
+
+fn conteudo_claude(texto: &str, anexos: &[agi_protocolo::Anexo]) -> serde_json::Value {
+    use serde_json::json;
+    if anexos.is_empty() {
+        return json!(texto);
+    }
+    let mut blocos = vec![json!({"type":"text","text":texto})];
+    for a in anexos {
+        blocos.push(if a.mime == "text/plain" {
+            bloco_texto(a)
+        } else {
+            let tipo = if a.mime == "application/pdf" {
+                "document"
+            } else {
+                "image"
+            };
+            json!({"type":tipo,"source":{"type":"base64","media_type":a.mime,"data":a.dados}})
+        });
+    }
+    serde_json::Value::Array(blocos)
+}
+
+fn entrada_codex(texto: &str, anexos: &[agi_protocolo::Anexo]) -> Vec<serde_json::Value> {
+    use serde_json::json;
+    let mut entrada = vec![json!({"type":"text","text":texto})];
+    for a in anexos {
+        entrada.push(if a.mime == "text/plain" {
+            bloco_texto(a)
+        } else {
+            let tipo = if a.mime.starts_with("audio/") {
+                "audio"
+            } else {
+                "image"
+            };
+            json!({"type":tipo,"url":format!("data:{};base64,{}",a.mime,a.dados)})
+        });
+    }
+    entrada
 }
