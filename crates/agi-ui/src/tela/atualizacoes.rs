@@ -79,11 +79,9 @@ impl Painel {
             .threads
             .values()
             .any(|t| t.turno_em_andamento() || t.total_aprovacoes_pendentes() > 0);
-        let rascunho = !app.imagens_iniciais.is_empty()
-            || !app.rascunho_inicial.is_empty()
+        let rascunho = !app.rascunho_inicial.is_empty()
             || app.threads.values().any(|t| {
-                !t.imagens.is_empty()
-                    || !t.rascunho.is_empty()
+                !t.rascunho.is_empty()
                     || !t.fila.is_empty()
                     || !t.pedidos_aguardando_inicio.is_empty()
             });

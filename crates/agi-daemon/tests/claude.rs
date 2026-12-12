@@ -7,7 +7,6 @@
 
 mod comum;
 
-use agi_protocolo::PerfilPermissao::{AcessoTotal, SomenteLeitura};
 use std::collections::HashSet;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -101,8 +100,6 @@ emit({{"type": "result", "subtype": "success", "is_error": False, "session_id": 
 
     let mut turno = provedor
         .iniciar_turno(PedidoTurno {
-            perfil: agi_protocolo::PerfilPermissao::default(),
-            imagens: Vec::new(),
             projeto: projeto.clone(),
             texto: "oi claude".into(),
             sessao: None,
@@ -183,8 +180,6 @@ print(json.dumps({"type": "result", "subtype": "success", "is_error": False}), f
     let provedor = Claude::padrao().com_binario(script);
     let mut turno = provedor
         .iniciar_turno(PedidoTurno {
-            perfil: agi_protocolo::PerfilPermissao::default(),
-            imagens: Vec::new(),
             projeto: dir.caminho("."),
             texto: "teste".into(),
             sessao: None,
@@ -226,8 +221,6 @@ print(json.dumps({{"type": "result", "subtype": "success", "is_error": False}}),
     let provedor = Claude::padrao().com_binario(script).com_modelo("haiku");
     let mut turno = provedor
         .iniciar_turno(PedidoTurno {
-            perfil: agi_protocolo::PerfilPermissao::PermitirEdicoes,
-            imagens: Vec::new(),
             projeto: dir.caminho("."),
             texto: "continuar".into(),
             sessao: Some(SessaoCliId("ses-anterior".into())),
@@ -242,9 +235,7 @@ print(json.dumps({{"type": "result", "subtype": "success", "is_error": False}}),
     let argv: Vec<String> =
         serde_json::from_str(&std::fs::read_to_string(&log_argv).expect("argv")).expect("json");
     assert!(
-        argv.windows(2)
-            .any(|w| w == ["--permission-mode", "acceptEdits"])
-            && argv.windows(2).any(|w| w == ["--model", "sonnet"])
+        argv.windows(2).any(|w| w == ["--model", "sonnet"])
             && argv.windows(2).any(|w| w == ["--effort", "medium"]),
         "{argv:?}"
     );
@@ -253,40 +244,9 @@ print(json.dumps({{"type": "result", "subtype": "success", "is_error": False}}),
         "{argv:?}"
     );
 
-    for (perfil, modo) in [
-        (SomenteLeitura, "dontAsk"),
-        (AcessoTotal, "bypassPermissions"),
-    ] {
-        let mut turno = provedor
-            .iniciar_turno(PedidoTurno {
-                perfil,
-                imagens: Vec::new(),
-                projeto: dir.caminho("."),
-                texto: "teste".into(),
-                sessao: None,
-                modelo: Some("opus".into()),
-                esforco: Some(agi_protocolo::Esforco::Ultra),
-            })
-            .expect("inicia");
-        assert_eq!(
-            coletar_todos(&mut turno).await,
-            vec![EventoProvedor::TurnoConcluido]
-        );
-        let argv: Vec<String> =
-            serde_json::from_str(&std::fs::read_to_string(&log_argv).expect("argv")).expect("json");
-        assert!(argv.windows(2).any(|w| w == ["--permission-mode", modo]));
-        assert!(!argv.iter().any(|arg| arg == "--effort"));
-        if perfil == SomenteLeitura {
-            assert!(argv.windows(2).any(|w| w == ["--tools", "Read,Glob,Grep"]));
-            assert!(argv.iter().any(|arg| arg == "--strict-mcp-config"));
-        }
-    }
-
     // Sem escolha no pedido, vale o Modelo configurado no Provedor.
     let mut turno = provedor
         .iniciar_turno(PedidoTurno {
-            perfil: agi_protocolo::PerfilPermissao::default(),
-            imagens: Vec::new(),
             projeto: dir.caminho("."),
             texto: "padrão".into(),
             sessao: None,
@@ -355,8 +315,6 @@ print(json.dumps({{"type": "result", "subtype": "success", "is_error": False}}),
     let provedor = Claude::padrao().com_binario(script);
     let mut turno = provedor
         .iniciar_turno(PedidoTurno {
-            perfil: agi_protocolo::PerfilPermissao::default(),
-            imagens: Vec::new(),
             projeto: projeto.clone(),
             texto: "crie criado.txt".into(),
             sessao: None,
@@ -469,8 +427,6 @@ print(json.dumps({{"type": "result", "subtype": "success", "is_error": False}}),
     let provedor = Claude::padrao().com_binario(script);
     let mut turno = provedor
         .iniciar_turno(PedidoTurno {
-            perfil: agi_protocolo::PerfilPermissao::default(),
-            imagens: Vec::new(),
             projeto: projeto.clone(),
             texto: "crie proibido.txt".into(),
             sessao: None,
@@ -541,8 +497,6 @@ if msg.get("request", {{}}).get("subtype") == "interrupt":
     let provedor = Claude::padrao().com_binario(script);
     let mut turno = provedor
         .iniciar_turno(PedidoTurno {
-            perfil: agi_protocolo::PerfilPermissao::default(),
-            imagens: Vec::new(),
             projeto: dir.caminho("."),
             texto: "rode comando".into(),
             sessao: None,
@@ -604,8 +558,6 @@ print(json.dumps({"type": "result", "subtype": "success", "is_error": False}), f
     let provedor = Claude::padrao().com_binario(script);
     let mut turno = provedor
         .iniciar_turno(PedidoTurno {
-            perfil: agi_protocolo::PerfilPermissao::default(),
-            imagens: Vec::new(),
             projeto: dir.caminho("."),
             texto: "teste cancelamento".into(),
             sessao: None,
@@ -670,8 +622,6 @@ time.sleep(30)
         .com_prazo_interrupcao(Duration::from_millis(100));
     let mut turno = provedor
         .iniciar_turno(PedidoTurno {
-            perfil: agi_protocolo::PerfilPermissao::default(),
-            imagens: Vec::new(),
             projeto: dir.caminho("."),
             texto: "trave".into(),
             sessao: None,
@@ -725,8 +675,6 @@ print(json.dumps({{"type": "result", "subtype": "success", "is_error": False}}),
     let provedor = Claude::padrao().com_binario(script);
     let mut turno = provedor
         .iniciar_turno(PedidoTurno {
-            perfil: agi_protocolo::PerfilPermissao::default(),
-            imagens: Vec::new(),
             projeto: dir.caminho("."),
             texto: "teste".into(),
             sessao: None,
@@ -769,8 +717,6 @@ print(json.dumps({
     let provedor = Claude::padrao().com_binario(script);
     let mut turno = provedor
         .iniciar_turno(PedidoTurno {
-            perfil: agi_protocolo::PerfilPermissao::default(),
-            imagens: Vec::new(),
             projeto: dir.caminho("."),
             texto: "falhe".into(),
             sessao: None,
@@ -804,8 +750,6 @@ sys.exit(2)
     let provedor = Claude::padrao().com_binario(script);
     let mut turno = provedor
         .iniciar_turno(PedidoTurno {
-            perfil: agi_protocolo::PerfilPermissao::default(),
-            imagens: Vec::new(),
             projeto: dir.caminho("."),
             texto: "morra".into(),
             sessao: None,
@@ -847,8 +791,6 @@ print("{nao e json valido", flush=True)
     let provedor = Claude::padrao().com_binario(script);
     let mut turno = provedor
         .iniciar_turno(PedidoTurno {
-            perfil: agi_protocolo::PerfilPermissao::default(),
-            imagens: Vec::new(),
             projeto: dir.caminho("."),
             texto: "lixo".into(),
             sessao: None,
@@ -879,8 +821,6 @@ async fn binario_inexistente_falha_ao_iniciar() {
     let dir = DirTemp::novo();
     let provedor = Claude::padrao().com_binario(dir.caminho("nao-existe-claude"));
     let r = provedor.iniciar_turno(PedidoTurno {
-        perfil: agi_protocolo::PerfilPermissao::default(),
-        imagens: Vec::new(),
         projeto: dir.caminho("."),
         texto: "oi".into(),
         sessao: None,
@@ -919,8 +859,6 @@ print(json.dumps({{"type": "result", "subtype": "success", "is_error": False}}),
     let provedor = Claude::padrao().com_binario(script);
     let mut turno = provedor
         .iniciar_turno(PedidoTurno {
-            perfil: agi_protocolo::PerfilPermissao::default(),
-            imagens: Vec::new(),
             projeto: dir.caminho("."),
             texto: "leia".into(),
             sessao: None,
@@ -981,8 +919,6 @@ print(json.dumps({"type": "result", "subtype": "success", "is_error": False}), f
     for _ in 0..2 {
         let mut turno = provedor
             .iniciar_turno(PedidoTurno {
-                perfil: agi_protocolo::PerfilPermissao::default(),
-                imagens: Vec::new(),
                 projeto: dir.caminho("."),
                 texto: "turno".into(),
                 sessao: None,
@@ -1059,8 +995,6 @@ sys.exit(3)
         .com_prazo_interrupcao(Duration::from_millis(200));
     let mut turno = provedor
         .iniciar_turno(PedidoTurno {
-            perfil: agi_protocolo::PerfilPermissao::default(),
-            imagens: Vec::new(),
             projeto: dir.caminho("."),
             texto: "lance neto".into(),
             sessao: None,
@@ -1108,8 +1042,6 @@ time.sleep(30)
         .com_prazo_interrupcao(Duration::from_millis(100));
     let mut turno = provedor
         .iniciar_turno(PedidoTurno {
-            perfil: agi_protocolo::PerfilPermissao::default(),
-            imagens: Vec::new(),
             projeto: dir.caminho("."),
             texto: "trave".into(),
             sessao: None,

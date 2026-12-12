@@ -71,59 +71,7 @@ enum Sinal {
     Encerrar,
 }
 
-struct SessaoSsh(std::process::Child);
-
-impl Drop for SessaoSsh {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}
-
-struct Destino {
-    config: ConfigConexao,
-    ssh: Option<String>,
-}
-
-impl Destino {
-    fn abrir(&self) -> Result<(UnixStream, Option<SessaoSsh>), String> {
-        let Some(host) = &self.ssh else {
-            let caminho = &self.config.caminho_socket;
-            return UnixStream::connect(caminho)
-                .map(|s| (s, None))
-                .map_err(|e| format!("falha ao conectar em {}: {e}", caminho.display()));
-        };
-        abrir_ssh(host)
-            .map(|(s, filho)| (s, Some(filho)))
-            .map_err(|e| format!("SSH {host}: {e}. Confira a chave, o daemon e socat remoto."))
-    }
-}
-
-// O par mantém o mesmo enquadramento e permite interromper a leitura no shutdown.
-fn abrir_ssh(host: &str) -> std::io::Result<(UnixStream, SessaoSsh)> {
-    use std::io::Read;
-    use std::os::fd::OwnedFd;
-    let (mut ui, ssh) = UnixStream::pair()?;
-    let filho = SessaoSsh(std::process::Command::new("ssh")
-        .args(["-T", "-oBatchMode=yes", "-oStrictHostKeyChecking=yes", "-oConnectTimeout=6",
-               "-oServerAliveInterval=15", "-oServerAliveCountMax=2", "--", host])
-        .arg(r#"s="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/agi/daemon.sock"; test -S "$s" && command -v socat >/dev/null && printf AGI && exec socat STDIO UNIX-CONNECT:"$s""#)
-        .stdin(OwnedFd::from(ssh.try_clone()?))
-        .stdout(OwnedFd::from(ssh))
-        .spawn()?);
-    ui.set_read_timeout(Some(Duration::from_secs(10)))?;
-    let mut pronto = [0; 3];
-    ui.read_exact(&mut pronto)?;
-    if &pronto != b"AGI" {
-        return Err(std::io::Error::other("resposta SSH inesperada"));
-    }
-    ui.set_read_timeout(None)?;
-    ui.set_write_timeout(Some(Duration::from_secs(10)))?;
-    Ok((ui, filho))
-}
-
 struct ConexaoAtiva {
-    _ssh: Option<SessaoSsh>,
     escrita: UnixStream,
     leitor: Option<JoinHandle<()>>,
     recebeu_evento_valido: Arc<AtomicBool>,
@@ -150,22 +98,6 @@ impl TransporteSocket {
     /// Inicia a conexão em segundo plano e chama `despertar` a cada novidade.
     #[must_use]
     pub fn conectar(config: ConfigConexao, despertar: Arc<dyn Fn() + Send + Sync>) -> Self {
-        Self::iniciar(Destino { config, ssh: None }, despertar)
-    }
-
-    /// Usa o alias do OpenSSH e o socket padrão do usuário remoto via socat.
-    #[must_use]
-    pub fn conectar_ssh(host: String, despertar: Arc<dyn Fn() + Send + Sync>) -> Self {
-        Self::iniciar(
-            Destino {
-                config: ConfigConexao::padrao(PathBuf::new()),
-                ssh: Some(host),
-            },
-            despertar,
-        )
-    }
-
-    fn iniciar(destino: Destino, despertar: Arc<dyn Fn() + Send + Sync>) -> Self {
         let (tx_sinal, rx_sinal) = mpsc::channel();
         let (tx_msg, rx_msg) = mpsc::channel();
         let ultima_seq = Arc::new(AtomicU64::new(0));
@@ -174,7 +106,7 @@ impl TransporteSocket {
         let ultima_seq_sup = Arc::clone(&ultima_seq);
         let supervisor = std::thread::spawn(move || {
             executar_supervisor(
-                destino,
+                config,
                 ultima_seq_sup,
                 tx_sinal_sup,
                 rx_sinal,
@@ -226,18 +158,18 @@ impl Drop for TransporteSocket {
     reason = "assinatura limpa para a thread supervisora dona dos canais"
 )]
 fn executar_supervisor(
-    destino: Destino,
+    config: ConfigConexao,
     ultima_seq: Arc<AtomicU64>,
     tx_sinal: mpsc::Sender<Sinal>,
     rx_sinal: mpsc::Receiver<Sinal>,
     tx_msg: mpsc::Sender<MensagemTransporte>,
     despertar: Arc<dyn Fn() + Send + Sync>,
 ) {
-    let backoff_inicial = destino.config.backoff_inicial.max(Duration::from_millis(1));
+    let backoff_inicial = config.backoff_inicial.max(Duration::from_millis(1));
     let mut geracao_atual: u64 = 0;
     let mut tentativa: u32 = 0;
     let mut espera_atual = backoff_inicial;
-    let backoff_maximo = destino.config.backoff_maximo.max(espera_atual);
+    let backoff_maximo = config.backoff_maximo.max(espera_atual);
     let mut conexao_ativa: Option<ConexaoAtiva> = None;
 
     let inicio = MensagemTransporte::Conexao(EstadoConexao::Conectando);
@@ -246,7 +178,7 @@ fn executar_supervisor(
     loop {
         if conexao_ativa.is_none() {
             match abrir_conexao(
-                &destino,
+                &config.caminho_socket,
                 &ultima_seq,
                 &mut geracao_atual,
                 &tx_msg,
@@ -380,14 +312,15 @@ fn tratar_queda_com_backoff(
 }
 
 fn abrir_conexao(
-    destino: &Destino,
+    caminho_socket: &PathBuf,
     ultima_seq: &AtomicU64,
     geracao_atual: &mut u64,
     tx_msg: &mpsc::Sender<MensagemTransporte>,
     tx_sinal: &mpsc::Sender<Sinal>,
     despertar: &Arc<dyn Fn() + Send + Sync>,
 ) -> Result<ConexaoAtiva, String> {
-    let (mut escrita, ssh) = destino.abrir()?;
+    let mut escrita = UnixStream::connect(caminho_socket)
+        .map_err(|e| format!("falha ao conectar em {}: {e}", caminho_socket.display()))?;
     let desde = Sequencia(ultima_seq.load(Ordering::Acquire));
     escrever_comando(&mut escrita, &Comando::Assinar { desde })?;
     let leitura = escrita
@@ -413,7 +346,6 @@ fn abrir_conexao(
     });
 
     Ok(ConexaoAtiva {
-        _ssh: ssh,
         escrita,
         leitor: Some(leitor),
         recebeu_evento_valido,

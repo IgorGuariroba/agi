@@ -6,7 +6,6 @@
 
 mod comum;
 
-use agi_protocolo::PerfilPermissao::{AcessoTotal, SomenteLeitura};
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -37,8 +36,6 @@ fn projeto(dir: &DirTemp) -> PathBuf {
 
 fn pedido(projeto: PathBuf, texto: &str, sessao: Option<&str>) -> PedidoTurno {
     PedidoTurno {
-        perfil: agi_protocolo::PerfilPermissao::default(),
-        imagens: Vec::new(),
         projeto,
         texto: texto.into(),
         sessao: sessao.map(|id| SessaoCliId(id.into())),
@@ -115,7 +112,6 @@ with open({log:?}, "w") as f:
     assert_eq!(provedor.id(), ProvedorId("codex".into()));
     let mut turno = provedor
         .iniciar_turno(PedidoTurno {
-            perfil: agi_protocolo::PerfilPermissao::PermitirEdicoes,
             modelo: Some("modelo-teste".into()),
             esforco: Some(agi_protocolo::Esforco::High),
             ..pedido(projeto.clone(), "olá", None)
@@ -130,42 +126,12 @@ with open({log:?}, "w") as f:
     );
     let mensagens = jsonl(&log);
     assert!(mensagens.iter().any(|m| m["method"] == "thread/start"
-        && m["params"]["sandbox"] == "workspace-write"
-        && m["params"]["approvalPolicy"] == "untrusted"
         && m["params"]["cwd"] == projeto.to_string_lossy().as_ref()));
     assert!(mensagens.iter().any(|m| m["method"] == "turn/start"
         && m["params"]["model"] == "modelo-teste"
         && m["params"]["effort"] == "high"
         && m["params"]["threadId"] == "thread-1"
         && m["params"]["input"][0]["text"] == "olá"));
-
-    for (perfil, sandbox) in [
-        (SomenteLeitura, "read-only"),
-        (AcessoTotal, "danger-full-access"),
-    ] {
-        let mut turno = provedor
-            .iniciar_turno(PedidoTurno {
-                perfil,
-                modelo: Some("gpt-5.4".into()),
-                esforco: Some(agi_protocolo::Esforco::Ultra),
-                ..pedido(projeto.clone(), "olá", None)
-            })
-            .expect("inicia");
-        assert!(
-            todos(&mut turno)
-                .await
-                .contains(&EventoProvedor::TurnoConcluido)
-        );
-        let mensagens = jsonl(&log);
-        assert!(mensagens.iter().any(|m| m["method"] == "thread/start"
-            && m["params"]["sandbox"] == sandbox
-            && m["params"]["approvalPolicy"] == "never"));
-        assert!(
-            mensagens
-                .iter()
-                .any(|m| m["method"] == "turn/start" && m["params"].get("effort").is_none())
-        );
-    }
 }
 
 #[tokio::test]
@@ -313,9 +279,11 @@ with open({log:?}, "w") as f:
             .contains(&EventoProvedor::TurnoConcluido)
     );
     let mensagens = jsonl(&log);
-    assert!(mensagens.iter().any(|m| m["method"] == "thread/resume"
-        && m["params"]["sandbox"] == "read-only"
-        && m["params"]["threadId"] == "thread-old"));
+    assert!(
+        mensagens
+            .iter()
+            .any(|m| m["method"] == "thread/resume" && m["params"]["threadId"] == "thread-old")
+    );
     assert!(
         mensagens
             .iter()

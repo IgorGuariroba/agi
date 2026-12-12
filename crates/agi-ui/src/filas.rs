@@ -14,7 +14,7 @@ use crate::estado::{EstadoApp, PedidoNaFila};
 #[derive(Debug)]
 pub struct ArquivoFilas {
     caminho: PathBuf,
-    ultimo_estado: Option<Vec<FilaPersistida>>,
+    ultimo_estado: Option<Vec<u8>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -46,7 +46,6 @@ impl ArquivoFilas {
         let filas: Vec<FilaPersistida> = serde_json::from_slice(&bytes)
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
 
-        self.ultimo_estado = Some(filas.clone());
         for fila in filas {
             if fila.pedidos.is_empty() {
                 continue;
@@ -66,7 +65,7 @@ impl ArquivoFilas {
                 thread.fila_pausada = !thread.fila.is_empty();
             }
         }
-
+        self.ultimo_estado = Some(bytes);
         Ok(())
     }
 
@@ -83,10 +82,6 @@ impl ArquivoFilas {
                     .envio
                     .iter()
                     .filter_map(PedidoNaFila::do_comando)
-                    .map(|mut p| {
-                        p.id = 0;
-                        p
-                    })
                     .chain(thread.fila.iter().cloned())
                     .collect(),
             })
@@ -105,13 +100,12 @@ impl ArquivoFilas {
             return Ok(());
         }
 
-        // Evita serializar todas as imagens em cada quadro.
-        if self.ultimo_estado.as_ref() == Some(&filas) {
-            return Ok(());
-        }
         let bytes = serde_json::to_vec_pretty(&filas)
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-        self.ultimo_estado = Some(filas);
+        if self.ultimo_estado.as_ref() == Some(&bytes) {
+            return Ok(());
+        }
+        self.ultimo_estado = Some(bytes.clone());
         let parent = self
             .caminho
             .parent()

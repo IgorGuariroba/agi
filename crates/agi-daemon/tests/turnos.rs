@@ -1228,7 +1228,6 @@ async fn troca_de_agente_usa_apenas_contexto_da_thread_e_pasta_escolhida() {
             thread.clone(),
             CorpoEvento::TurnoNoProjeto {
                 destino: agi_protocolo::Destino {
-                    perfil: agi_protocolo::PerfilPermissao::default(),
                     pasta: Some(pasta.clone()),
                     agente: Some(agi_protocolo::Agente::Claude),
                 },
@@ -1265,7 +1264,6 @@ async fn troca_de_agente_usa_apenas_contexto_da_thread_e_pasta_escolhida() {
         modelo: None,
         esforco: None,
         destino: agi_protocolo::Destino {
-            perfil: agi_protocolo::PerfilPermissao::default(),
             pasta: Some(pasta.clone()),
             agente: None,
         },

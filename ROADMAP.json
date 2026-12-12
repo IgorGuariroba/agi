@@ -64,15 +64,14 @@
       "id": "D",
       "titulo": "Depois do MVP",
       "itens": [
-        { "id": "D.1", "titulo": "Terminal embutido (PTY)", "status": "em_andamento" },
+        { "id": "D.1", "titulo": "Terminal embutido (PTY)", "status": "adiado" },
         { "id": "D.2", "titulo": "Provedor Gemini CLI", "status": "adiado" },
         { "id": "D.3", "titulo": "Subagentes", "status": "adiado" },
-        { "id": "D.4", "titulo": "Pull request na UI", "status": "em_andamento" },
+        { "id": "D.4", "titulo": "Pull request na UI", "status": "adiado" },
         { "id": "D.5", "titulo": "Tarefas agendadas", "status": "adiado" },
         { "id": "D.6", "titulo": "Canais + Caixa de entrada (WhatsApp primeiro, via CLI Go/whatsmeow)", "status": "adiado", "refs": ["ADR 0004", "ADR 0007"] },
-        { "id": "D.7", "titulo": "Acesso remoto (celular e outra máquina)", "status": "em_andamento" },
-        { "id": "D.8", "titulo": "Registrar tentativas de edição de harness por problema recorrente no daemon", "status": "feito", "refs": ["docs/adr/0011-registro-edicoes-harness.md", "PR #25"], "depende_de": ["M1.2"] },
-        { "id": "D.9", "titulo": "Painéis, organização de Threads, anexos, modelos, permissões e ferramentas de Projeto", "status": "em_andamento" }
+        { "id": "D.7", "titulo": "Acesso remoto (celular e outra máquina)", "status": "adiado" },
+        { "id": "D.8", "titulo": "Registrar tentativas de edição de harness por problema recorrente no daemon", "status": "feito", "refs": ["docs/adr/0011-registro-edicoes-harness.md", "PR #25"], "depende_de": ["M1.2"] }
       ]
     },
     {

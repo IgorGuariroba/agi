@@ -84,7 +84,6 @@ impl Claude {
     }
 
     fn montar_comando(&self, pedido: &PedidoTurno) -> Command {
-        use agi_protocolo::PerfilPermissao;
         let mut cmd = Command::new(&self.binario);
         cmd.args([
             "-p",
@@ -95,33 +94,14 @@ impl Claude {
             "--verbose",
             "--include-partial-messages",
             "--permission-mode",
-            match pedido.perfil {
-                PerfilPermissao::SomenteLeitura => "dontAsk",
-                PerfilPermissao::AcessoTotal => "bypassPermissions",
-                PerfilPermissao::Supervisionado => "manual",
-                PerfilPermissao::PermitirEdicoes => "acceptEdits",
-            },
+            "manual",
             "--permission-prompt-tool",
             "stdio",
         ]);
-        if pedido.perfil == PerfilPermissao::SomenteLeitura {
-            cmd.args([
-                "--safe-mode",
-                "--strict-mcp-config",
-                "--tools",
-                "Read,Glob,Grep",
-            ]);
-        }
-        let modelo = pedido.modelo.as_ref().or(self.modelo.as_ref());
-        if let Some(modelo) = modelo {
+        if let Some(modelo) = pedido.modelo.as_ref().or(self.modelo.as_ref()) {
             cmd.args(["--model", modelo]);
         }
-        if let Some(esforco) = pedido.esforco.filter(|e| {
-            e.suportado(
-                Some(agi_protocolo::Agente::Claude),
-                modelo.map_or("", String::as_str),
-            )
-        }) {
+        if let Some(esforco) = &pedido.esforco {
             cmd.args(["--effort", esforco.nome()]);
         }
         if let Some(sessao) = &pedido.sessao
@@ -185,7 +165,7 @@ impl Provedor for Claude {
             por_request_id: HashMap::new(),
             ordem_pendentes: Vec::new(),
         };
-        tokio::spawn(ator.executar(stdout, pedido.texto, pedido.imagens));
+        tokio::spawn(ator.executar(stdout, pedido.texto));
         Ok(Turno::novo(tx_comandos, rx_eventos))
     }
 }
@@ -233,13 +213,8 @@ struct AtorClaude {
 }
 
 impl AtorClaude {
-    async fn executar(
-        mut self,
-        stdout: ChildStdout,
-        texto_inicial: String,
-        imagens: Vec<agi_protocolo::Imagem>,
-    ) {
-        if let Err(e) = self.enviar_handshake(&texto_inicial, &imagens).await
+    async fn executar(mut self, stdout: ChildStdout, texto_inicial: String) {
+        if let Err(e) = self.enviar_handshake(&texto_inicial).await
             && e.kind() != std::io::ErrorKind::BrokenPipe
         {
             self.falhar_com_motivo(format!("falha ao enviar pedido inicial ao CLI: {e}"))
@@ -281,20 +256,7 @@ impl AtorClaude {
         }
     }
 
-    async fn enviar_handshake(
-        &mut self,
-        texto: &str,
-        imagens: &[agi_protocolo::Imagem],
-    ) -> std::io::Result<()> {
-        let content = if imagens.is_empty() {
-            json!(texto)
-        } else {
-            let mut blocos:Vec<_>=imagens.iter().map(|i|json!({"type":"image","source":{"type":"base64","media_type":"image/jpeg","data":i.0}})).collect();
-            if !texto.is_empty() {
-                blocos.push(json!({"type":"text","text":texto}));
-            }
-            Value::Array(blocos)
-        };
+    async fn enviar_handshake(&mut self, texto: &str) -> std::io::Result<()> {
         let init = json!({
             "type": "control_request",
             "request_id": REQUEST_ID_INIT,
@@ -304,7 +266,7 @@ impl AtorClaude {
             "type": "user",
             "message": {
                 "role": "user",
-                "content": content
+                "content": texto
             }
         });
         self.escrever_json(&init).await?;
