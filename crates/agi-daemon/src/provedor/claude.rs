@@ -185,32 +185,7 @@ enum PassoFluxo {
     Encerrar,
 }
 
-/// Grupo de processos do CLI; mata o grupo inteiro ao ser descartado, para
-/// que nenhuma ferramenta sobreviva ao **Turno** (nem a um pânico do ator).
-#[derive(Debug)]
-struct GrupoProcessos(Option<rustix::process::Pid>);
-
-impl GrupoProcessos {
-    fn do_lider(pid: Option<u32>) -> Self {
-        Self(
-            pid.and_then(|p| i32::try_from(p).ok())
-                .and_then(rustix::process::Pid::from_raw),
-        )
-    }
-
-    fn matar(&self) {
-        if let Some(pgid) = self.0 {
-            // ESRCH (grupo já vazio) é o caso comum e não importa.
-            let _ = rustix::process::kill_process_group(pgid, rustix::process::Signal::KILL);
-        }
-    }
-}
-
-impl Drop for GrupoProcessos {
-    fn drop(&mut self) {
-        self.matar();
-    }
-}
+use super::GrupoProcessos;
 
 struct AtorClaude {
     filho: Child,

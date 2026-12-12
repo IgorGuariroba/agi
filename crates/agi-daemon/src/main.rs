@@ -10,7 +10,9 @@ use std::sync::Arc;
 use agi_daemon::caminhos::{caminho_diario, caminho_diario_legado, caminho_socket};
 use agi_daemon::inicio::{Iniciado, iniciar};
 use agi_daemon::notificacao::NotifySend;
+use agi_daemon::provedor::Provedor;
 use agi_daemon::provedor::claude::Claude;
+use agi_daemon::provedor::codex::Codex;
 use agi_daemon::servidor::Servidor;
 use agi_daemon::turnos::Turnos;
 use tokio::signal::unix::{SignalKind, signal};
@@ -27,6 +29,11 @@ async fn main() -> ExitCode {
 }
 
 async fn rodar() -> Result<(), Box<dyn std::error::Error>> {
+    let provedor: Arc<dyn Provedor> = match env::var("AGI_PROVEDOR").as_deref() {
+        Ok("claude") | Err(env::VarError::NotPresent) => Arc::new(Claude::padrao()),
+        Ok("codex") => Arc::new(Codex::default()),
+        _ => return Err("AGI_PROVEDOR deve ser claude ou codex".into()),
+    };
     let sock = caminho_socket(env::var_os("XDG_RUNTIME_DIR"))?;
     let arquivo = caminho_diario(env::var_os("XDG_STATE_HOME"), env::var_os("HOME"))?;
     let legado = caminho_diario_legado(env::var_os("XDG_STATE_HOME"), env::var_os("HOME"))?;
@@ -46,8 +53,8 @@ async fn rodar() -> Result<(), Box<dyn std::error::Error>> {
         Some(dir) => PathBuf::from(dir),
         None => env::current_dir()?,
     };
-    let turnos = Turnos::new(publicador, Arc::new(Claude::padrao()), projeto)
-        .com_notificador(Arc::new(NotifySend::default()));
+    let turnos =
+        Turnos::new(publicador, provedor, projeto).com_notificador(Arc::new(NotifySend::default()));
     // ADR 0009: Turnos que a queda anterior deixou abertos seguem com --resume.
     match turnos.retomar_abertos().await {
         Ok(retomadas) if !retomadas.is_empty() => {

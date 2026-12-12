@@ -1,0 +1,374 @@
+//! Adaptador do Codex app-server via JSON-RPC em stdio.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::process::Stdio;
+use std::time::Duration;
+
+use agi_protocolo::{AprovacaoId, Decisao};
+use serde_json::{Value, json};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::process::{Child, ChildStdin, Command};
+use tokio::sync::mpsc;
+
+use super::codex_rpc as rpc;
+use super::{
+    ComandoTurno, ErroProvedor, EventoProvedor, PedidoTurno, Provedor, ResultadoDecisao, Turno,
+    gerar_aprovacao_id,
+};
+use crate::diario::{ProvedorId, SessaoCliId};
+
+pub const ID: &str = "codex";
+const PRAZO_ENCERRAMENTO: Duration = Duration::from_secs(5);
+
+#[derive(Debug, Clone)]
+pub struct Codex {
+    executavel: PathBuf,
+}
+
+impl Default for Codex {
+    fn default() -> Self {
+        Self::new(ID)
+    }
+}
+
+impl Codex {
+    #[must_use]
+    pub fn new(executavel: impl Into<PathBuf>) -> Self {
+        Self {
+            executavel: executavel.into(),
+        }
+    }
+}
+
+impl Provedor for Codex {
+    fn id(&self) -> ProvedorId {
+        ProvedorId(ID.into())
+    }
+
+    fn iniciar_turno(&self, pedido: PedidoTurno) -> Result<Turno, ErroProvedor> {
+        let mut child = Command::new(&self.executavel)
+            .arg("app-server")
+            .current_dir(&pedido.projeto)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .process_group(0)
+            .kill_on_drop(true)
+            .spawn()
+            .map_err(ErroProvedor::Iniciar)?;
+        let stdin = child
+            .stdin
+            .take()
+            .ok_or_else(|| ErroProvedor::Iniciar(std::io::Error::other("stdin ausente")))?;
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| ErroProvedor::Iniciar(std::io::Error::other("stdout ausente")))?;
+        let (txe, rxe) = mpsc::channel(256);
+        let (txc, rxc) = mpsc::channel(32);
+        tokio::spawn(
+            Ator {
+                _grupo: super::GrupoProcessos::do_lider(child.id()),
+                child,
+                stdin: Some(stdin),
+                rx: rxc,
+                tx: txe,
+                pedido,
+                seq: 0,
+                thread: None,
+                turno: None,
+                pendentes: HashMap::new(),
+                interrompido: false,
+                done: false,
+            }
+            .run(stdout),
+        );
+        Ok(Turno::novo(txc, rxe))
+    }
+}
+
+struct Pendente {
+    rpc: Value,
+    estado: Estado,
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Estado {
+    Pendente,
+    Decidida,
+    Cancelada,
+}
+struct Ator {
+    _grupo: super::GrupoProcessos,
+    child: Child,
+    stdin: Option<ChildStdin>,
+    rx: mpsc::Receiver<ComandoTurno>,
+    tx: mpsc::Sender<EventoProvedor>,
+    pedido: PedidoTurno,
+    seq: u64,
+    thread: Option<String>,
+    turno: Option<String>,
+    pendentes: HashMap<AprovacaoId, Pendente>,
+    interrompido: bool,
+    done: bool,
+}
+impl Ator {
+    async fn run(mut self, stdout: tokio::process::ChildStdout) {
+        let mut reader = BufReader::new(stdout);
+        let mut line = Vec::new();
+        if self
+            .request(
+                "initialize",
+                json!({"clientInfo":{"name":"agi","version":"0.1.0"}}),
+            )
+            .await
+            .is_err()
+        {
+            self.finish(false, "falha no initialize").await;
+            return;
+        }
+        let mut pending: HashMap<Value, String> = HashMap::new();
+        let initid = self.seq;
+        pending.insert(json!(initid), "initialize".into());
+        let mut prazo = None;
+        loop {
+            tokio::select! {
+                read = reader.read_until(b'\n', &mut line) => {
+                    match read {
+                        Ok(0) => { self.finish(false, "Codex encerrou a conexão").await; break; }
+                        Ok(_) => { let bytes = std::mem::take(&mut line); if let Ok(msg)=serde_json::from_slice::<Value>(&bytes) { self.message(msg, &mut pending).await; if self.done { break; } } }
+                        Err(e) => { self.finish(false, &format!("erro lendo Codex: {e}")).await; break; }
+                    }
+                },
+                cmd = self.rx.recv() => match cmd {
+                    Some(ComandoTurno::Decidir{aprovacao, decisao, resposta}) => { let result=self.decide(&aprovacao, decisao).await; let _=resposta.send(result); }
+                    Some(ComandoTurno::Interromper{resposta}) => { let result=self.interrupt(&mut pending).await; let _=resposta.send(result); prazo=Some(tokio::time::Instant::now()+PRAZO_ENCERRAMENTO); if self.turno.is_none() {self.finish(false,"interrompido").await;break;} }
+                    None => { self.finish(false,"controle fechado").await; break; },
+                },
+                () = async { if let Some(fim)=prazo { tokio::time::sleep_until(fim).await; } }, if prazo.is_some() => { self.finish(false,"interrupção").await; break; }
+            }
+        }
+    }
+    // Finalização é sinalizada por mensagem turn/completed.
+    async fn request(&mut self, method: &str, params: Value) -> std::io::Result<()> {
+        self.seq += 1;
+        self.write(rpc::pedido(self.seq, method, params)).await
+    }
+    async fn write(&mut self, value: Value) -> std::io::Result<()> {
+        let stdin = self
+            .stdin
+            .as_mut()
+            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::BrokenPipe, "stdin fechado"))?;
+        let mut s = serde_json::to_vec(&value).map_err(std::io::Error::other)?;
+        s.push(b'\n');
+        tokio::time::timeout(Duration::from_secs(30), stdin.write_all(&s))
+            .await
+            .map_err(|_| {
+                std::io::Error::new(std::io::ErrorKind::TimedOut, "timeout escrevendo Codex")
+            })??;
+        stdin.flush().await
+    }
+    async fn start_turn(&mut self, pending: &mut HashMap<Value, String>) {
+        if self
+            .write(rpc::notificacao("initialized", None))
+            .await
+            .is_err()
+        {
+            self.finish(false, "falha no initialized").await;
+            return;
+        }
+        let mut params =
+            json!({"cwd":self.pedido.projeto,"approvalPolicy":"untrusted","sandbox":"read-only"});
+        let method = if let Some(sessao) = &self.pedido.sessao {
+            params["threadId"] = json!(sessao.0);
+            "thread/resume"
+        } else {
+            "thread/start"
+        };
+        self.enviar(method, params, pending).await;
+    }
+    async fn enviar(&mut self, method: &str, params: Value, pending: &mut HashMap<Value, String>) {
+        if let Err(e) = self.request(method, params).await {
+            self.finish(false, &e.to_string()).await;
+        } else {
+            pending.insert(json!(self.seq), method.into());
+        }
+    }
+    async fn begin_turn(&mut self, pending: &mut HashMap<Value, String>) {
+        self.enviar(
+            "turn/start",
+            json!({"threadId":self.thread,"input":[{"type":"text","text":self.pedido.texto}]}),
+            pending,
+        )
+        .await;
+    }
+    async fn message(&mut self, msg: Value, pending: &mut HashMap<Value, String>) {
+        if let Some(id) = msg.get("id") {
+            if rpc::eh_pedido_servidor(&msg) {
+                let method = msg["method"].as_str().unwrap_or_default();
+                self.server_request(
+                    id.clone(),
+                    method,
+                    msg.get("params").cloned().unwrap_or_default(),
+                )
+                .await;
+                return;
+            }
+            let kind = pending.remove(id).unwrap_or_default();
+            if msg.get("error").is_some() {
+                self.finish(
+                    false,
+                    msg.pointer("/error/message")
+                        .and_then(Value::as_str)
+                        .unwrap_or("erro JSON-RPC do Codex"),
+                )
+                .await;
+                self.done = true;
+                return;
+            }
+            let result = &msg["result"];
+            match kind.as_str() {
+                "initialize" => self.start_turn(pending).await,
+                "thread/start" | "thread/resume" => {
+                    if let Some(t) = result.pointer("/thread/id").and_then(Value::as_str) {
+                        self.thread = Some(t.into());
+                        let _ = self
+                            .tx
+                            .send(EventoProvedor::SessaoIdentificada(SessaoCliId(t.into())))
+                            .await;
+                        self.begin_turn(pending).await;
+                    } else {
+                        self.finish(false, "thread.id ausente").await;
+                    }
+                }
+                "turn/start" => {
+                    self.turno = result
+                        .pointer("/turn/id")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned);
+                    if self.turno.is_none() {
+                        self.finish(false, "turn.id ausente").await;
+                    }
+                }
+                _ => {}
+            }
+            return;
+        }
+        let Some(method) = msg.get("method").and_then(Value::as_str) else {
+            return;
+        };
+        let p = &msg["params"];
+        match method {
+            "item/agentMessage/delta" => {
+                if let Some(s) = p.get("delta").and_then(Value::as_str) {
+                    let _ = self.tx.send(EventoProvedor::TextoParcial(s.into())).await;
+                }
+            }
+            "turn/completed" => {
+                let status = p
+                    .pointer("/turn/status")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                self.finish(status == "completed", status).await;
+                self.done = true;
+            }
+            _ => {}
+        }
+    }
+    async fn server_request(&mut self, id: Value, method: &str, params: Value) {
+        if !rpc::eh_pedido_aprovacao(method) {
+            let _ = self
+                .write(rpc::erro(id, -32601, "pedido não suportado"))
+                .await;
+            return;
+        }
+        let approval = gerar_aprovacao_id(ID);
+        let (tool, input) = if method == "item/commandExecution/requestApproval" {
+            ("commandExecution", params)
+        } else {
+            ("fileChange", params)
+        };
+        self.pendentes.insert(
+            approval.clone(),
+            Pendente {
+                rpc: id,
+                estado: Estado::Pendente,
+            },
+        );
+        let _ = self
+            .tx
+            .send(EventoProvedor::AprovacaoPendente {
+                aprovacao: approval,
+                ferramenta: tool.into(),
+                entrada: input,
+            })
+            .await;
+    }
+    async fn decide(
+        &mut self,
+        id: &AprovacaoId,
+        decision: Decisao,
+    ) -> Result<ResultadoDecisao, ErroProvedor> {
+        let Some(p) = self.pendentes.get(id) else {
+            return Err(ErroProvedor::AprovacaoDesconhecida);
+        };
+        if p.estado == Estado::Decidida {
+            return Ok(ResultadoDecisao::Repetida);
+        }
+        if p.estado == Estado::Cancelada {
+            return Err(ErroProvedor::AprovacaoCancelada);
+        }
+        let rpc = p.rpc.clone();
+        let accept = decision == Decisao::Aprovar;
+        self.write(rpc::resposta_aprovacao(rpc, accept))
+            .await
+            .map_err(ErroProvedor::Escrita)?;
+        if let Some(p) = self.pendentes.get_mut(id) {
+            p.estado = Estado::Decidida;
+        }
+        Ok(ResultadoDecisao::Enviada)
+    }
+    async fn interrupt(
+        &mut self,
+        pending: &mut HashMap<Value, String>,
+    ) -> Result<(), ErroProvedor> {
+        if self.interrompido {
+            return Ok(());
+        }
+        self.interrompido = true;
+        let (Some(thread), Some(turn)) = (self.thread.clone(), self.turno.clone()) else {
+            return Ok(());
+        };
+        self.seq += 1;
+        let id = json!(self.seq);
+        pending.insert(id.clone(), "turn/interrupt".into());
+        self.write(json!({"jsonrpc":"2.0","id":id,"method":"turn/interrupt","params":{"threadId":thread,"turnId":turn}})).await.map_err(ErroProvedor::Escrita)
+    }
+    async fn finish(&mut self, success: bool, reason: &str) {
+        self.done = true;
+        for (id, p) in &mut self.pendentes {
+            if p.estado == Estado::Pendente {
+                p.estado = Estado::Cancelada;
+                let _ = self
+                    .tx
+                    .send(EventoProvedor::AprovacaoCancelada {
+                        aprovacao: id.clone(),
+                    })
+                    .await;
+            }
+        }
+        let event = if self.interrompido || reason == "interrupted" {
+            EventoProvedor::TurnoInterrompido
+        } else if success {
+            EventoProvedor::TurnoConcluido
+        } else {
+            EventoProvedor::TurnoFalhou {
+                motivo: reason.into(),
+            }
+        };
+        let _ = self.tx.send(event).await;
+        self.stdin.take();
+        let _ = tokio::time::timeout(PRAZO_ENCERRAMENTO, self.child.wait()).await;
+        let _ = self.child.kill().await;
+    }
+}
