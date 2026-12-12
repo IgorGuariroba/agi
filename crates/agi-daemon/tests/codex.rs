@@ -97,10 +97,10 @@ with open({log:?}, "w") as f:
         if msg is None: break
         f.write(json.dumps(msg)+"\n"); f.flush()
         if msg.get("method") == "thread/start":
-            emit({{"jsonrpc":"2.0","id":msg["id"],"result":{{"thread":{{"id":"thr-1"}}}}}})
+            emit({{"jsonrpc":"2.0","id":msg["id"],"result":{{"thread":{{"id":"thread-1"}}}}}})
         elif msg.get("method") == "turn/start":
             emit({{"jsonrpc":"2.0","id":msg["id"],"result":{{"turn":{{"id":"turn-1"}}}}}})
-            emit({{"jsonrpc":"2.0","method":"turn/completed","params":{{"threadId":"thr-1","turn":{{"id":"turn-1","status":"completed"}}}}}})
+            emit({{"jsonrpc":"2.0","method":"turn/completed","params":{{"threadId":"thread-1","turn":{{"id":"turn-1","status":"completed"}}}}}})
 "#,
             log = log.to_string_lossy()
         ),
@@ -114,7 +114,7 @@ with open({log:?}, "w") as f:
     assert_eq!(
         todos(&mut turno).await,
         vec![
-            EventoProvedor::SessaoIdentificada(SessaoCliId("thr-1".into())),
+            EventoProvedor::SessaoIdentificada(SessaoCliId("thread-1".into())),
             EventoProvedor::TurnoConcluido,
         ]
     );
@@ -122,7 +122,7 @@ with open({log:?}, "w") as f:
     assert!(mensagens.iter().any(|m| m["method"] == "thread/start"
         && m["params"]["cwd"] == projeto.to_string_lossy().as_ref()));
     assert!(mensagens.iter().any(|m| m["method"] == "turn/start"
-        && m["params"]["threadId"] == "thr-1"
+        && m["params"]["threadId"] == "thread-1"
         && m["params"]["input"][0]["text"] == "olá"));
 }
 
@@ -138,12 +138,14 @@ async fn streaming_entrega_deltas_e_conclusao() {
 while True:
     msg = read()
     if msg is None: break
-    if msg.get("method") == "thread/start": emit({{"id":msg["id"],"result":{{"thread":{{"id":"thr-s"}}}}}})
+    if msg.get("method") == "thread/start": emit({{"id":msg["id"],"result":{{"thread":{{"id":"thread-s"}}}}}})
     elif msg.get("method") == "turn/start":
         emit({{"id":msg["id"],"result":{{"turn":{{"id":"t-s"}}}}}})
-        emit({{"method":"item/agentMessage/delta","params":{{"threadId":"thr-s","turnId":"t-s","itemId":"i1","delta":"parte "}}}})
-        emit({{"method":"item/agentMessage/delta","params":{{"threadId":"thr-s","turnId":"t-s","itemId":"i1","delta":"final"}}}})
-        emit({{"method":"turn/completed","params":{{"threadId":"thr-s","turn":{{"id":"t-s","status":"completed"}}}}}})
+        emit({{"method":"item/agentMessage/delta","params":{{"threadId":"outra","turnId":"t-s","delta":"errado"}}}})
+        emit({{"method":"turn/completed","params":{{"threadId":"thread-s","turn":{{"id":"outro","status":"failed"}}}}}})
+        emit({{"method":"item/agentMessage/delta","params":{{"threadId":"thread-s","turnId":"t-s","itemId":"i1","delta":"parte "}}}})
+        emit({{"method":"item/agentMessage/delta","params":{{"threadId":"thread-s","turnId":"t-s","itemId":"i1","delta":"final"}}}})
+        emit({{"method":"turn/completed","params":{{"threadId":"thread-s","turn":{{"id":"t-s","status":"completed"}}}}}})
 "#
         ),
     );
@@ -153,7 +155,7 @@ while True:
     assert_eq!(
         todos(&mut turno).await,
         vec![
-            EventoProvedor::SessaoIdentificada(SessaoCliId("thr-s".into())),
+            EventoProvedor::SessaoIdentificada(SessaoCliId("thread-s".into())),
             EventoProvedor::TextoParcial("parte ".into()),
             EventoProvedor::TextoParcial("final".into()),
             EventoProvedor::TurnoConcluido,
@@ -161,7 +163,7 @@ while True:
     );
 }
 
-async fn testar_decisao(decisao: Decisao, esperado: &str) {
+async fn testar_decisao(tipo: &str, decisao: Decisao, esperado: &str) {
     let dir = DirTemp::novo();
     let respostas = dir.caminho("respostas.jsonl");
     let script = app_server_falso(
@@ -173,13 +175,13 @@ async fn testar_decisao(decisao: Decisao, esperado: &str) {
 while True:
     msg = read()
     if msg is None: break
-    if msg.get("method") == "thread/start": emit({{"id":msg["id"],"result":{{"thread":{{"id":"thr-a"}}}}}})
+    if msg.get("method") == "thread/start": emit({{"id":msg["id"],"result":{{"thread":{{"id":"thread-a"}}}}}})
     elif msg.get("method") == "turn/start":
         emit({{"id":msg["id"],"result":{{"turn":{{"id":"t-a"}}}}}})
-        emit({{"id":"request-1","method":"item/commandExecution/requestApproval","params":{{"threadId":"thr-a","turnId":"t-a","itemId":"cmd-1","command":["echo","hi"],"cwd":"/tmp"}}}})
+        emit({{"id":"request-1","method":"item/{tipo}/requestApproval","params":{{"threadId":"thread-a","turnId":"t-a","itemId":"cmd-1","command":["echo","hi"],"cwd":"/tmp"}}}})
         answer = read()
         with open({respostas:?}, "w") as f: f.write(json.dumps(answer)+"\n")
-        emit({{"method":"turn/completed","params":{{"threadId":"thr-a","turn":{{"id":"t-a","status":"completed"}}}}}})
+        emit({{"method":"turn/completed","params":{{"threadId":"thread-a","turn":{{"id":"t-a","status":"completed"}}}}}})
 "#,
             respostas = respostas.to_string_lossy()
         ),
@@ -195,7 +197,7 @@ while True:
                     ferramenta,
                     ..
                 } => {
-                    assert_eq!(ferramenta, "commandExecution");
+                    assert_eq!(ferramenta, tipo);
                     aprovacao
                 }
                 outro => panic!("esperava aprovação, veio {outro:?}"),
@@ -222,12 +224,12 @@ while True:
 
 #[tokio::test]
 async fn aprova_pedido_moderno_de_execucao_de_comando() {
-    testar_decisao(Decisao::Aprovar, "accept").await;
+    testar_decisao("commandExecution", Decisao::Aprovar, "accept").await;
 }
 
 #[tokio::test]
 async fn recusa_pedido_moderno_de_execucao_de_comando() {
-    testar_decisao(Decisao::Recusar, "decline").await;
+    testar_decisao("commandExecution", Decisao::Recusar, "decline").await;
 }
 
 #[tokio::test]
@@ -245,16 +247,16 @@ with open({log:?}, "w") as f:
         msg=read()
         if msg is None: break
         f.write(json.dumps(msg)+"\n"); f.flush()
-        if msg.get("method") == "thread/resume": emit({{"id":msg["id"],"result":{{"thread":{{"id":"thr-old"}}}}}})
+        if msg.get("method") == "thread/resume": emit({{"id":msg["id"],"result":{{"thread":{{"id":"thread-old"}}}}}})
         elif msg.get("method") == "turn/start":
             emit({{"id":msg["id"],"result":{{"turn":{{"id":"t-r"}}}}}})
-            emit({{"method":"turn/completed","params":{{"threadId":"thr-old","turn":{{"id":"t-r","status":"completed"}}}}}})
+            emit({{"method":"turn/completed","params":{{"threadId":"thread-old","turn":{{"id":"t-r","status":"completed"}}}}}})
 "#,
             log = log.to_string_lossy()
         ),
     );
     let mut turno = Codex::new(script)
-        .iniciar_turno(pedido(projeto(&dir), "continua", Some("thr-old")))
+        .iniciar_turno(pedido(projeto(&dir), "continua", Some("thread-old")))
         .expect("inicia");
     assert!(
         todos(&mut turno)
@@ -265,12 +267,12 @@ with open({log:?}, "w") as f:
     assert!(
         mensagens
             .iter()
-            .any(|m| m["method"] == "thread/resume" && m["params"]["threadId"] == "thr-old")
+            .any(|m| m["method"] == "thread/resume" && m["params"]["threadId"] == "thread-old")
     );
     assert!(
         mensagens
             .iter()
-            .any(|m| m["method"] == "turn/start" && m["params"]["threadId"] == "thr-old")
+            .any(|m| m["method"] == "turn/start" && m["params"]["threadId"] == "thread-old")
     );
 }
 
@@ -286,11 +288,11 @@ async fn interrompe_turno_ativo() {
 while True:
     msg=read()
     if msg is None: break
-    if msg.get("method")=="thread/start": emit({{"id":msg["id"],"result":{{"thread":{{"id":"thr-i"}}}}}})
+    if msg.get("method")=="thread/start": emit({{"id":msg["id"],"result":{{"thread":{{"id":"thread-i"}}}}}})
     elif msg.get("method")=="turn/start": emit({{"id":msg["id"],"result":{{"turn":{{"id":"t-i"}}}}}})
     elif msg.get("method")=="turn/interrupt":
         emit({{"id":msg["id"],"result":{{}}}})
-        emit({{"method":"turn/completed","params":{{"threadId":"thr-i","turn":{{"id":"t-i","status":"interrupted"}}}}}})
+        emit({{"method":"turn/completed","params":{{"threadId":"thread-i","turn":{{"id":"t-i","status":"interrupted"}}}}}})
 "#
         ),
     );
@@ -336,4 +338,29 @@ fn erro_ao_lancar_executavel_e_reportado() {
     let caminho = PathBuf::from("/caminho/inexistente/codex-app-server");
     let resultado = Codex::new(caminho).iniciar_turno(pedido(PathBuf::from("."), "x", None));
     assert!(matches!(resultado, Err(ErroProvedor::Iniciar(_))));
+}
+
+#[tokio::test]
+async fn decide_alteracoes_de_arquivo() {
+    testar_decisao("fileChange", Decisao::Aprovar, "accept").await;
+    testar_decisao("fileChange", Decisao::Recusar, "decline").await;
+}
+
+#[tokio::test]
+async fn rejeita_resposta_invalida_na_inicializacao() {
+    for linha in ["invalido", r#"{"id":999,"result":{}}"#] {
+        let dir = DirTemp::novo();
+        let script = app_server_falso(
+            &dir,
+            "codex",
+            &format!("input()\nprint('{linha}',flush=True)\ninput()"),
+        );
+        let mut turno = Codex::new(script)
+            .iniciar_turno(pedido(projeto(&dir), "x", None))
+            .expect("inicia");
+        assert!(matches!(
+            proximo(&mut turno).await,
+            Some(EventoProvedor::TurnoFalhou { .. })
+        ));
+    }
 }

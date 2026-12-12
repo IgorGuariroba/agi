@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use agi_protocolo::{AprovacaoId, Decisao};
 use serde_json::{Value, json};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, Command};
 use tokio::sync::mpsc;
 
@@ -19,6 +19,7 @@ use super::{
 use crate::diario::{ProvedorId, SessaoCliId};
 
 pub const ID: &str = "codex";
+const MAX_LINHA: usize = 8 * 1024 * 1024;
 const PRAZO_ENCERRAMENTO: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone)]
@@ -132,12 +133,31 @@ impl Ator {
         let initid = self.seq;
         pending.insert(json!(initid), "initialize".into());
         let mut prazo = None;
+        let inicio = tokio::time::Instant::now() + Duration::from_secs(60);
+
         loop {
+            let mut limitado = (&mut reader).take((MAX_LINHA - line.len()) as u64);
             tokio::select! {
-                read = reader.read_until(b'\n', &mut line) => {
+                () = tokio::time::sleep_until(inicio), if self.turno.is_none() => {
+                    self.finish(false,"Codex não iniciou o Turno no prazo").await;
+                    break;
+                }
+                read = limitado.read_until(b'\n', &mut line) => {
                     match read {
                         Ok(0) => { self.finish(false, "Codex encerrou a conexão").await; break; }
-                        Ok(_) => { let bytes = std::mem::take(&mut line); if let Ok(msg)=serde_json::from_slice::<Value>(&bytes) { self.message(msg, &mut pending).await; if self.done { break; } } }
+                        Ok(_) => {
+                            if line.len() >= MAX_LINHA {
+                                self.finish(false,"linha do Codex excede o limite").await;
+                                break;
+                            }
+                            let Ok(msg)=serde_json::from_slice::<Value>(&line) else {
+                                self.finish(false,"JSON inválido do Codex").await;
+                                break;
+                            };
+                            line.clear();
+                            self.message(msg, &mut pending).await;
+                            if self.done { break; }
+                        }
                         Err(e) => { self.finish(false, &format!("erro lendo Codex: {e}")).await; break; }
                     }
                 },
@@ -215,7 +235,11 @@ impl Ator {
                 .await;
                 return;
             }
-            let kind = pending.remove(id).unwrap_or_default();
+            let Some(kind) = pending.remove(id) else {
+                self.finish(false, "resposta do Codex com id desconhecido")
+                    .await;
+                return;
+            };
             if msg.get("error").is_some() {
                 self.finish(
                     false,
@@ -259,6 +283,9 @@ impl Ator {
             return;
         };
         let p = &msg["params"];
+        if !self.do_turno(p) {
+            return;
+        }
         match method {
             "item/agentMessage/delta" => {
                 if let Some(s) = p.get("delta").and_then(Value::as_str) {
@@ -276,8 +303,17 @@ impl Ator {
             _ => {}
         }
     }
+    fn do_turno(&self, p: &Value) -> bool {
+        self.thread.is_some()
+            && self.turno.is_some()
+            && p["threadId"].as_str() == self.thread.as_deref()
+            && p["turnId"]
+                .as_str()
+                .or_else(|| p.pointer("/turn/id").and_then(Value::as_str))
+                == self.turno.as_deref()
+    }
     async fn server_request(&mut self, id: Value, method: &str, params: Value) {
-        if !rpc::eh_pedido_aprovacao(method) {
+        if self.interrompido || !self.do_turno(&params) || !rpc::eh_pedido_aprovacao(method) {
             let _ = self
                 .write(rpc::erro(id, -32601, "pedido não suportado"))
                 .await;
@@ -310,6 +346,9 @@ impl Ator {
         id: &AprovacaoId,
         decision: Decisao,
     ) -> Result<ResultadoDecisao, ErroProvedor> {
+        if self.interrompido {
+            return Err(ErroProvedor::AprovacaoCancelada);
+        }
         let Some(p) = self.pendentes.get(id) else {
             return Err(ErroProvedor::AprovacaoDesconhecida);
         };

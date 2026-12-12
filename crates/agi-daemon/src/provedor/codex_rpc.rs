@@ -7,18 +7,18 @@ use serde_json::{Value, json};
 
 /// Monta um pedido JSON-RPC com `id`, método e parâmetros.
 #[must_use]
-pub fn pedido(id: impl Into<Value>, metodo: &str, parametros: Value) -> Value {
-    let mut msg = notificacao(metodo, Some(parametros));
+pub fn pedido(id: impl Into<Value>, metodo: &str, argumentos: Value) -> Value {
+    let mut msg = notificacao(metodo, Some(argumentos));
     msg["id"] = id.into();
     msg
 }
 
 /// Monta uma notificação JSON-RPC (sem `id` nem resposta esperada).
 #[must_use]
-pub fn notificacao(metodo: &str, parametros: Option<Value>) -> Value {
+pub fn notificacao(metodo: &str, argumentos: Option<Value>) -> Value {
     let mut mensagem = json!({"jsonrpc": "2.0", "method": metodo});
-    if let Some(parametros) = parametros {
-        mensagem["params"] = parametros;
+    if let Some(argumentos) = argumentos {
+        mensagem["params"] = argumentos;
     }
     mensagem
 }
@@ -70,7 +70,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn constroi_pedido_com_id_metodo_e_parametros() {
+    fn constroi_pedido_com_id_metodo_e_argumentos() {
         assert_eq!(
             pedido(7, "thread/start", json!({"cwd": "/tmp"})),
             json!({"jsonrpc":"2.0", "id":7, "method":"thread/start", "params":{"cwd":"/tmp"}})
@@ -78,7 +78,7 @@ mod tests {
     }
 
     #[test]
-    fn notificacao_nao_inclui_id_e_omite_parametros_ausentes() {
+    fn notificacao_nao_inclui_id_e_omite_argumentos_ausentes() {
         assert_eq!(
             notificacao("initialized", None),
             json!({"jsonrpc":"2.0", "method":"initialized"})
