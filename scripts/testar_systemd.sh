@@ -11,7 +11,11 @@ unidade="${base##*/}.service"
 destino="$XDG_RUNTIME_DIR/systemd/user/$unidade"
 limpar() {
     if [[ -L "$destino" && $(readlink "$destino") == "$base/$unidade" ]]; then
-        systemctl --user stop "$unidade" || true
+        if ! systemctl --user stop "$unidade" ||
+            [[ $(systemctl --user show "$unidade" --property=ActiveState --value) != inactive ]]; then
+            printf 'Parada de %s não confirmada. Dados preservados em %s.\n' "$unidade" "$base" >&2
+            return 1
+        fi
         rm -- "$destino"
         systemctl --user daemon-reload
     fi
