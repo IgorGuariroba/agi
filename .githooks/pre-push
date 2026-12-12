@@ -17,4 +17,5 @@ else
 fi
 cargo shear
 typos
+RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps --workspace
 echo 'Abra um PR para master e acompanhe checks e reviews até o merge. Nunca faça merge com checks vermelhos.'

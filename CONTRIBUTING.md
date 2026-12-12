@@ -18,7 +18,8 @@ Lints do workspace (`[workspace.lints]` no `Cargo.toml`): `clippy::pedantic`, `u
 | Dependências não usadas (`cargo shear`) | pre-push | `qualidade` |
 | Ortografia em código (`typos`) | pre-push | `qualidade` |
 | Formatação de TOML (`taplo`) | pre-commit | `qualidade` |
-| Workflows (`actionlint`), docs sem avisos | — | `qualidade` |
+| Workflows (`actionlint`) | `scripts/verificar_ci.sh` | `qualidade` |
+| Documentação sem avisos (`cargo doc -D warnings`) | pre-push | `qualidade` |
 | Cobertura mínima de 80% de linhas (`cargo-llvm-cov`, sem `src/main.rs`) | — | `qualidade` |
 | Markdown (`markdownlint`) e links locais (`lychee --offline`) | — | `qualidade` |
 | Segurança dos workflows (`zizmor`) | — | `seguranca` |
