@@ -1032,3 +1032,36 @@ fn controles_de_modelo_e_esforco_definem_o_pedido() {
         "{comando:?}"
     );
 }
+
+#[test]
+fn pedido_vazio_que_chega_a_frente_pausa_a_fila_em_vez_de_trava_la() {
+    let mut h = harness_com_fila(&["primeiro", "segundo"]);
+    let id = h.state().estado().thread_ativa().expect("ativa").id.clone();
+    h.state_mut()
+        .estado_mut()
+        .threads
+        .get_mut(&id)
+        .expect("thread")
+        .fila[1]
+        .texto
+        .clear();
+    for (seq, corpo) in [
+        (2, CorpoEvento::TurnoConcluido),
+        (3, CorpoEvento::TurnoIniciado),
+        (4, CorpoEvento::TurnoConcluido),
+    ] {
+        h.state_mut()
+            .transporte_mut()
+            .empurrar_evento(ev(seq, "fila", corpo));
+        h.run();
+    }
+    assert_eq!(h.state().transporte().comandos_enviados().len(), 1);
+    assert!(
+        h.state()
+            .estado()
+            .thread_ativa()
+            .expect("ativa")
+            .fila_pausada
+    );
+    assert!(h.query_by_label("Retomar fila").is_some());
+}

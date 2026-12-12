@@ -347,9 +347,14 @@ impl<T: TransporteDaemon> AppUi<T> {
             return;
         }
         for id in self.estado.ordem_threads.clone() {
-            if let Some(cmd) = self.estado.proximo_da_fila(&id) {
-                self.despachar(&cmd);
+            let pausada = |e: &EstadoApp| e.threads.get(&id).is_some_and(|t| t.fila_pausada);
+            let antes = pausada(&self.estado);
+            let comando = self.estado.proximo_da_fila(&id);
+            if comando.is_some() || pausada(&self.estado) != antes {
                 ctx.request_repaint();
+            }
+            if let Some(cmd) = comando {
+                self.despachar(&cmd);
             }
         }
     }

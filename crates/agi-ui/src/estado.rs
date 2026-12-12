@@ -839,11 +839,12 @@ impl EstadoApp {
 
     pub(crate) fn proximo_da_fila(&mut self, id: &ThreadId) -> Option<Comando> {
         let t = self.threads.get_mut(id)?;
-        if t.turno_em_andamento()
-            || t.fila_pausada
-            || !t.pedidos_aguardando_inicio.is_empty()
-            || t.fila.front()?.texto.trim().is_empty()
-        {
+        if t.turno_em_andamento() || t.fila_pausada || !t.pedidos_aguardando_inicio.is_empty() {
+            return None;
+        }
+        if t.fila.front()?.texto.trim().is_empty() {
+            // Pausa à vista do usuário, em vez de travar os pedidos de trás.
+            t.fila_pausada = true;
             return None;
         }
         let PedidoNaFila {
