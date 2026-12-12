@@ -348,12 +348,19 @@ async fn decide_alteracoes_de_arquivo() {
 
 #[tokio::test]
 async fn rejeita_resposta_invalida_na_inicializacao() {
-    for linha in ["invalido", r#"{"id":999,"result":{}}"#] {
+    for linha in [
+        "invalido",
+        r#"{"id":999,"result":{}}"#,
+        r#"{"id":1}"#,
+        r#"{"id":1,"result":{}}"#,
+        r#"{"id":1,"result":{"userAgent":"x"},"error":{}}"#,
+        r#"{"jsonrpc":"1.0","id":1,"result":{"userAgent":"x"}}"#,
+    ] {
         let dir = DirTemp::novo();
         let script = app_server_falso(
             &dir,
             "codex",
-            &format!("input()\nprint('{linha}',flush=True)\ninput()"),
+            &format!("input()\nprint('{linha}',flush=True)\ninput()\nimport time; time.sleep(15)"),
         );
         let mut turno = Codex::new(script)
             .iniciar_turno(pedido(projeto(&dir), "x", None))

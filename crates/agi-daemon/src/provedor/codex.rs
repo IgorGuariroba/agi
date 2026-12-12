@@ -240,6 +240,14 @@ impl Ator {
                     .await;
                 return;
             };
+            // O app-server 0.177.1 omite jsonrpc nas respostas em stdio.
+            if msg.get("jsonrpc").is_some_and(|v| v != "2.0")
+                || msg.get("result").is_some() == msg.get("error").is_some()
+            {
+                self.finish(false, "resposta JSON-RPC inválida do Codex")
+                    .await;
+                return;
+            }
             if msg.get("error").is_some() {
                 self.finish(
                     false,
@@ -253,7 +261,10 @@ impl Ator {
             }
             let result = &msg["result"];
             match kind.as_str() {
-                "initialize" => self.start_turn(pending).await,
+                "initialize" if result["userAgent"].as_str().is_some_and(|s| !s.is_empty()) => {
+                    self.start_turn(pending).await;
+                }
+                "initialize" => self.finish(false, "initialize sem userAgent").await,
                 "thread/start" | "thread/resume" => {
                     if let Some(t) = result.pointer("/thread/id").and_then(Value::as_str) {
                         self.thread = Some(t.into());
