@@ -156,6 +156,43 @@ async fn guarda_nao_apaga_socket_que_nao_e_o_dela() {
 }
 
 #[tokio::test]
+async fn guarda_nao_apaga_socket_proprio_enquanto_listener_esta_vivo() {
+    let dir = DirTemp::novo();
+    let caminho = dir.caminho("d.sock");
+    let (ouvinte, guarda) = ouvinte::abrir(&caminho).await.expect("abre");
+
+    drop(guarda);
+
+    assert!(caminho.exists(), "o listener ainda usa o socket");
+    tokio::net::UnixStream::connect(&caminho)
+        .await
+        .expect("socket do listener continua acessível");
+    drop(ouvinte);
+}
+
+#[tokio::test]
+async fn erro_de_metadados_que_nao_e_not_found_e_propagado() {
+    let dir = DirTemp::novo();
+    let raiz = dir.caminho("raiz");
+    std::fs::create_dir(&raiz).expect("diretório");
+    // Um bind indevido falharia pelo tamanho de sun_path antes de consultar a raiz.
+    let caminho = raiz.join("x".repeat(120));
+    let instancia = ouvinte::travar(&caminho).expect("trava");
+    std::fs::remove_file(caminho.with_file_name(format!("{}.lock", "x".repeat(120))))
+        .expect("remove lock");
+    std::fs::remove_dir(&raiz).expect("remove diretório");
+    std::fs::write(&raiz, "intacto").expect("substitui diretório por arquivo");
+
+    let r = ouvinte::abrir_com(instancia).await;
+
+    assert!(
+        matches!(&r, Err(e) if e.kind() == ErrorKind::NotADirectory),
+        "{r:?}"
+    );
+    assert_eq!(std::fs::read_to_string(raiz).expect("intacto"), "intacto");
+}
+
+#[tokio::test]
 async fn erro_de_conexao_que_nao_e_recusa_nao_remove_o_socket() {
     let dir = DirTemp::novo();
     let caminho = dir.caminho("d.sock");
@@ -206,4 +243,16 @@ async fn duas_aberturas_simultaneas_sobre_orfao_so_uma_vence() {
             .await
             .expect("a vencedora continua acessível");
     }
+}
+
+#[tokio::test]
+async fn guarda_preserva_outro_socket_orfao_no_mesmo_dispositivo() {
+    let dir = DirTemp::novo();
+    let caminho = dir.caminho("d.sock");
+    let (ouvinte, guarda) = ouvinte::abrir(&caminho).await.expect("abre");
+    std::fs::rename(&caminho, dir.caminho("anterior.sock")).expect("mantém inode original");
+    drop(ouvinte);
+    drop(std::os::unix::net::UnixListener::bind(&caminho).expect("novo socket"));
+    drop(guarda);
+    assert!(caminho.exists());
 }

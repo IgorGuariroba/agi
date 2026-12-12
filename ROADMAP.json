@@ -80,7 +80,7 @@
       "itens": [
         { "id": "Q.1", "titulo": "cargo-nextest (mantendo cargo test --doc)", "status": "feito", "refs": [".config/nextest.toml", ".github/workflows/ci.yml", ".githooks/pre-push", "PR #16"] },
         { "id": "Q.2", "titulo": "Cobertura com nota mínima", "status": "feito", "refs": [".github/workflows/ci.yml", "PR #16"], "depende_de": ["M1.1"] },
-        { "id": "Q.3", "titulo": "cargo-mutants semanal em módulos críticos", "status": "em_andamento", "refs": [".cargo/mutants.toml", ".github/workflows/mutants.yml", "https://github.com/IgorGuariroba/agi/actions/runs/48903394937"], "notas": "Primeira execução iniciada. Falta conferir o relatório." },
+        { "id": "Q.3", "titulo": "cargo-mutants semanal em módulos críticos", "status": "feito", "refs": ["PR #23", "https://github.com/IgorGuariroba/agi/actions/runs/48907076044", ".cargo/mutants.toml", ".github/workflows/mutants.yml", "https://github.com/IgorGuariroba/agi/actions/runs/48903394937"], "notas": "Primeira execução com 90 mutantes detectados e 15 sobreviventes. Os testes de regressão detectaram os 15 em reprodução local isolada." },
         { "id": "Q.4", "titulo": "cargo-fuzz no parser do protocolo", "status": "feito", "refs": ["fuzz", ".github/workflows/fuzz.yml", "PR #16"], "depende_de": ["M1.1"] },
         { "id": "Q.5", "titulo": "Testes de UI com egui_kittest", "status": "feito", "refs": ["PR #16"], "depende_de": ["M1.5"] },
         { "id": "Q.6", "titulo": "SBOM e cargo-auditable no release", "status": "em_andamento", "refs": [".github/workflows/release.yml", "ADR 0013"], "notas": "Falta a primeira release publicada para conferir SBOM e cargo-auditable." }

@@ -226,6 +226,7 @@ mod testes {
     use std::time::Duration;
 
     use super::*;
+    use agi_protocolo::{AprovacaoId, ComandoId, Decisao};
 
     fn t1() -> ThreadId {
         ThreadId("t1".into())
@@ -295,5 +296,32 @@ mod testes {
             proximo().await.map(|e| (e.seq, e.corpo)),
             Some((Sequencia(2), texto("na janela")))
         );
+    }
+
+    #[tokio::test]
+    async fn ja_decidida_reconhece_decisao_e_nao_confunde_ids() {
+        let publicador = Publicador::new(Diario::em_memoria().expect("diário em memória"));
+        let id = AprovacaoId("a1".into());
+        publicador
+            .anexar(
+                t1(),
+                CorpoEvento::AprovacaoPendente {
+                    aprovacao: id.clone(),
+                    ferramenta: "Write".into(),
+                    entrada: serde_json::Value::Null,
+                },
+            )
+            .await
+            .expect("registra aprovação pendente");
+        assert!(!publicador.ja_decidida(&id).await);
+        assert!(!publicador.ja_decidida(&AprovacaoId("outra".into())).await);
+
+        publicador
+            .decidir(ComandoId("c1".into()), &id, Decisao::Aprovar)
+            .await
+            .expect("decide");
+
+        assert!(publicador.ja_decidida(&id).await);
+        assert!(!publicador.ja_decidida(&AprovacaoId("outra".into())).await);
     }
 }

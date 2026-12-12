@@ -716,11 +716,12 @@ fn travar_legado(caminho: &Path) -> Result<File, ErroDiario> {
     // (que o `.abertura` serializa).
     let arquivo = match OpenOptions::new().read(true).open(caminho) {
         Ok(arquivo) => arquivo,
+        // Não siga um link quebrado nem abra para escrita um arquivo que
+        // apareceu depois da primeira tentativa de leitura.
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => OpenOptions::new()
             .read(true)
             .write(true)
-            .create(true)
-            .truncate(false)
+            .create_new(true)
             .mode(0o600)
             .open(caminho)?,
         Err(e) => return Err(e.into()),
@@ -1001,6 +1002,7 @@ mod testes {
                 "--exact",
                 "diario::testes::filho_tenta_abrir_o_diario",
                 "--nocapture",
+                "--quiet",
             ])
             .env(VAR_FILHO_TENTA, arquivo)
             .stderr(std::process::Stdio::null())
