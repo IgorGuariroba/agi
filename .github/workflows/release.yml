@@ -4,13 +4,34 @@ on:
     tags: ['v*']
 permissions: {}
 jobs:
+  origem:
+    # Trava: só publica tag cujo commit já está na master. Impede release
+    # a partir de branch paralela, sem depender de memória humana ou de agente.
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Exigir que a tag aponte para um commit da master
+        run: |
+          git fetch --no-tags origin +refs/heads/master:refs/remotes/origin/master
+          commit="$(git rev-parse "${GITHUB_SHA}^{commit}")"
+          if ! git merge-base --is-ancestor "$commit" origin/master; then
+            echo "::error::A tag $GITHUB_REF_NAME aponta para $commit, que não está mergeado na master. Mergeie o PR e crie a tag sobre um commit da master."
+            exit 1
+          fi
+          echo "Tag $GITHUB_REF_NAME ($commit) está na master."
   ci:
     # O release só publica se o CI completo passar no mesmo commit da tag.
+    needs: origem
     uses: ./.github/workflows/ci.yml
     permissions:
       contents: read
   release:
-    needs: ci
+    needs: [origem, ci]
     runs-on: ubuntu-24.04
     permissions:
       contents: write      # criar o GitHub Release
