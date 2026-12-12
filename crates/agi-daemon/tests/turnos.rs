@@ -772,6 +772,51 @@ async fn encerramento_aguarda_evento_final_e_recusa_novos_pedidos() {
     assert!(turnos.enviar_pedido(thread, "tarde".into()).await.is_err());
 }
 
+#[tokio::test]
+async fn pedido_que_nao_inicia_turno_devolve_recusa_so_ao_remetente() {
+    let (_tx, liberar) = watch::channel(false);
+    let daemon = DaemonTeste::subir(
+        Diario::em_memoria().expect("diário"),
+        Arc::new(ProvedorMemoria {
+            liberar,
+            inicios: AtomicUsize::new(0),
+        }),
+        PathBuf::new(),
+    );
+    let mut ui = daemon.conectar().await;
+    let pedir = |id: &str, thread: &str| Comando::EnviarPedidoConfigurado {
+        comando: ComandoId(id.into()),
+        thread: ThreadId(thread.into()),
+        texto: "pedido".into(),
+        modelo: Some("m".into()),
+        esforco: None,
+    };
+    let recusa = async |ui: &mut Cliente| {
+        let linha = tokio::time::timeout(Duration::from_secs(5), ui.linhas.next_line())
+            .await
+            .expect("recusa dentro do prazo")
+            .expect("ler linha")
+            .expect("conexão aberta");
+        decodificar::<agi_protocolo::PedidoRecusado>(&linha).expect("recusa válida")
+    };
+
+    // Sem assinatura, só as recusas chegam: a primeira resposta é a do c2.
+    ui.enviar(&pedir("c1", "t1")).await;
+    ui.enviar(&pedir("c2", "t1")).await;
+    let r = recusa(&mut ui).await;
+    assert_eq!(r.recusado, ComandoId("c2".into()));
+    assert_eq!(r.thread, ThreadId("t1".into()));
+
+    // Daemon encerrando: o Turno não começa e nenhum evento avisaria a UI.
+    daemon.turnos.encerrar().await;
+    let ultima = daemon.publicador.ultima().await;
+    ui.enviar(&pedir("c3", "t2")).await;
+    let r = recusa(&mut ui).await;
+    assert_eq!(r.recusado, ComandoId("c3".into()));
+    assert_eq!(daemon.publicador.ultima().await, ultima);
+    daemon.derrubar().await;
+}
+
 #[derive(Debug)]
 struct ProvedorSemCancelamento;
 

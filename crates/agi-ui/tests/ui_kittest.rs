@@ -803,3 +803,50 @@ fn fila_pausa_em_falha_e_permite_reordenar_excluir_e_retomar() {
         matches!(h.state().transporte().comandos_enviados(),[Comando::EnviarPedido{texto,..}] if texto=="primeiro")
     );
 }
+
+#[test]
+fn recusa_devolve_o_pedido_a_fila_pausada_e_ignora_outro_comando() {
+    let mut h = criar_harness();
+    h.state_mut().estado_mut().modelo = "modelo-a".into();
+    h.get_by_role_and_label(Role::MultilineTextInput, "Pedido")
+        .click();
+    h.run();
+    h.get_by_role_and_label(Role::MultilineTextInput, "Pedido")
+        .type_text("recusado");
+    h.run();
+    h.get_by_label("Enviar").click();
+    h.run();
+    let [
+        Comando::EnviarPedidoConfigurado {
+            comando, thread, ..
+        },
+    ] = h.state().transporte().comandos_enviados()
+    else {
+        panic!("esperava um pedido configurado");
+    };
+    let recusa = |recusado| agi_protocolo::PedidoRecusado {
+        recusado,
+        thread: thread.clone(),
+        motivo: "daemon encerrando".into(),
+    };
+    let (alheia, propria) = (
+        recusa(agi_protocolo::ComandoId("outro".into())),
+        recusa(comando.clone()),
+    );
+
+    h.state_mut().transporte_mut().empurrar_recusa(alheia);
+    h.run();
+    let t = h.state().estado().thread_ativa().expect("ativa");
+    assert!(t.fila.is_empty());
+    assert_eq!(t.pedidos_aguardando_inicio.len(), 1);
+
+    h.state_mut().transporte_mut().empurrar_recusa(propria);
+    h.run();
+    let t = h.state().estado().thread_ativa().expect("ativa");
+    assert_eq!(t.pedidos_aguardando_inicio.len(), 0);
+    assert!(t.fila_pausada);
+    assert_eq!(t.fila[0].texto, "recusado");
+    assert_eq!(t.fila[0].modelo.as_deref(), Some("modelo-a"));
+    // Pausada: nada é reenviado sem o usuário retomar.
+    assert_eq!(h.state().transporte().comandos_enviados().len(), 1);
+}

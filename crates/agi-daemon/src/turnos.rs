@@ -23,6 +23,9 @@ use crate::publicador::Publicador;
 pub enum ErroTurno {
     /// Já existe um **Turno** ativo nessa **Thread** (Marco 1).
     TurnoJaAtivo,
+    /// O pedido falhou antes de o **Turno** começar, sem evento no histórico:
+    /// quem pediu precisa ser avisado, pois nada mais chegará.
+    NaoIniciado(Box<ErroTurno>),
     /// Não há **Turno** ativo nessa **Thread** para interromper.
     SemTurnoAtivo,
     Diario(ErroDiario),
@@ -33,6 +36,7 @@ impl fmt::Display for ErroTurno {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::TurnoJaAtivo => write!(f, "já existe um turno ativo nesta thread"),
+            Self::NaoIniciado(e) => write!(f, "o turno não foi iniciado: {e}"),
             Self::SemTurnoAtivo => write!(f, "não há turno ativo nesta thread"),
             Self::Diario(e) => write!(f, "{e}"),
             Self::Provedor(e) => write!(f, "{e}"),
@@ -43,6 +47,7 @@ impl fmt::Display for ErroTurno {
 impl std::error::Error for ErroTurno {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
+            Self::NaoIniciado(e) => Some(e),
             Self::Diario(e) => Some(e),
             Self::Provedor(e) => Some(e),
             Self::TurnoJaAtivo | Self::SemTurnoAtivo => None,
@@ -368,19 +373,12 @@ impl Turnos {
         modelo: Option<String>,
         esforco: Option<agi_protocolo::Esforco>,
     ) -> Result<(), ErroTurno> {
-        let id_execucao = self.reservar_slot(&thread).await?;
-        let reserva = ReservaTurno {
-            estado: Arc::clone(&self.estado),
-            thread: thread.clone(),
-            id_execucao,
-            ativa: true,
-        };
-
+        let (reserva, sessao) = self.abrir_turno(&thread).await.map_err(|e| match e {
+            ErroTurno::TurnoJaAtivo => e,
+            e => ErroTurno::NaoIniciado(Box::new(e)),
+        })?;
+        let id_execucao = reserva.id_execucao;
         let provedor_id = self.provedor.id();
-        let sessao = self.publicador.sessao_cli(&thread, &provedor_id).await?;
-        self.publicador
-            .anexar(thread.clone(), CorpoEvento::TurnoIniciado)
-            .await?;
 
         let turno = match self.provedor.iniciar_turno(PedidoTurno {
             projeto: self.projeto.clone(),
@@ -401,6 +399,29 @@ impl Turnos {
 
         self.instalar_turno(thread, id_execucao, provedor_id, turno, Vec::new(), reserva)
             .await
+    }
+
+    /// Reserva a **Thread** e persiste `TurnoIniciado`. Se falhar, a reserva é
+    /// liberada e o **Turno** não começou.
+    async fn abrir_turno(
+        &self,
+        thread: &ThreadId,
+    ) -> Result<(ReservaTurno, Option<crate::diario::SessaoCliId>), ErroTurno> {
+        let id_execucao = self.reservar_slot(thread).await?;
+        let reserva = ReservaTurno {
+            estado: Arc::clone(&self.estado),
+            thread: thread.clone(),
+            id_execucao,
+            ativa: true,
+        };
+        let sessao = self
+            .publicador
+            .sessao_cli(thread, &self.provedor.id())
+            .await?;
+        self.publicador
+            .anexar(thread.clone(), CorpoEvento::TurnoIniciado)
+            .await?;
+        Ok((reserva, sessao))
     }
 
     /// Retoma com `--resume` cada **Turno** que o diário mostra aberto (ADR

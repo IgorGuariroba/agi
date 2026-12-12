@@ -592,6 +592,11 @@ impl TransporteMemoria {
         self.entrada.push_back(MensagemTransporte::Evento(evento));
     }
 
+    /// Enfileira a recusa de um pedido para a UI consumir no próximo quadro.
+    pub fn empurrar_recusa(&mut self, recusa: agi_protocolo::PedidoRecusado) {
+        self.entrada.push_back(MensagemTransporte::Recusa(recusa));
+    }
+
     /// Enfileira um aviso de protocolo para a UI exibir.
     pub fn empurrar_aviso(&mut self, aviso: impl Into<String>) {
         self.entrada

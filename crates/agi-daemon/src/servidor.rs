@@ -197,6 +197,11 @@ async fn tratar(
                     Err(crate::turnos::ErroTurno::TurnoJaAtivo) => {
                         "Já existe um Turno ativo nesta Thread.".to_owned()
                     }
+                    Err(crate::turnos::ErroTurno::NaoIniciado(e)) => {
+                        eprintln!("pedido para {thread:?} não iniciado: {e}");
+                        format!("O Turno não foi iniciado: {e}")
+                    }
+                    // O Turno começou: o evento final no histórico avisa a UI.
                     Err(e) => {
                         eprintln!("pedido para {thread:?} falhou: {e}");
                         return Ok(None);
