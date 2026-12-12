@@ -11,7 +11,7 @@
 
 use std::io;
 
-use agi_protocolo::{Comando, codificar, decodificar};
+use agi_protocolo::{Comando, Mensagem, RespostaHarness, ResultadoHarness, codificar, decodificar};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::unix::OwnedWriteHalf;
 use tokio::net::{UnixListener, UnixStream};
@@ -172,52 +172,21 @@ async fn tratar(
                 Err(e) => eprintln!("decisão para {aprovacao:?} recusada: {e}"),
             }
         }
-        pedido @ (Comando::EnviarPedido { .. } | Comando::EnviarPedidoConfigurado { .. }) => {
-            let (comando, thread, texto, modelo, esforco) = match pedido {
-                Comando::EnviarPedido {
-                    comando,
-                    thread,
-                    texto,
-                } => (comando, thread, texto, None, None),
-                Comando::EnviarPedidoConfigurado {
-                    comando,
-                    thread,
-                    texto,
-                    modelo,
-                    esforco,
-                } => (comando, thread, texto, modelo, esforco),
-                _ => unreachable!(),
-            };
-            let motivo = if let Some(t) = turnos {
-                match t
-                    .enviar_pedido_configurado(thread.clone(), texto, modelo, esforco)
-                    .await
-                {
-                    Ok(()) => return Ok(None),
-                    Err(crate::turnos::ErroTurno::TurnoJaAtivo) => {
-                        "Já existe um Turno ativo nesta Thread.".to_owned()
-                    }
-                    Err(crate::turnos::ErroTurno::NaoIniciado(e)) => {
-                        eprintln!("pedido para {thread:?} não iniciado: {e}");
-                        format!("O Turno não foi iniciado: {e}")
-                    }
-                    // O Turno começou: o evento final no histórico avisa a UI.
-                    Err(e) => {
-                        eprintln!("pedido para {thread:?} falhou: {e}");
-                        return Ok(None);
-                    }
-                }
-            } else {
-                "Daemon sem suporte a Turnos.".to_owned()
-            };
-            let resposta = agi_protocolo::PedidoRecusado {
-                recusado: comando,
-                thread,
-                motivo,
-            };
-            escrita
-                .write_all(codificar(&resposta).map_err(io::Error::other)?.as_bytes())
-                .await?;
+        Comando::EnviarPedido {
+            comando,
+            thread,
+            texto,
+        } => {
+            tratar_pedido(escrita, turnos, comando, thread, texto, None, None).await?;
+        }
+        Comando::EnviarPedidoConfigurado {
+            comando,
+            thread,
+            texto,
+            modelo,
+            esforco,
+        } => {
+            tratar_pedido(escrita, turnos, comando, thread, texto, modelo, esforco).await?;
         }
         Comando::Interromper { thread, .. } => match turnos {
             Some(t) => {
@@ -227,8 +196,106 @@ async fn tratar(
             }
             None => eprintln!("comando ainda não suportado: Interromper({thread:?})"),
         },
+        Comando::RegistrarEdicaoHarness { comando, registro } => {
+            tratar_registrar_harness(escrita, publicador, comando, &registro).await?;
+        }
+        Comando::ListarEdicoesHarness {
+            comando,
+            problema_id,
+            split,
+        } => {
+            tratar_listar_harness(
+                escrita,
+                publicador,
+                comando,
+                problema_id.as_deref(),
+                split.as_deref(),
+            )
+            .await?;
+        }
     }
     Ok(None)
+}
+
+async fn tratar_pedido(
+    escrita: &mut OwnedWriteHalf,
+    turnos: Option<&Turnos>,
+    comando: agi_protocolo::ComandoId,
+    thread: agi_protocolo::ThreadId,
+    texto: String,
+    modelo: Option<String>,
+    esforco: Option<agi_protocolo::Esforco>,
+) -> io::Result<()> {
+    let motivo = if let Some(t) = turnos {
+        match t
+            .enviar_pedido_configurado(thread.clone(), texto, modelo, esforco)
+            .await
+        {
+            Ok(()) => return Ok(()),
+            Err(crate::turnos::ErroTurno::TurnoJaAtivo) => {
+                "Já existe um Turno ativo nesta Thread.".to_owned()
+            }
+            Err(crate::turnos::ErroTurno::NaoIniciado(e)) => {
+                eprintln!("pedido para {thread:?} não iniciado: {e}");
+                format!("O Turno não foi iniciado: {e}")
+            }
+            // O Turno começou: o evento final no histórico avisa a UI.
+            Err(e) => {
+                eprintln!("pedido para {thread:?} falhou: {e}");
+                return Ok(());
+            }
+        }
+    } else {
+        "Daemon sem suporte a Turnos.".to_owned()
+    };
+    let resposta = agi_protocolo::PedidoRecusado {
+        recusado: comando,
+        thread,
+        motivo,
+    };
+    enviar_mensagem(escrita, &resposta).await
+}
+
+async fn tratar_registrar_harness(
+    escrita: &mut OwnedWriteHalf,
+    publicador: &Publicador,
+    comando: agi_protocolo::ComandoId,
+    registro: &agi_protocolo::EdicaoHarness,
+) -> io::Result<()> {
+    let resultado = match publicador.registrar_edicao_harness(registro).await {
+        Ok(seq) => ResultadoHarness::EdicaoRegistrada { seq },
+        Err(e) => {
+            eprintln!("registro de edição de harness recusado: {e}");
+            ResultadoHarness::Recusado {
+                motivo: e.to_string(),
+            }
+        }
+    };
+    enviar_mensagem(escrita, &RespostaHarness { comando, resultado }).await
+}
+
+async fn tratar_listar_harness(
+    escrita: &mut OwnedWriteHalf,
+    publicador: &Publicador,
+    comando: agi_protocolo::ComandoId,
+    problema_id: Option<&str>,
+    split: Option<&str>,
+) -> io::Result<()> {
+    let resultado = match publicador.edicoes_harness(problema_id, split).await {
+        Ok(registros) => ResultadoHarness::EdicoesListadas { registros },
+        Err(e) => {
+            eprintln!("listagem de edições de harness recusada: {e}");
+            ResultadoHarness::Recusado {
+                motivo: e.to_string(),
+            }
+        }
+    };
+    enviar_mensagem(escrita, &RespostaHarness { comando, resultado }).await
+}
+
+async fn enviar_mensagem<T: Mensagem>(escrita: &mut OwnedWriteHalf, msg: &T) -> io::Result<()> {
+    let linha = codificar(msg).map_err(io::Error::other)?;
+    escrita.write_all(linha.as_bytes()).await
 }
 
 #[cfg(test)]

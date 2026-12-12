@@ -8,7 +8,6 @@ publish.workspace = true
 agi-protocolo.workspace = true
 rusqlite.workspace = true
 rustix.workspace = true
-serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 

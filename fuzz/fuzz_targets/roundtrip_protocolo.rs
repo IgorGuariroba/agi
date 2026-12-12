@@ -1,7 +1,8 @@
 #![no_main]
 
 use agi_protocolo::{
-    AprovacaoId, Comando, ComandoId, CorpoEvento, Decisao, Evento, Sequencia, ThreadId, codificar,
+    AprovacaoId, Comando, ComandoId, CorpoEvento, Decisao, EdicaoHarness, Evento,
+    RegistroEdicaoHarness, RespostaHarness, ResultadoHarness, Sequencia, ThreadId, codificar,
     decodificar,
 };
 use arbitrary::{Arbitrary, Result as ArbResult, Unstructured};
@@ -22,6 +23,39 @@ impl From<DecisaoFuzz> for Decisao {
         match valor {
             DecisaoFuzz::Aprovar => Self::Aprovar,
             DecisaoFuzz::Recusar => Self::Recusar,
+        }
+    }
+}
+
+#[derive(Debug, Arbitrary)]
+struct EdicaoHarnessFuzz {
+    problema_id: String,
+    descricao: String,
+    edicao_proposta: String,
+    justificativa: String,
+    resultado_previsto: String,
+    resultado_observado: String,
+    decisao: String,
+    conjunto: String,
+    split: String,
+    modelo: String,
+    timestamp: String,
+}
+
+impl From<EdicaoHarnessFuzz> for EdicaoHarness {
+    fn from(valor: EdicaoHarnessFuzz) -> Self {
+        Self {
+            problema_id: valor.problema_id,
+            descricao: valor.descricao,
+            edicao_proposta: valor.edicao_proposta,
+            justificativa: valor.justificativa,
+            resultado_previsto: valor.resultado_previsto,
+            resultado_observado: valor.resultado_observado,
+            decisao: valor.decisao,
+            conjunto: valor.conjunto,
+            split: valor.split,
+            modelo: valor.modelo,
+            timestamp: valor.timestamp,
         }
     }
 }
@@ -51,6 +85,15 @@ enum ComandoFuzz {
     Interromper {
         comando: String,
         thread: String,
+    },
+    RegistrarEdicaoHarness {
+        comando: String,
+        registro: EdicaoHarnessFuzz,
+    },
+    ListarEdicoesHarness {
+        comando: String,
+        problema_id: Option<String>,
+        split: Option<String>,
     },
 }
 
@@ -98,6 +141,21 @@ impl From<ComandoFuzz> for Comando {
             ComandoFuzz::Interromper { comando, thread } => Self::Interromper {
                 comando: ComandoId(comando),
                 thread: ThreadId(thread),
+            },
+            ComandoFuzz::RegistrarEdicaoHarness { comando, registro } => {
+                Self::RegistrarEdicaoHarness {
+                    comando: ComandoId(comando),
+                    registro: Box::new(registro.into()),
+                }
+            }
+            ComandoFuzz::ListarEdicoesHarness {
+                comando,
+                problema_id,
+                split,
+            } => Self::ListarEdicoesHarness {
+                comando: ComandoId(comando),
+                problema_id,
+                split,
             },
         }
     }
@@ -240,9 +298,49 @@ impl From<EventoFuzz> for Evento {
 }
 
 #[derive(Debug, Arbitrary)]
+enum ResultadoHarnessFuzz {
+    EdicaoRegistrada { seq: u64 },
+    EdicoesListadas { registros: Vec<(u64, EdicaoHarnessFuzz)> },
+    Recusado { motivo: String },
+}
+
+#[derive(Debug, Arbitrary)]
+struct RespostaHarnessFuzz {
+    comando: String,
+    resultado: ResultadoHarnessFuzz,
+}
+
+impl From<RespostaHarnessFuzz> for RespostaHarness {
+    fn from(valor: RespostaHarnessFuzz) -> Self {
+        let resultado = match valor.resultado {
+            ResultadoHarnessFuzz::EdicaoRegistrada { seq } => {
+                ResultadoHarness::EdicaoRegistrada { seq }
+            }
+            ResultadoHarnessFuzz::EdicoesListadas { registros } => {
+                ResultadoHarness::EdicoesListadas {
+                    registros: registros
+                        .into_iter()
+                        .map(|(seq, registro)| RegistroEdicaoHarness {
+                            seq,
+                            registro: registro.into(),
+                        })
+                        .collect(),
+                }
+            }
+            ResultadoHarnessFuzz::Recusado { motivo } => ResultadoHarness::Recusado { motivo },
+        };
+        Self {
+            comando: ComandoId(valor.comando),
+            resultado,
+        }
+    }
+}
+
+#[derive(Debug, Arbitrary)]
 struct EntradaFuzz {
     comando: ComandoFuzz,
     evento: EventoFuzz,
+    resposta_harness: RespostaHarnessFuzz,
     entrada_com_float: Option<(u64, String, String, String, ValorComFloat)>,
 }
 
@@ -260,6 +358,14 @@ fuzz_target!(|entrada: EntradaFuzz| {
     assert_eq!(linha_ev.matches('\n').count(), 1);
     let ev_volta: Evento = decodificar(&linha_ev).expect("evento precisa decodificar");
     assert_eq!(ev_volta, ev);
+
+    let resp: RespostaHarness = entrada.resposta_harness.into();
+    let linha_resp = codificar(&resp).expect("resposta harness precisa codificar");
+    assert!(linha_resp.ends_with('\n'));
+    assert_eq!(linha_resp.matches('\n').count(), 1);
+    let resp_volta: RespostaHarness =
+        decodificar(&linha_resp).expect("resposta harness precisa decodificar");
+    assert_eq!(resp_volta, resp);
 
     if let Some((seq, thread, aprovacao, ferramenta, valor)) = entrada.entrada_com_float {
         let ev_float = Evento {

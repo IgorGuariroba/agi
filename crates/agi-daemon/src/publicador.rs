@@ -5,10 +5,15 @@
 use std::collections::VecDeque;
 use std::sync::Arc;
 
-use agi_protocolo::{AprovacaoId, ComandoId, CorpoEvento, Decisao, Evento, Sequencia, ThreadId};
+use agi_protocolo::{
+    AprovacaoId, ComandoId, CorpoEvento, Decisao, EdicaoHarness, Evento, RegistroEdicaoHarness,
+    Sequencia, ThreadId,
+};
 use tokio::sync::{Mutex, broadcast};
 
-use crate::diario::{Diario, ErroDiario, OpcoesTurno, ProvedorId, Resultado, SessaoCliId};
+use crate::diario::{
+    Diario, ErroDiario, ErroEdicaoHarness, OpcoesTurno, ProvedorId, Resultado, SessaoCliId,
+};
 
 /// Eventos em trânsito por assinante antes de ele cair para o replay do diário.
 pub const CAPACIDADE_PADRAO: usize = 1024;
@@ -160,6 +165,31 @@ impl Publicador {
         provedor: &ProvedorId,
     ) -> Result<Option<SessaoCliId>, ErroDiario> {
         self.diario.lock().await.sessao_cli(thread, provedor)
+    }
+
+    /// Valida e persiste uma tentativa de edição de harness fora do diário de Eventos.
+    pub async fn registrar_edicao_harness(
+        &self,
+        registro: &EdicaoHarness,
+    ) -> Result<u64, ErroEdicaoHarness> {
+        self.diario.lock().await.registrar_edicao_harness(registro)
+    }
+
+    /// Lê o histórico de edições de harness em ordem persistida, com filtros opcionais.
+    pub async fn edicoes_harness(
+        &self,
+        problema_id: Option<&str>,
+        split: Option<&str>,
+    ) -> Result<Vec<RegistroEdicaoHarness>, ErroEdicaoHarness> {
+        let registros = self
+            .diario
+            .lock()
+            .await
+            .edicoes_harness(problema_id, split)?;
+        Ok(registros
+            .into_iter()
+            .map(|(seq, registro)| RegistroEdicaoHarness { seq, registro })
+            .collect())
     }
 
     /// Diário compartilhado, para os testes do crate ligarem as costuras.

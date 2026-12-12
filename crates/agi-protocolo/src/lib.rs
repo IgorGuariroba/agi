@@ -16,6 +16,7 @@ pub trait Mensagem: Serialize + DeserializeOwned + selado::Selado {}
 impl Mensagem for Comando {}
 impl Mensagem for Evento {}
 impl Mensagem for PedidoRecusado {}
+impl Mensagem for RespostaHarness {}
 
 /// Resposta privada ao remetente, sem alterar o histórico da Thread ativa.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -25,11 +26,173 @@ pub struct PedidoRecusado {
     pub motivo: String,
 }
 
+/// Tentativa de edição de harness, conforme o esquema da ADR 0011.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EdicaoHarness {
+    pub problema_id: String,
+    pub descricao: String,
+    pub edicao_proposta: String,
+    pub justificativa: String,
+    pub resultado_previsto: String,
+    pub resultado_observado: String,
+    pub decisao: String,
+    pub conjunto: String,
+    pub split: String,
+    pub modelo: String,
+    pub timestamp: String,
+}
+
+/// Erro de validação de [`EdicaoHarness`] ou de filtros de consulta da ADR 0011.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ErroValidacaoHarness(pub String);
+
+impl fmt::Display for ErroValidacaoHarness {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "registro de harness inválido: {}", self.0)
+    }
+}
+
+impl std::error::Error for ErroValidacaoHarness {}
+
+#[must_use]
+fn split_harness_valido(split: &str) -> bool {
+    matches!(split, "evolve" | "held-out")
+}
+
+/// Valida os filtros opcionais de consulta do histórico de edições de harness.
+pub fn validar_filtro_harness(
+    problema_id: Option<&str>,
+    split: Option<&str>,
+) -> Result<(), ErroValidacaoHarness> {
+    if let Some(id) = problema_id
+        && id.trim().is_empty()
+    {
+        return Err(ErroValidacaoHarness(
+            "problema_id não pode ser vazio".into(),
+        ));
+    }
+    if let Some(s) = split
+        && !split_harness_valido(s)
+    {
+        return Err(ErroValidacaoHarness("split inválido".into()));
+    }
+    Ok(())
+}
+
+impl EdicaoHarness {
+    /// Valida os limites do schema JSON e a data civil em UTC.
+    pub fn validar(&self) -> Result<(), ErroValidacaoHarness> {
+        for (nome, valor) in [
+            ("problema_id", &self.problema_id),
+            ("descricao", &self.descricao),
+            ("edicao_proposta", &self.edicao_proposta),
+            ("justificativa", &self.justificativa),
+            ("resultado_previsto", &self.resultado_previsto),
+            ("resultado_observado", &self.resultado_observado),
+            ("conjunto", &self.conjunto),
+            ("modelo", &self.modelo),
+        ] {
+            if valor.trim().is_empty() {
+                return Err(ErroValidacaoHarness(format!("{nome} não pode ser vazio")));
+            }
+        }
+        if !matches!(self.decisao.as_str(), "aceita" | "rejeitada") {
+            return Err(ErroValidacaoHarness("decisao inválida".into()));
+        }
+        if !split_harness_valido(&self.split) {
+            return Err(ErroValidacaoHarness("split inválido".into()));
+        }
+        if !timestamp_utc_valido(&self.timestamp) {
+            return Err(ErroValidacaoHarness("timestamp UTC inválido".into()));
+        }
+        Ok(())
+    }
+}
+
+fn timestamp_utc_valido(valor: &str) -> bool {
+    let bytes = valor.as_bytes();
+    if bytes.len() != 20
+        || bytes[4] != b'-'
+        || bytes[7] != b'-'
+        || bytes[10] != b'T'
+        || bytes[13] != b':'
+        || bytes[16] != b':'
+        || bytes[19] != b'Z'
+    {
+        return false;
+    }
+    // Trabalhar direto sobre fatias de bytes ASCII evita aceitar '+'/'-' do `parse` e
+    // elimina qualquer fatiamento de `str` fora de fronteiras UTF-8.
+    let numero = |inicio: usize, fim: usize| -> Option<u32> {
+        let fatia = bytes.get(inicio..fim)?;
+        let mut acumulado = 0u32;
+        for &b in fatia {
+            if !b.is_ascii_digit() {
+                return None;
+            }
+            acumulado = acumulado * 10 + u32::from(b - b'0');
+        }
+        Some(acumulado)
+    };
+    let (Some(ano), Some(mes), Some(dia), Some(hora), Some(minuto), Some(segundo)) = (
+        numero(0, 4),
+        numero(5, 7),
+        numero(8, 10),
+        numero(11, 13),
+        numero(14, 16),
+        numero(17, 19),
+    ) else {
+        return false;
+    };
+    let bissexto = ano % 4 == 0 && (ano % 100 != 0 || ano % 400 == 0);
+    let dias = match mes {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if bissexto => 29,
+        2 => 28,
+        _ => return false,
+    };
+    (1..=dias).contains(&dia) && hora <= 23 && minuto <= 59 && segundo <= 59
+}
+
+/// Item persistido do histórico de edições de harness, em ordem de sequência.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RegistroEdicaoHarness {
+    pub seq: u64,
+    pub registro: EdicaoHarness,
+}
+
+/// Resposta privada ao remetente de um comando do registro de edições de harness,
+/// fora do diário de [`Evento`]s.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RespostaHarness {
+    pub comando: ComandoId,
+    #[serde(flatten)]
+    pub resultado: ResultadoHarness,
+}
+
+/// Corpo da resposta privada de comandos do registro de edições de harness.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "tipo", rename_all = "snake_case")]
+pub enum ResultadoHarness {
+    EdicaoRegistrada {
+        seq: u64,
+    },
+    EdicoesListadas {
+        registros: Vec<RegistroEdicaoHarness>,
+    },
+    Recusado {
+        motivo: String,
+    },
+}
+
 mod selado {
     pub trait Selado {}
     impl Selado for super::Comando {}
     impl Selado for super::Evento {}
     impl Selado for super::PedidoRecusado {}
+    impl Selado for super::RespostaHarness {}
 }
 
 #[derive(Serialize)]
@@ -169,6 +332,19 @@ pub enum Comando {
         comando: ComandoId,
         thread: ThreadId,
     },
+    /// Acrescenta uma tentativa de edição de harness ao histórico (ADR 0011).
+    RegistrarEdicaoHarness {
+        comando: ComandoId,
+        registro: Box<EdicaoHarness>,
+    },
+    /// Consulta o histórico de edições de harness em ordem persistida (ADR 0011).
+    ListarEdicoesHarness {
+        comando: ComandoId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        problema_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        split: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -235,5 +411,67 @@ mod testes {
         assert!(!linha.contains('\n'));
         let volta: Evento = serde_json::from_str(&linha).unwrap();
         assert_eq!(volta.seq, Sequencia(7));
+    }
+
+    #[test]
+    fn timestamp_utc_valido_casos_tabela() {
+        let casos = [
+            ("2026-12-10T12:30:00Z", true, "data e hora válidas"),
+            ("2024-02-29T00:00:00Z", true, "29/02 em ano bissexto"),
+            (
+                "2000-02-29T23:59:59Z",
+                true,
+                "29/02 em século divisível por 400",
+            ),
+            ("2026-+1-10T12:30:00Z", false, "sinal + no mês"),
+            ("+026-12-10T12:30:00Z", false, "sinal + no ano"),
+            ("-026-12-10T12:30:00Z", false, "sinal - no ano"),
+            ("2026-12-10T+2:30:00Z", false, "sinal + na hora"),
+            ("2026-12-10T12:-0:00Z", false, "sinal - no minuto"),
+            ("2026-13-10T12:30:00Z", false, "mês 13"),
+            ("2026-00-10T12:30:00Z", false, "mês 0"),
+            ("2026-02-29T12:30:00Z", false, "29/02 em ano não bissexto"),
+            (
+                "1900-02-29T12:30:00Z",
+                false,
+                "29/02 em século não bissexto",
+            ),
+            ("2026-04-31T12:30:00Z", false, "31 de abril"),
+            ("2026-01-00T12:30:00Z", false, "dia 0"),
+            ("2026-12-10T24:00:00Z", false, "hora 24"),
+            ("2026-12-10T12:60:00Z", false, "minuto 60"),
+            ("2026-12-10T12:30:60Z", false, "segundo 60"),
+            ("2026-12-10T12:30:00", false, "sem Z"),
+            ("2026-12-10T12:30:00z", false, "z minúsculo"),
+            (
+                "2026-12-10T12:30:00+00:00",
+                false,
+                "offset numérico em vez de Z",
+            ),
+            ("2026-12-10 12:30:00Z", false, "espaço em vez de T"),
+            ("2026-12-10T12:30:áZ", false, "multibyte com 20 bytes"),
+            ("2026-á-10T12:30:00Z", false, "multibyte no separador"),
+            ("2026-12-10T12:30:🚀Z", false, "emoji multibyte"),
+            ("áéíóúáéíóú", false, "só multibyte com 20 bytes"),
+        ];
+        for (entrada, esperado, descricao) in casos {
+            assert_eq!(
+                timestamp_utc_valido(entrada),
+                esperado,
+                "caso '{descricao}' ({entrada:?})"
+            );
+        }
+    }
+
+    #[test]
+    fn resposta_harness_roundtrip_e_nao_conflita_com_evento_ou_recusa() {
+        let resposta = RespostaHarness {
+            comando: ComandoId("cmd-1".into()),
+            resultado: ResultadoHarness::EdicaoRegistrada { seq: 3 },
+        };
+        let linha = codificar(&resposta).unwrap();
+        assert!(decodificar::<Evento>(&linha).is_err());
+        assert!(decodificar::<PedidoRecusado>(&linha).is_err());
+        assert_eq!(decodificar::<RespostaHarness>(&linha).unwrap(), resposta);
     }
 }
