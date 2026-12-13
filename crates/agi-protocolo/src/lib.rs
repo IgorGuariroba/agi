@@ -421,6 +421,10 @@ pub enum CorpoEvento {
     Uso {
         entrada: u64,
         saida: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        janela: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cache: Option<u64>,
     },
     Diff {
         texto: String,

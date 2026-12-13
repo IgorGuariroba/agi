@@ -163,7 +163,7 @@ while True:
         emit({{"method":"item/agentMessage/delta","params":{{"threadId":"thread-s","turnId":"t-s","itemId":"i1","delta":"parte "}}}})
         emit({{"method":"item/agentMessage/delta","params":{{"threadId":"thread-s","turnId":"t-s","itemId":"i1","delta":"final"}}}})
         emit({{"method":"turn/diff/updated","params":{{"threadId":"thread-s","turnId":"t-s","diff":"+ teste"}}}})
-        emit({{"method":"thread/tokenUsage/updated","params":{{"threadId":"thread-s","turnId":"t-s","tokenUsage":{{"last":{{"inputTokens":5,"outputTokens":2}}}}}}}})
+        emit({{"method":"thread/tokenUsage/updated","params":{{"threadId":"thread-s","turnId":"t-s","tokenUsage":{{"modelContextWindow":258000,"last":{{"cachedInputTokens":3,"inputTokens":5,"outputTokens":2}}}}}}}})
         emit({{"method":"turn/completed","params":{{"threadId":"thread-s","turn":{{"id":"t-s","status":"completed"}}}}}})
 "#
         ),
@@ -180,7 +180,9 @@ while True:
             EventoProvedor::Diff("+ teste".into()),
             EventoProvedor::Uso(agi_daemon::provedor::Uso {
                 tokens_entrada: 5,
-                tokens_saida: 2
+                tokens_saida: 2,
+                janela: Some(258_000),
+                cache: Some(3),
             }),
             EventoProvedor::TurnoConcluido,
         ]

@@ -321,6 +321,8 @@ impl Ator {
                         .send(EventoProvedor::Uso(super::Uso {
                             tokens_entrada,
                             tokens_saida,
+                            janela: p["tokenUsage"]["modelContextWindow"].as_u64(),
+                            cache: uso["cachedInputTokens"].as_u64(),
                         }))
                         .await;
                 }

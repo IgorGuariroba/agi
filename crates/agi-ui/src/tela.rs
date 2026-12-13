@@ -7,6 +7,7 @@ mod barra_lateral;
 mod entrada;
 mod lucide;
 mod projetos;
+mod superficies;
 use lucide::Icone;
 pub mod visual;
 use atualizacoes::Painel;
@@ -60,6 +61,9 @@ pub struct AppUi<T: TransporteDaemon> {
     caminho_atalhos: Option<PathBuf>,
     entrada: entrada::Entrada,
     projetos: projetos::Projetos,
+    superficies: superficies::Painel,
+    gaveta: superficies::terminal::Terminal,
+    gaveta_aberta: bool,
     barra_lateral: barra_lateral::BarraLateral,
     barra_lateral_visivel: bool,
     foco_pendente: Option<FocoPendente>,
@@ -82,6 +86,9 @@ impl<T: TransporteDaemon> AppUi<T> {
             caminho_atalhos,
             entrada: entrada::Entrada::default(),
             projetos: projetos::Projetos::default(),
+            superficies: superficies::Painel::default(),
+            gaveta: superficies::terminal::Terminal::default(),
+            gaveta_aberta: false,
             barra_lateral: barra_lateral::BarraLateral::default(),
             barra_lateral_visivel: true,
             foco_pendente: None,
@@ -230,9 +237,65 @@ impl<T: TransporteDaemon> AppUi<T> {
         }
 
         self.desenhar_barra_superior(ctx);
-        self.projetos.desenhar(ctx, &mut self.estado);
-        self.desenhar_compositor(ctx);
-        self.desenhar_painel_central(ctx);
+        let ampliado = self.desenhar_superficies(ctx);
+        let paralelo = self
+            .superficies
+            .paralelo(&self.estado)
+            .map(|t| (t.titulo_exibido(), t.turno_em_andamento()));
+        let acao = self.projetos.desenhar(
+            ctx,
+            &mut self.estado,
+            paralelo.as_ref(),
+            self.atalhos.combinacao(AcaoAtalho::AbrirExternamente),
+        );
+        match acao {
+            Some(projetos::Acao::Arquivos) => {
+                self.superficies.abrir_arquivos();
+                self.projetos.aberto = false;
+            }
+            Some(projetos::Acao::Diff) => {
+                self.superficies.abrir_diff();
+                self.projetos.aberto = false;
+            }
+            Some(projetos::Acao::Chat) => {
+                self.superficies.abrir_chat();
+                self.projetos.aberto = false;
+            }
+            Some(projetos::Acao::Script(cmd)) => {
+                self.gaveta.preencher(cmd);
+                self.gaveta_aberta = true;
+            }
+            None => {}
+        }
+        if !ampliado {
+            if self.gaveta_aberta {
+                egui::TopBottomPanel::bottom("gaveta_terminal")
+                    .resizable(true)
+                    .default_height(280.)
+                    .min_height(160.)
+                    .max_height((ctx.available_rect().height() * 0.65).max(160.))
+                    .show(ctx, |ui| {
+                        ui.horizontal(|ui| {
+                            Icone::Terminal.mostrar(ui);
+                            ui.strong("Terminal");
+                            if Icone::Limpar.botao(ui, "Ocultar terminal").clicked() {
+                                self.gaveta_aberta = false;
+                            }
+                        });
+                        let pasta = self
+                            .estado
+                            .thread_ativa()
+                            .and_then(|t| self.estado.projetos.iter().find(|p| p.id == t.projeto))
+                            .and_then(|p| p.caminho.clone())
+                            .or_else(|| std::env::current_dir().ok());
+                        if let Some(pasta) = pasta {
+                            self.gaveta.desenhar(ui, &pasta);
+                        }
+                    });
+            }
+            self.desenhar_compositor(ctx);
+            self.desenhar_painel_central(ctx);
+        }
         // Depois da tela: os cliques e edições deste quadro valem para a Fila
         // que o usuário estava vendo.
         self.despachar_filas(ctx);
@@ -284,11 +347,19 @@ impl<T: TransporteDaemon> AppUi<T> {
             return;
         }
 
+        let painel = self.superficies.tem_foco(ctx);
         let em_campo_texto = ctx.wants_keyboard_input();
-        if let Some(acao) = self
-            .atalhos
-            .consumir_acao(ctx, em_campo_texto, |acao| self.pode_executar_atalho(acao))
-        {
+        if let Some(acao) = self.atalhos.consumir_acao(ctx, em_campo_texto, |acao| {
+            (!painel
+                || matches!(
+                    acao,
+                    AcaoAtalho::Detalhes
+                        | AcaoAtalho::Gaveta
+                        | AcaoAtalho::Superficies
+                        | AcaoAtalho::AbrirExternamente
+                ))
+                && self.pode_executar_atalho(acao)
+        }) {
             self.executar_acao_atalho(acao);
         }
     }
@@ -324,10 +395,14 @@ impl<T: TransporteDaemon> AppUi<T> {
             AcaoAtalho::NovaThread
             | AcaoAtalho::FocarBusca
             | AcaoAtalho::AlternarBarraLateral
+            | AcaoAtalho::Detalhes
+            | AcaoAtalho::Gaveta
+            | AcaoAtalho::Superficies
             | AcaoAtalho::AbrirAtalhos => true,
             AcaoAtalho::ProximaThread | AcaoAtalho::ThreadAnterior => {
                 !self.estado.threads_filtradas().is_empty()
             }
+            AcaoAtalho::AbrirExternamente => projetos::pasta_ativa(&self.estado).is_some(),
             AcaoAtalho::VoltarThread => self.estado.pode_voltar(),
             AcaoAtalho::AvancarThread => self.estado.pode_avancar(),
         }
@@ -335,6 +410,22 @@ impl<T: TransporteDaemon> AppUi<T> {
 
     fn executar_acao_atalho(&mut self, acao: AcaoAtalho) {
         match acao {
+            AcaoAtalho::AbrirExternamente => {
+                if let Some(pasta) = projetos::pasta_ativa(&self.estado) {
+                    self.projetos.abrir_selecionado(pasta);
+                }
+            }
+            AcaoAtalho::Detalhes => {
+                self.projetos.aberto = !self.projetos.aberto;
+                self.superficies.aberto = false;
+            }
+            AcaoAtalho::Gaveta => {
+                self.gaveta_aberta = !self.gaveta_aberta;
+            }
+            AcaoAtalho::Superficies => {
+                self.superficies.aberto = !self.superficies.aberto;
+                self.projetos.aberto = false;
+            }
             AcaoAtalho::EnviarPedido => self.enviar_pedido_ativo(),
             AcaoAtalho::InterromperTurno => self.interromper_turno_ativo(),
             AcaoAtalho::AprovarPendente => self.decidir_aprovacao_ativa(Decisao::Aprovar),
@@ -396,6 +487,7 @@ impl<T: TransporteDaemon> AppUi<T> {
                 }
                 barra_lateral::AcaoBarra::AlternarAmbiente => {
                     self.projetos.aberto = !self.projetos.aberto;
+                    self.superficies.aberto = false;
                 }
                 barra_lateral::AcaoBarra::AbrirAtualizacoes => {
                     self.atualizacoes.aberta = true;
@@ -404,7 +496,7 @@ impl<T: TransporteDaemon> AppUi<T> {
                     self.transporte.reconectar_agora();
                 }
                 barra_lateral::AcaoBarra::ProjetoAberto => {
-                    self.projetos.aberto = true;
+                    self.projetos.aberto = !self.superficies.aberto;
                     self.foco_pendente = Some(FocoPendente::Compositor);
                 }
             }
@@ -520,6 +612,47 @@ impl<T: TransporteDaemon> AppUi<T> {
         }
     }
 
+    fn controles_paineis(&mut self, ui: &mut egui::Ui) {
+        ui.spacing_mut().item_spacing.x = 4.;
+        for (icone, nome, acao, ativo) in [
+            (
+                Icone::Ambiente,
+                "Superfícies",
+                AcaoAtalho::Superficies,
+                self.superficies.aberto,
+            ),
+            (
+                Icone::Gaveta,
+                "Gaveta do terminal",
+                AcaoAtalho::Gaveta,
+                self.gaveta_aberta,
+            ),
+            (
+                Icone::Resumo,
+                "Ambiente",
+                AcaoAtalho::Detalhes,
+                self.projetos.aberto,
+            ),
+        ] {
+            let r = ui.add(
+                egui::Button::image(icone.imagem(16.))
+                    .image_tint_follows_text_color(true)
+                    .selected(ativo)
+                    .frame_when_inactive(ativo)
+                    .min_size(egui::Vec2::splat(28.)),
+            );
+            visual::rotulo(&r, nome);
+            if r.on_hover_text(format!(
+                "{} ({})",
+                acao.rotulo(),
+                self.atalhos.combinacao(acao)
+            ))
+            .clicked()
+            {
+                self.executar_acao_atalho(acao);
+            }
+        }
+    }
     fn desenhar_barra_superior(&mut self, ctx: &egui::Context) {
         egui::TopBottomPanel::top("barra_superior")
             .exact_height(42.)
@@ -551,7 +684,7 @@ impl<T: TransporteDaemon> AppUi<T> {
                         barra_lateral::desenhar_selo_projeto(ui, &projeto_curto, 18.0, false);
                         ui.weak(&projeto_curto);
                         ui.weak("/");
-                        let largura = (ui.available_width() - 180.).max(40.);
+                        let largura = (ui.available_width() - 274.).max(40.);
                         ui.allocate_ui(egui::vec2(largura, 24.), |ui| {
                             ui.add(egui::Label::new(titulo_thread).truncate());
                         });
@@ -560,12 +693,7 @@ impl<T: TransporteDaemon> AppUi<T> {
                     }
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if Icone::Ambiente
-                            .controle(ui, "Ambiente", true, self.projetos.aberto)
-                            .clicked()
-                        {
-                            self.projetos.aberto = !self.projetos.aberto;
-                        }
+                        self.controles_paineis(ui);
                         if !self.barra_lateral_visivel {
                             if Icone::Configuracao.botao(ui, "Atalhos").clicked() {
                                 self.editor_atalhos.abrir(&self.atalhos);
@@ -574,23 +702,13 @@ impl<T: TransporteDaemon> AppUi<T> {
                                 self.atualizacoes.aberta = true;
                             }
                         }
-                        let texto_conexao = match &self.estado.conexao {
-                            EstadoConexao::Conectado => "Daemon: conectado".to_owned(),
-                            EstadoConexao::Conectando => "Daemon: conectando...".to_owned(),
-                            EstadoConexao::Reconectando { tentativa, .. } => {
-                                format!("Daemon: reconectando (tentativa {tentativa})")
-                            }
-                            EstadoConexao::ErroConfiguracao(_) => "Daemon: indisponível".to_owned(),
-                        };
-                        let status = if self.estado.conectado() {
-                            ui.visuals().hyperlink_color
-                        } else {
-                            ui.visuals().warn_fg_color
-                        };
-                        ui.colored_label(status, "●").on_hover_text(format!(
-                            "{texto_conexao} · seq {}",
-                            self.estado.ultima_seq.0
-                        ));
+                        if !self.estado.conectado() {
+                            ui.colored_label(ui.visuals().warn_fg_color, "●")
+                                .on_hover_text(format!(
+                                    "Daemon desconectado · seq {}",
+                                    self.estado.ultima_seq.0
+                                ));
+                        }
                         if !self.estado.conectado()
                             && !matches!(self.estado.conexao, EstadoConexao::ErroConfiguracao(_))
                             && ui.button("Reconectar").clicked()

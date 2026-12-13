@@ -152,6 +152,8 @@ pub enum EstadoTurno {
 #[derive(Debug, Clone, PartialEq)]
 pub struct TurnoUi {
     pub uso: Option<(u64, u64)>,
+    pub janela: Option<u64>,
+    pub cache: Option<u64>,
     pub diff: String,
     pub agente: Option<agi_protocolo::Agente>,
     pub numero: u64,
@@ -602,6 +604,18 @@ impl EstadoApp {
 
     /// Cria uma **Thread** local na barra lateral e a seleciona imediatamente.
     pub fn criar_thread_local(&mut self, projeto: Option<ProjetoId>) -> ThreadId {
+        let id = self.criar_thread_em_segundo_plano(projeto);
+        if self.thread_ativa.is_none()
+            && !self.rascunho_inicial.is_empty()
+            && let Some(nova) = self.threads.get_mut(&id)
+        {
+            nova.rascunho = std::mem::take(&mut self.rascunho_inicial);
+        }
+        self.registrar_selecao_historico(&id);
+        self.thread_ativa = Some(id.clone());
+        id
+    }
+    pub(crate) fn criar_thread_em_segundo_plano(&mut self, projeto: Option<ProjetoId>) -> ThreadId {
         let projeto_id = projeto.unwrap_or_else(ProjetoId::padrao);
         if !self.projetos.iter().any(|p| p.id == projeto_id) {
             let nome = projeto_id.0.clone();
@@ -621,14 +635,9 @@ impl EstadoApp {
                 break candidato;
             }
         };
-        let mut nova = EstadoThread::nova(id.clone(), projeto_id);
-        if self.thread_ativa.is_none() && !self.rascunho_inicial.is_empty() {
-            nova.rascunho = std::mem::take(&mut self.rascunho_inicial);
-        }
         self.ordem_threads.push(id.clone());
-        self.threads.insert(id.clone(), nova);
-        self.registrar_selecao_historico(&id);
-        self.thread_ativa = Some(id.clone());
+        self.threads
+            .insert(id.clone(), EstadoThread::nova(id.clone(), projeto_id));
         id
     }
 
@@ -1067,6 +1076,8 @@ impl EstadoApp {
             t.turno_iniciado_unix_s = Some(agora_unix_s());
             t.turnos.push(TurnoUi {
                 uso: None,
+                janela: None,
+                cache: None,
                 diff: String::new(),
                 agente,
                 numero: t.turnos.len() as u64 + 1,
@@ -1079,15 +1090,48 @@ impl EstadoApp {
             });
         }
     }
+    fn registrar_aprovacao(
+        &mut self,
+        thread_id: &ThreadId,
+        aprovacao: AprovacaoId,
+        ferramenta: String,
+        entrada: serde_json::Value,
+    ) {
+        if self.aprovacoes_conhecidas.contains_key(&aprovacao) {
+            return;
+        }
+        self.aprovacoes_conhecidas
+            .insert(aprovacao.clone(), thread_id.clone());
+        let decisao_enviada = self
+            .decisoes_em_voo
+            .get(&aprovacao.0)
+            .map(|(_, cmd, dec)| (cmd.clone(), *dec));
+        if let Some(t) = self.threads.get_mut(thread_id) {
+            let turno = turno_ativo_ou_novo(t);
+            turno.aprovacoes.push(AprovacaoUi {
+                id: aprovacao,
+                ferramenta,
+                entrada,
+                estado: EstadoAprovacao::Pendente { decisao_enviada },
+            });
+        }
+    }
     fn aplicar_corpo_evento(&mut self, thread_id: ThreadId, corpo: CorpoEvento) {
         match corpo {
             CorpoEvento::TurnoNoProjeto { destino, pedido } => {
                 self.iniciar_turno(&thread_id, Some((destino, pedido)));
             }
             CorpoEvento::TurnoIniciado => self.iniciar_turno(&thread_id, None),
-            CorpoEvento::Uso { entrada, saida } => {
+            CorpoEvento::Uso {
+                entrada,
+                saida,
+                janela,
+                cache,
+            } => {
                 if let Some(turno) = self.ultimo_turno(&thread_id) {
                     turno.uso = Some((entrada, saida));
+                    turno.janela = janela;
+                    turno.cache = cache;
                 }
             }
             CorpoEvento::Diff { texto } => {
@@ -1106,24 +1150,7 @@ impl EstadoApp {
                 ferramenta,
                 entrada,
             } => {
-                if self.aprovacoes_conhecidas.contains_key(&aprovacao) {
-                    return;
-                }
-                self.aprovacoes_conhecidas
-                    .insert(aprovacao.clone(), thread_id.clone());
-                let decisao_enviada = self
-                    .decisoes_em_voo
-                    .get(&aprovacao.0)
-                    .map(|(_, cmd, dec)| (cmd.clone(), *dec));
-                if let Some(t) = self.threads.get_mut(&thread_id) {
-                    let turno = turno_ativo_ou_novo(t);
-                    turno.aprovacoes.push(AprovacaoUi {
-                        id: aprovacao,
-                        ferramenta,
-                        entrada,
-                        estado: EstadoAprovacao::Pendente { decisao_enviada },
-                    });
-                }
+                self.registrar_aprovacao(&thread_id, aprovacao, ferramenta, entrada);
             }
             CorpoEvento::AprovacaoDecidida {
                 aprovacao,
@@ -1528,6 +1555,8 @@ fn turno_ativo_ou_novo(thread: &mut EstadoThread) -> &mut TurnoUi {
         let numero = thread.turnos.len() as u64 + 1;
         thread.turnos.push(TurnoUi {
             uso: None,
+            janela: None,
+            cache: None,
             diff: String::new(),
             agente: None,
             numero,
@@ -1802,6 +1831,8 @@ mod testes {
             CorpoEvento::Uso {
                 entrada: 120,
                 saida: 45,
+                janela: None,
+                cache: None,
             },
         ));
         estado.aplicar_evento(ev(4, "t2", CorpoEvento::TurnoIniciado));

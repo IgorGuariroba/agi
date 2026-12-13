@@ -38,6 +38,8 @@ pub struct PedidoTurno {
 pub struct Uso {
     pub tokens_entrada: u64,
     pub tokens_saida: u64,
+    pub janela: Option<u64>,
+    pub cache: Option<u64>,
 }
 
 /// Evento tipado emitido por um **Provedor** durante um **Turno** (ADR 0006).

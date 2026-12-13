@@ -1095,6 +1095,8 @@ fn ambiente_e_diff_reconstroem_dados_do_turno() {
             CorpoEvento::Uso {
                 entrada: 12,
                 saida: 7,
+                janela: None,
+                cache: None,
             },
         ),
         (4, CorpoEvento::TurnoConcluido),
@@ -1175,6 +1177,8 @@ fn barra_lateral_v2_historico_prateleiras_concluidas_e_uso() {
         CorpoEvento::Uso {
             entrada: 500,
             saida: 120,
+            janela: None,
+            cache: None,
         },
     ));
     h.run();
@@ -1407,4 +1411,132 @@ fn remover_anexo_da_fila_preserva_o_pedido() {
     assert!(t.fila_pausada);
     assert_eq!(t.fila[0].anexos.len(), 0);
     assert_eq!(t.fila[0].texto, "analise");
+}
+
+#[test]
+fn superficies_abrem_alternam_e_fecham_sem_perder_abas() {
+    let mut h = criar_harness();
+    h.get_by_label("Superfícies").click();
+    h.run();
+    h.get_by_label("Arquivos F").click();
+    h.run();
+    h.get_by_label("Abrir superfície").click();
+    h.run();
+    h.get_by_label("Diff D").click();
+    h.run();
+    h.get_by_label("Fechar Diff").click();
+    h.run();
+    h.get_by_label("Ampliar painel").click();
+    h.run();
+    h.get_by_label("Restaurar painel").click();
+    h.run();
+    h.get_by_label("Superfícies").click();
+    h.run();
+    assert!(h.query_by_label("Fechar Arquivos").is_none());
+    h.get_by_label("Superfícies").click();
+    h.run();
+    h.get_by_label("Fechar Arquivos").click();
+    h.run();
+    assert!(h.query_by_label("Abrir uma superfície").is_some());
+}
+
+#[test]
+fn superficies_chat_paralelo_preserva_conversa_e_rascunho() {
+    let mut h = criar_harness();
+    let principal = h.state_mut().estado_mut().criar_thread_local(None);
+    h.state_mut()
+        .estado_mut()
+        .threads
+        .get_mut(&principal)
+        .expect("principal")
+        .rascunho = "original".into();
+    h.run();
+    h.get_by_label("Superfícies").click();
+    h.run();
+    h.get_by_label("Chat paralelo S").click();
+    h.run();
+    let outra = h
+        .state()
+        .estado()
+        .ordem_threads
+        .last()
+        .expect("paralela")
+        .clone();
+    assert_ne!(principal, outra);
+    h.state_mut()
+        .estado_mut()
+        .threads
+        .get_mut(&outra)
+        .expect("paralela")
+        .rascunho = "segundo pedido".into();
+    h.run();
+    h.get_by_label("Enviar no chat paralelo").click();
+    h.run();
+    let estado = h.state().estado();
+    assert_eq!(estado.thread_ativa.as_ref(), Some(&principal));
+    assert_eq!(estado.threads[&principal].rascunho, "original");
+    assert_eq!(estado.threads[&outra].rascunho, "");
+    assert_eq!(
+        estado.threads[&outra]
+            .pedidos_aguardando_inicio
+            .front()
+            .map(String::as_str),
+        Some("segundo pedido")
+    );
+}
+
+#[test]
+fn superficies_atalho_do_seletor_abre_navegador() {
+    let mut h = criar_harness();
+    h.get_by_label("Superfícies").click();
+    h.run();
+    h.key_press(egui::Key::B);
+    h.run();
+    assert!(h.query_by_label("Fechar Navegador").is_some());
+}
+
+#[test]
+fn detalhes_e_gaveta_sao_independentes_do_painel_direito() {
+    let mut h = criar_harness();
+    h.key_press_modifiers(
+        egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
+        egui::Key::B,
+    );
+    h.run();
+    assert!(h.query_by_label("Linhagem").is_some());
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::J);
+    h.run_steps(5);
+    assert!(h.query_by_label("Ocultar terminal").is_some());
+    assert!(h.query_by_label("Linhagem").is_some());
+    h.get_by_label("Ocultar terminal").click();
+    h.run_steps(4);
+    assert!(h.query_by_label("Ocultar terminal").is_none());
+    h.key_press_modifiers(
+        egui::Modifiers::COMMAND | egui::Modifiers::ALT,
+        egui::Key::B,
+    );
+    h.run_steps(5);
+    assert!(h.query_by_label("Abrir uma superfície").is_some());
+    assert!(h.query_by_label("Linhagem").is_none());
+}
+
+#[test]
+fn seletor_de_aplicativos_move_atalho_para_a_escolha_atual() {
+    let mut h = criar_harness();
+    h.state_mut().estado_mut().abrir_projeto("/tmp".into());
+    h.run_steps(5);
+    h.get_by_label("Ambiente").click();
+    h.run_steps(5);
+    h.get_by_label("Escolher aplicativo").click();
+    h.run_steps(5);
+    assert!(h.query_by_label("Zed Ctrl+O").is_some());
+    h.get_by_label_contains("Arquivos").click();
+    h.run_steps(5);
+    assert!(h.query_by_label("Abrir no Arquivos").is_some());
+    h.get_by_label("Escolher aplicativo").click();
+    h.run_steps(5);
+    assert!(h.query_by_label("Arquivos Ctrl+O").is_some());
+    h.get_by_label_contains("Zed").click();
+    h.run_steps(5);
+    assert!(h.query_by_label("Abrir no Zed").is_some());
 }

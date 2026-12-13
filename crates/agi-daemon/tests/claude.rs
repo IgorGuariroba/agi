@@ -120,6 +120,8 @@ emit({{"type": "result", "subtype": "success", "is_error": False, "session_id": 
             EventoProvedor::Uso(Uso {
                 tokens_entrada: 12,
                 tokens_saida: 7,
+                janela: None,
+                cache: None,
             }),
             EventoProvedor::TurnoConcluido,
         ]

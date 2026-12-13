@@ -854,7 +854,7 @@ impl BarraLateral {
         fechar
     }
 
-    fn form_adicionar_projeto(
+    pub(super) fn form_adicionar_projeto(
         &mut self,
         ui: &mut egui::Ui,
         estado: &mut EstadoApp,
@@ -1781,7 +1781,7 @@ fn rotulo_canal_versao() -> &'static str {
     }
 }
 
-fn detectar_nome_ambiente() -> String {
+pub(super) fn detectar_nome_ambiente() -> String {
     if let Ok(conteudo) = std::fs::read_to_string("/etc/hostname") {
         let limpo = conteudo.trim();
         if !limpo.is_empty() {

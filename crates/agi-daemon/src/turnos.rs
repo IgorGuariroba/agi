@@ -973,6 +973,8 @@ async fn processar_evento_turno(ctx: &ContextoExecucao, ev: EventoProvedor) -> P
                 CorpoEvento::Uso {
                     entrada: uso.tokens_entrada,
                     saida: uso.tokens_saida,
+                    janela: uso.janela,
+                    cache: uso.cache,
                 },
             )
             .await;

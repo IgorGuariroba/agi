@@ -27,6 +27,7 @@ macro_rules! icones {
 }
 
 icones! {
+    Mundo => "globe", Terminal => "terminal", Arquivos => "files", Diff => "file-diff", Link => "link", Dispositivo => "smartphone", Bot => "bot", Chat => "messages-square", Expandir => "maximize-2", Restaurar => "minimize-2", Mais => "plus", Resumo => "square-menu", Gaveta => "panel-bottom", Publicar => "cloud-upload", MaisOpcoes => "ellipsis", Zed => "zed", Gerenciador => "folder-closed",
     Lateral => "panel-left", FecharLateral => "panel-left-close",
     Ambiente => "panel-right", Configuracao => "settings",
     Atualizar => "refresh-cw", Nova => "square-pen", Pasta => "folder-open",

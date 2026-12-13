@@ -875,6 +875,8 @@ fn extrair_uso(valor: &Value) -> Option<Uso> {
     Some(Uso {
         tokens_entrada: tokens_entrada.unwrap_or(0),
         tokens_saida: tokens_saida.unwrap_or(0),
+        janela: None,
+        cache: usage.get("cache_read_input_tokens").and_then(Value::as_u64),
     })
 }
 
