@@ -35,6 +35,7 @@ pub struct AppUi<T: TransporteDaemon> {
     estado: EstadoApp,
     transporte: T,
     atalhos: MapaAtalhos,
+    globais: MapaAtalhos,
     seletor: modelos::Seletor,
     configuracoes: configuracoes::Painel,
     entrada: entrada::Entrada,
@@ -85,6 +86,7 @@ impl<T: TransporteDaemon> AppUi<T> {
             configuracoes,
             estado,
             transporte,
+            globais: atalhos.clone(),
             atalhos,
             seletor,
             entrada: entrada::Entrada::default(),
@@ -253,6 +255,7 @@ impl<T: TransporteDaemon> AppUi<T> {
         }
         self.drenar(Some(ctx.input(|i| i.focused)));
         self.entrada.atualizar(ctx, &mut self.estado);
+        self.atualizar_atalhos();
         if !self.configuracoes.aberto {
             self.processar_atalhos(ctx);
         }
@@ -357,13 +360,27 @@ impl<T: TransporteDaemon> AppUi<T> {
                 ctx,
                 &mut self.estado,
                 &mut self.seletor,
-                &mut self.atalhos,
+                &mut self.globais,
             ) {
                 Some(configuracoes::Destino::Atualizacoes) => self.atualizacoes.aberta = true,
                 None => (),
             }
         }
         self.atualizacoes.desenhar(ctx, &self.estado);
+    }
+
+    fn atualizar_atalhos(&mut self) {
+        let projeto = self
+            .estado
+            .thread_ativa()
+            .map(|t| &t.projeto)
+            .or(self.estado.filtro_projeto.as_ref());
+        let escopo = self.estado.escopo(projeto);
+        self.atalhos = self
+            .estado
+            .preferencias
+            .atalhos(&self.globais, &escopo)
+            .unwrap_or_else(|_| self.globais.clone());
     }
 
     fn processar_atalhos(&mut self, ctx: &egui::Context) {

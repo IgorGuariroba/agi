@@ -717,10 +717,14 @@ impl EstadoApp {
     }
 
     pub(crate) fn padroes(&self, projeto: Option<&ProjetoId>) -> Padroes {
-        self.preferencias.resolver(&Escopo {
+        self.preferencias.resolver(&self.escopo(projeto))
+    }
+
+    pub(crate) fn escopo(&self, projeto: Option<&ProjetoId>) -> Escopo {
+        Escopo {
             projeto: Some(projeto.cloned().unwrap_or_else(ProjetoId::padrao).0),
             ambiente: Some(self.preferencias.ambiente.clone()),
-        })
+        }
     }
 
     fn limite_ativo(&self, agente: agi_protocolo::Agente) -> Option<(u64, String)> {

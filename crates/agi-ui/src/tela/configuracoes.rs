@@ -142,12 +142,13 @@ impl Painel {
                     if self.atalhos_abertos()
                         && Icone::Reabrir.botao(ui, "Restaurar padrões").clicked()
                     {
-                        self.editor.salvar(
+                        let resultado = app.preferencias.salvar_atalhos(
                             mapa,
                             self.arquivo_atalhos.as_deref(),
-                            MapaAtalhos::default(),
-                            "Padrões restaurados.",
+                            &self.escopo,
+                            None,
                         );
+                        self.editor.resultado(resultado, "Padrões restaurados.");
                     }
                     if matches!(self.pagina, "Geral" | "Aparência") {
                         let nome = if self.restaurar {
@@ -192,9 +193,19 @@ impl Painel {
         let foco = self.foco.take();
         ui.data_mut(|d| d.insert_temp(egui::Id::new("busca_configuracoes"), foco));
         match self.pagina {
-            "Atalhos de teclado" => self
-                .editor
-                .mostrar(ui, mapa, self.arquivo_atalhos.as_deref()),
+            "Atalhos de teclado" => {
+                ui.scope(|ui| {
+                    estilo_controles(ui);
+                    self.escopos(ui, app);
+                });
+                self.editor.mostrar(
+                    ui,
+                    mapa,
+                    self.arquivo_atalhos.as_deref(),
+                    &mut app.preferencias,
+                    &self.escopo,
+                );
+            }
             "Threads" => self.conteudo(ui, app, seletor),
             "Geral" => geral::mostrar(ui, app),
             "Aparência" => grupo(ui, "Interface", |ui| {

@@ -1,5 +1,6 @@
 use super::{Align, Icone, Layout, RichText, Ui, egui, estilo_controles, grupo, vec2, visual};
 use crate::atalhos::{AcaoAtalho as Acao, MapaAtalhos};
+use crate::preferencias::{Escopo, Preferencias};
 use Acao::{
     AbrirAtalhos, AbrirExternamente, AlternarBarraLateral, AprovarPendente, AvancarThread,
     Detalhes, EnviarPedido, FocarBusca, Gaveta, InterromperTurno, NovaThread, ProximaThread,
@@ -10,30 +11,45 @@ use std::path::Path;
 #[derive(Debug, Default)]
 pub(super) struct Editor {
     busca: String,
+    escopo: Escopo,
     focar: bool,
     edicao: Option<(Option<Acao>, String)>,
     aviso: Option<Result<&'static str, String>>,
 }
 
 impl Editor {
-    pub fn mostrar(&mut self, ui: &mut Ui, mapa: &mut MapaAtalhos, arquivo: Option<&Path>) {
-        ui.horizontal_wrapped(|ui| {
-            estilo_controles(ui);
-            for (prefixo, nome) in [
-                ("Aplicando configurações para", "Todos os projetos"),
-                ("em", "Todos os ambientes"),
-            ] {
-                ui.weak(prefixo);
-                ui.add_enabled(false, egui::Button::new(nome).min_size(vec2(178., 28.)))
-                    .on_disabled_hover_text("Os atalhos são globais neste dispositivo.");
+    pub fn mostrar(
+        &mut self,
+        ui: &mut Ui,
+        base: &mut MapaAtalhos,
+        arquivo: Option<&Path>,
+        prefs: &mut Preferencias,
+        escopo: &Escopo,
+    ) {
+        if &self.escopo != escopo {
+            self.escopo.clone_from(escopo);
+            self.edicao = None;
+            self.aviso = None;
+            self.focar = false;
+        }
+        let mapa = match prefs.atalhos(base, escopo) {
+            Ok(mapa) => mapa,
+            Err(e) => {
+                ui.colored_label(ui.visuals().error_fg_color, e.to_string());
+                return;
             }
-        });
+        };
         grupo(ui, "Atalhos de teclado", |ui| {
             ui.scope(|ui| {
                 estilo_controles(ui);
-                self.barra(ui, mapa);
+                self.barra(ui, &mapa);
             });
-            self.editar(ui, mapa, arquivo);
+            if let Some(novo) = self.editar(ui, &mapa) {
+                self.resultado(
+                    prefs.salvar_atalhos(base, arquivo, escopo, Some(novo)),
+                    "Atalhos aplicados.",
+                );
+            }
             if let Some(aviso) = &self.aviso {
                 match aviso {
                     Ok(msg) => {
@@ -45,6 +61,10 @@ impl Editor {
                 }
             }
         });
+        self.lista(ui, &mapa);
+    }
+
+    fn lista(&mut self, ui: &mut Ui, mapa: &MapaAtalhos) {
         let filtro = self.busca.trim().to_lowercase();
         let mut encontrou = false;
 
@@ -167,7 +187,7 @@ impl Editor {
         });
     }
 
-    fn editar(&mut self, ui: &mut Ui, mapa: &mut MapaAtalhos, arquivo: Option<&Path>) {
+    fn editar(&mut self, ui: &mut Ui, mapa: &MapaAtalhos) -> Option<MapaAtalhos> {
         let mut aplicar = false;
         let mut cancelar = false;
         if let Some((acao, texto)) = &mut self.edicao {
@@ -207,31 +227,18 @@ impl Editor {
                 MapaAtalhos::carregar_json(texto)
             };
             match candidato {
-                Ok(novo) => self.salvar(mapa, arquivo, novo, "Atalhos aplicados."),
+                Ok(novo) => return Some(novo),
                 Err(e) => self.aviso = Some(Err(e.to_string())),
             }
         }
+        None
     }
 
-    pub fn salvar(
-        &mut self,
-        mapa: &mut MapaAtalhos,
-        arquivo: Option<&Path>,
-        novo: MapaAtalhos,
-        msg: &'static str,
-    ) {
-        if let Some(p) = arquivo
-            && let Err(e) = novo.salvar_arquivo(p)
-        {
-            self.aviso = Some(Err(format!(
-                "Falha ao salvar atalhos em {}. {e}",
-                p.display()
-            )));
-            return;
+    pub fn resultado(&mut self, resultado: Result<(), String>, msg: &'static str) {
+        if resultado.is_ok() {
+            self.edicao = None;
         }
-        *mapa = novo;
-        self.edicao = None;
-        self.aviso = Some(Ok(msg));
+        self.aviso = Some(resultado.map(|()| msg));
     }
 }
 

@@ -1,6 +1,8 @@
 //! Preferências de novas Threads. Uma substituição só altera os campos definidos.
+use crate::atalhos::{AcaoAtalho, ErroAtalho, MapaAtalhos};
 use agi_protocolo::{Agente, Esforco, Permissao};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::{
     io,
     path::{Path, PathBuf},
@@ -24,6 +26,8 @@ pub(crate) struct Escopo {
 #[serde(default)]
 pub(crate) struct Ajustes {
     pub escopo: Escopo,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub atalhos: BTreeMap<AcaoAtalho, String>,
     pub principal: Option<Escolha>,
     pub alternativo: Option<Escolha>,
     pub permissao: Option<Permissao>,
@@ -36,6 +40,7 @@ pub(crate) struct Padroes {
     pub alternativo: Escolha,
     pub permissao: Permissao,
     pub pasta: String,
+    atalhos: BTreeMap<AcaoAtalho, String>,
 }
 
 impl Default for Padroes {
@@ -53,6 +58,7 @@ impl Default for Padroes {
             },
             permissao: Permissao::Padrao,
             pasta: String::new(),
+            atalhos: BTreeMap::new(),
         }
     }
 }
@@ -108,6 +114,7 @@ impl Preferencias {
                 {
                     continue;
                 }
+                padroes.atalhos.extend(regra.atalhos.clone());
                 if let Some(v) = &regra.principal {
                     padroes.principal.clone_from(v);
                 }
@@ -124,6 +131,86 @@ impl Preferencias {
         }
         padroes
     }
+    pub fn atalhos(&self, base: &MapaAtalhos, escopo: &Escopo) -> Result<MapaAtalhos, ErroAtalho> {
+        let mut mapa = base.clone();
+        let entradas = self.resolver(escopo).atalhos;
+        if !entradas.is_empty() {
+            mapa.aplicar_lote(&entradas.into_iter().collect::<Vec<_>>())?;
+        }
+        Ok(mapa)
+    }
+
+    // Validar também interseções sem regra própria, antes de publicar qualquer mudança.
+    fn validar_atalhos(&self, base: &MapaAtalhos) -> Result<(), String> {
+        let mut projetos = std::collections::BTreeSet::from([None]);
+        let mut ambientes = std::collections::BTreeSet::from([None]);
+        for r in self.regras.iter().filter(|r| !r.atalhos.is_empty()) {
+            projetos.insert(r.escopo.projeto.clone());
+            ambientes.insert(r.escopo.ambiente.clone());
+        }
+        for projeto in projetos {
+            for ambiente in &ambientes {
+                let e = Escopo {
+                    projeto: projeto.clone(),
+                    ambiente: ambiente.clone(),
+                };
+                self.atalhos(base, &e).map_err(|erro| {
+                    format!(
+                        "{} · {} · {erro}",
+                        projeto.as_deref().unwrap_or("Todos os projetos"),
+                        ambiente.as_deref().unwrap_or("Todos os ambientes")
+                    )
+                })?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn salvar_atalhos(
+        &mut self,
+        base: &mut MapaAtalhos,
+        arquivo: Option<&Path>,
+        escopo: &Escopo,
+        novo: Option<MapaAtalhos>,
+    ) -> Result<(), String> {
+        if escopo == &Escopo::default() {
+            let candidato = novo.unwrap_or_default();
+            self.validar_atalhos(&candidato)?;
+            if let Some(p) = arquivo {
+                candidato
+                    .salvar_arquivo(p)
+                    .map_err(|e| format!("Falha ao salvar atalhos em {}. {e}", p.display()))?;
+            }
+            *base = candidato;
+            return Ok(());
+        }
+        let mut ajustes = self.ajustes(escopo);
+        ajustes.atalhos.clear();
+        let mut candidato = Self {
+            regras: self.regras.clone(),
+            ..Self::default()
+        };
+        candidato.salvar(ajustes.clone());
+        if let Some(novo) = novo {
+            let herdado = candidato.resolver(escopo).atalhos;
+            for acao in AcaoAtalho::TODAS {
+                let valor = novo.combinacao(acao).to_string();
+                if valor
+                    != herdado
+                        .get(&acao)
+                        .cloned()
+                        .unwrap_or_else(|| base.combinacao(acao).to_string())
+                {
+                    ajustes.atalhos.insert(acao, valor);
+                }
+            }
+            candidato.salvar(ajustes.clone());
+        }
+        candidato.validar_atalhos(base)?;
+        self.salvar(ajustes);
+        self.erro.clone().map_or(Ok(()), Err)
+    }
+
     pub fn salvar(&mut self, ajustes: Ajustes) {
         let mut regras = self.regras.clone();
         regras.retain(|r| r.escopo != ajustes.escopo);
@@ -131,6 +218,7 @@ impl Preferencias {
             || ajustes.alternativo.is_some()
             || ajustes.permissao.is_some()
             || ajustes.pasta.is_some()
+            || !ajustes.atalhos.is_empty()
         {
             regras.push(ajustes);
         }
@@ -159,6 +247,67 @@ mod testes {
     use super::*;
     use crate::estado::EstadoApp;
     use agi_protocolo::{CorpoEvento, Destino, Evento, Sequencia, ThreadId};
+
+    #[test]
+    fn atalhos_por_escopo_herdam_validam_e_restauram() {
+        use AcaoAtalho::{FocarBusca, NovaThread};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("atalhos.json");
+        let abrir = || Preferencias::carregar(Some(&path), "pc".into());
+        let mut prefs = abrir();
+        let mut base = MapaAtalhos::default();
+        let pc = Escopo {
+            projeto: None,
+            ambiente: Some("pc".into()),
+        };
+        let projeto = Escopo {
+            projeto: Some("agi".into()),
+            ambiente: None,
+        };
+        let ambos = Escopo {
+            projeto: projeto.projeto.clone(),
+            ambiente: pc.ambiente.clone(),
+        };
+        let mudar = |mut mapa: MapaAtalhos, acao, tecla: &str| {
+            mapa.aplicar_lote(&[(acao, tecla.to_owned())]).unwrap();
+            Some(mapa)
+        };
+        let ambiente = mudar(base.clone(), NovaThread, "Ctrl+Y");
+        prefs
+            .salvar_atalhos(&mut base, None, &pc, ambiente)
+            .unwrap();
+        let conflito = mudar(base.clone(), FocarBusca, "Ctrl+Y");
+        assert!(
+            prefs
+                .salvar_atalhos(&mut base, None, &projeto, conflito)
+                .is_err()
+        );
+        let local = mudar(base.clone(), NovaThread, "Ctrl+I");
+        prefs
+            .salvar_atalhos(&mut base, None, &projeto, local)
+            .unwrap();
+        let conjunto = mudar(prefs.atalhos(&base, &ambos).unwrap(), NovaThread, "Ctrl+Q");
+        prefs
+            .salvar_atalhos(&mut base, None, &ambos, conjunto)
+            .unwrap();
+        let tecla = |prefs: &Preferencias, base: &MapaAtalhos, e: &Escopo| {
+            prefs
+                .atalhos(base, e)
+                .unwrap()
+                .combinacao(NovaThread)
+                .to_string()
+        };
+        let mut prefs = abrir();
+        assert_eq!(tecla(&prefs, &base, &ambos), "Ctrl+Q");
+        assert_eq!(tecla(&prefs, &base, &pc), "Ctrl+Y");
+        assert_eq!(tecla(&prefs, &base, &Escopo::default()), "Ctrl+N");
+        prefs.salvar_atalhos(&mut base, None, &ambos, None).unwrap();
+        assert_eq!(tecla(&abrir(), &base, &ambos), "Ctrl+I");
+        prefs
+            .salvar_atalhos(&mut base, None, &projeto, None)
+            .unwrap();
+        assert_eq!(tecla(&abrir(), &base, &ambos), "Ctrl+Y");
+    }
 
     #[test]
     fn heranca_por_campo_e_restauracao_sobrevivem_ao_reinicio() {
