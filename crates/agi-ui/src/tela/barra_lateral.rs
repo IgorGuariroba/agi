@@ -137,6 +137,9 @@ struct PreviaCartao {
 }
 
 impl BarraLateral {
+    pub(super) fn alternar_uso(&mut self) {
+        self.alternar_popover(PopoverBarra::Uso);
+    }
     fn alternar_popover(&mut self, alvo: PopoverBarra) {
         self.popover = if self.popover == Some(alvo) {
             None

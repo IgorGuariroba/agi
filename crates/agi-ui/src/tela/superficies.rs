@@ -56,6 +56,7 @@ pub(super) struct Painel {
     ampliado: bool,
     area: Option<egui::Rect>,
     abas: Vec<Aba>,
+    fechadas: Vec<Aba>,
     ativa: Option<Aba>,
     pasta: Option<PathBuf>,
     arquivos: arquivos::Explorador,
@@ -84,6 +85,7 @@ impl Painel {
             return;
         };
         self.abas.remove(i);
+        self.fechadas.push(aba);
         if self.ativa == Some(aba) {
             self.ativa = self.abas.get(i).or(self.abas.last()).copied();
         }
@@ -326,6 +328,39 @@ impl<T: TransporteDaemon> AppUi<T> {
 }
 
 impl Painel {
+    pub(super) fn alternar(&mut self, acao: crate::atalhos::AcaoAtalho) {
+        use crate::atalhos::AcaoAtalho as A;
+        match acao {
+            A::Ampliar => self.ampliado = !self.ampliado,
+            A::NovoPainel => self.ativa = None,
+            A::FecharPainel => {
+                if let Some(aba) = self.ativa {
+                    self.fechar(aba);
+                    self.aberto = !self.abas.is_empty();
+                } else {
+                    self.aberto = false;
+                }
+            }
+            A::Reabrir => {
+                if let Some(aba) = self.fechadas.pop() {
+                    self.aberto = true;
+                    self.abrir(aba);
+                }
+            }
+            A::Arquivos | A::Navegador | A::Diff => {
+                let aba = match acao {
+                    A::Arquivos => Arquivos,
+                    A::Navegador => Web,
+                    _ => Diff,
+                };
+                self.aberto = !self.aberto || self.ativa != Some(aba);
+                if self.aberto {
+                    self.abrir(aba);
+                }
+            }
+            _ => {}
+        }
+    }
     pub(super) fn abrir_arquivos(&mut self) {
         self.aberto = true;
         self.abrir(Arquivos);

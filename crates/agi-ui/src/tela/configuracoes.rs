@@ -274,7 +274,7 @@ impl Painel {
                 .iter()
                 .find(|p| Some(&p.id.0) == self.escopo.projeto.as_ref())
                 .map_or("Todos os projetos", |p| p.nome.as_str());
-            egui::ComboBox::from_id_salt("projetos")
+            let projeto = egui::ComboBox::from_id_salt("projetos")
                 .selected_text(nome)
                 .width(178.)
                 .show_ui(ui, |ui| {
@@ -288,8 +288,9 @@ impl Painel {
                         .on_hover_text(&p.id.0);
                     }
                 });
+            visual::rotulo(&projeto.response, "Projeto das configurações");
             ui.weak("em");
-            egui::ComboBox::from_id_salt("ambientes")
+            let ambiente = egui::ComboBox::from_id_salt("ambientes")
                 .selected_text(
                     self.escopo
                         .ambiente
@@ -306,6 +307,7 @@ impl Painel {
                         ambiente,
                     );
                 });
+            visual::rotulo(&ambiente.response, "Ambiente das configurações");
         });
         if antes != self.escopo {
             self.confirmar_total = false;

@@ -578,7 +578,7 @@ fn atalhos_integrados_mantem_navegacao_e_filtram_por_teclas() {
     h.get_by_role_and_label(Role::TextInput, "Pesquisar atalhos de teclado")
         .type_text("ctrl+k");
     h.run();
-    assert!(h.query_by_label("Editar Buscar na barra lateral").is_some());
+    assert!(h.query_by_label("Editar Paleta de comandos").is_some());
     assert!(h.query_by_label("Editar Voltar no histórico").is_none());
     h.get_by_label("Geral").click();
     h.run();
@@ -643,7 +643,7 @@ fn atalhos_padrao_e_reconfiguracao_nas_configuracoes() {
         Some(Comando::Interromper { thread, .. }) if thread == &tid
     ));
 
-    // Ctrl+Shift+A aprova pendência ativa.
+    // Ctrl+Shift+Y aprova pendência ativa.
     harness.state_mut().transporte_mut().empurrar_evento(ev(
         2,
         &tid.0,
@@ -652,7 +652,7 @@ fn atalhos_padrao_e_reconfiguracao_nas_configuracoes() {
     harness.run();
     harness.key_press_modifiers(
         egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
-        egui::Key::A,
+        egui::Key::Y,
     );
     harness.run();
     assert!(matches!(
@@ -678,8 +678,8 @@ fn atalhos_padrao_e_reconfiguracao_nas_configuracoes() {
             .is_some()
     );
 
-    // Reconfigura Nova Thread para Ctrl+Shift+N.
-    editar_atalho(&mut harness, rotulo_nova, "Ctrl+Shift+N");
+    // Reconfigura Nova Thread para Ctrl+Shift+I.
+    editar_atalho(&mut harness, rotulo_nova, "Ctrl+Shift+I");
     assert!(harness.query_by_label("Atalhos aplicados.").is_some());
 
     harness.get_by_label("Fechar configurações").click();
@@ -693,7 +693,7 @@ fn atalhos_padrao_e_reconfiguracao_nas_configuracoes() {
 
     harness.key_press_modifiers(
         egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
-        egui::Key::N,
+        egui::Key::I,
     );
     harness.run();
     assert_eq!(harness.state().estado().ordem_threads.len(), antes + 1);
@@ -739,12 +739,12 @@ fn atalhos_persistem_ao_reabrir_e_restaurar_padroes() {
     janela.run();
     janela.get_by_label("Atalhos de teclado").click();
     janela.run();
-    editar_atalho(&mut janela, AcaoAtalho::NovaThread.rotulo(), "Ctrl+Shift+N");
+    editar_atalho(&mut janela, AcaoAtalho::NovaThread.rotulo(), "Ctrl+Shift+I");
     drop(janela);
     let mut janela = abrir();
     janela.key_press_modifiers(
         egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
-        egui::Key::N,
+        egui::Key::I,
     );
     janela.run();
     assert_eq!(janela.state().estado().ordem_threads.len(), 1);
@@ -1798,4 +1798,91 @@ fn engrenagem_abre_geral_e_busca_navega_para_threads() {
     h.get_by_label("Configurações").click();
     h.run();
     assert!(h.query_by_label("Notificações").is_some());
+}
+
+#[test]
+fn atalhos_de_paineis_e_modelos_respeitam_o_foco() {
+    use egui::{Key, Modifiers as M};
+    let mut h = criar_harness();
+    let cmd = M::COMMAND;
+    let shift = cmd | M::SHIFT;
+    h.key_press_modifiers(cmd, Key::K);
+    h.run();
+    assert!(h.query_by_label("Pesquisar comandos").is_some());
+    h.key_press(Key::Escape);
+    h.run();
+    assert!(h.query_by_label("Pesquisar comandos").is_none());
+    h.key_press_modifiers(shift, Key::M);
+    h.run();
+    assert!(h.query_by_label("Pesquisar modelos").is_some());
+    h.key_press_modifiers(shift, Key::ArrowUp);
+    h.run();
+    assert!(h.query_by_label("sonnet").is_some());
+    h.key_press_modifiers(cmd, Key::Num2);
+    h.run();
+    assert_eq!(h.state().estado().modelo, "sonnet");
+    h.key_press_modifiers(shift, Key::A);
+    h.run();
+    assert!(h.query_by_label("Editar projeto").is_some());
+    h.key_press(Key::Escape);
+    h.run();
+    h.key_press_modifiers(cmd, Key::D);
+    h.run();
+    assert!(h.query_by_label("Fechar Diff").is_some());
+    h.key_press_modifiers(cmd, Key::W);
+    h.run();
+    assert!(h.query_by_label("Fechar Diff").is_none());
+    h.key_press_modifiers(shift, Key::T);
+    h.run();
+    assert!(h.query_by_label("Fechar Diff").is_some());
+}
+
+#[test]
+fn troca_de_projeto_muda_atalhos_sem_afetar_as_outras_threads() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = AppUi::new(
+        TransporteMemoria::new(true),
+        MapaAtalhos::default(),
+        Some(dir.path().join("atalhos.json")),
+    );
+    let projeto = ProjetoId("api".into());
+    app.estado_mut().registrar_projeto(ProjetoResumo {
+        id: projeto.clone(),
+        nome: "Backend".into(),
+        caminho: None,
+    });
+    let outra = app.estado_mut().criar_thread_local(None);
+    let local = app.estado_mut().criar_thread_local(Some(projeto));
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1120., 720.))
+        .build_state(|ctx, app| app.desenhar(ctx), app);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Comma);
+    h.run();
+    h.get_by_label("Projeto das configurações").click();
+    h.run();
+    h.get_all_by_label("Backend").last().unwrap().click();
+    h.run();
+    editar_atalho(&mut h, AcaoAtalho::NovaThread.rotulo(), "Ctrl+I");
+    h.get_by_label("Fechar configurações").click();
+    h.run();
+    assert_eq!(
+        h.state()
+            .atalhos()
+            .combinacao(AcaoAtalho::NovaThread)
+            .to_string(),
+        "Ctrl+I"
+    );
+    h.state_mut().estado_mut().selecionar_thread(&outra);
+    h.run();
+    assert_eq!(
+        h.state()
+            .atalhos()
+            .combinacao(AcaoAtalho::NovaThread)
+            .to_string(),
+        "Ctrl+N"
+    );
+    h.state_mut().estado_mut().selecionar_thread(&local);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::I);
+    h.run();
+    assert_eq!(h.state().estado().threads.len(), 3);
 }

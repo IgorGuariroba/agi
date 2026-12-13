@@ -32,11 +32,36 @@ pub enum AcaoAtalho {
     VoltarThread,
     AvancarThread,
     AbrirAtalhos,
+    Modelos,
+    Modo,
+    Esforco,
+    Uso,
+    Arquivos,
+    Diff,
+    Navegador,
+    Ampliar,
+    NovoPainel,
+    FecharPainel,
+    Reabrir,
+    NovaLocal,
+    NovaAlternativa,
+    SemProjeto,
+    Concluir,
+    CopiarReferencia,
+    Ir1,
+    Ir2,
+    Ir3,
+    Ir4,
+    Ir5,
+    Ir6,
+    Ir7,
+    Ir8,
+    Ir9,
 }
 
 impl AcaoAtalho {
     /// Todas as ações suportadas, em ordem fixa para exibição e edição.
-    pub const TODAS: [Self; 16] = [
+    pub const TODAS: [Self; 41] = [
         Self::EnviarPedido,
         Self::InterromperTurno,
         Self::AprovarPendente,
@@ -53,6 +78,31 @@ impl AcaoAtalho {
         Self::VoltarThread,
         Self::AvancarThread,
         Self::AbrirAtalhos,
+        Self::Modelos,
+        Self::Modo,
+        Self::Esforco,
+        Self::Uso,
+        Self::Arquivos,
+        Self::Diff,
+        Self::Navegador,
+        Self::Ampliar,
+        Self::NovoPainel,
+        Self::FecharPainel,
+        Self::Reabrir,
+        Self::NovaLocal,
+        Self::NovaAlternativa,
+        Self::SemProjeto,
+        Self::Concluir,
+        Self::CopiarReferencia,
+        Self::Ir1,
+        Self::Ir2,
+        Self::Ir3,
+        Self::Ir4,
+        Self::Ir5,
+        Self::Ir6,
+        Self::Ir7,
+        Self::Ir8,
+        Self::Ir9,
     ];
 
     /// Rótulo legível exibido na interface.
@@ -64,7 +114,7 @@ impl AcaoAtalho {
             Self::AprovarPendente => "Aprovar pendência ativa",
             Self::RecusarPendente => "Recusar pendência ativa",
             Self::NovaThread => "Nova Thread",
-            Self::FocarBusca => "Buscar na barra lateral",
+            Self::FocarBusca => "Paleta de comandos",
             Self::AlternarBarraLateral => "Mostrar ou ocultar barra lateral",
             Self::Detalhes => "Alternar detalhes da thread",
             Self::Gaveta => "Alternar gaveta do terminal",
@@ -75,6 +125,31 @@ impl AcaoAtalho {
             Self::VoltarThread => "Voltar no histórico",
             Self::AvancarThread => "Avançar no histórico",
             Self::AbrirAtalhos => "Abrir atalhos",
+            Self::Modelos => "Selecionar modelo",
+            Self::Modo => "Selecionar modo de acesso",
+            Self::Esforco => "Selecionar esforço",
+            Self::Uso => "Abrir uso",
+            Self::Arquivos => "Abrir arquivos",
+            Self::Diff => "Alternar diff",
+            Self::Navegador => "Alternar navegador",
+            Self::Ampliar => "Maximizar ou restaurar painel direito",
+            Self::NovoPainel => "Nova aba do painel direito",
+            Self::FecharPainel => "Fechar aba do painel direito",
+            Self::Reabrir => "Reabrir última aba fechada",
+            Self::NovaLocal => "Nova conversa local",
+            Self::NovaAlternativa => "Nova conversa no projeto",
+            Self::SemProjeto => "Nova conversa sem projeto",
+            Self::Concluir => "Concluir thread",
+            Self::CopiarReferencia => "Copiar referência da thread",
+            Self::Ir1 => "Ir para a thread 1",
+            Self::Ir2 => "Ir para a thread 2",
+            Self::Ir3 => "Ir para a thread 3",
+            Self::Ir4 => "Ir para a thread 4",
+            Self::Ir5 => "Ir para a thread 5",
+            Self::Ir6 => "Ir para a thread 6",
+            Self::Ir7 => "Ir para a thread 7",
+            Self::Ir8 => "Ir para a thread 8",
+            Self::Ir9 => "Ir para a thread 9",
         }
     }
 
@@ -84,7 +159,7 @@ impl AcaoAtalho {
         match self {
             Self::EnviarPedido => CombinacaoTeclas::ctrl(TeclaAtalho::Enter),
             Self::InterromperTurno => CombinacaoTeclas::simples(TeclaAtalho::Escape),
-            Self::AprovarPendente => CombinacaoTeclas::ctrl_shift(TeclaAtalho::A),
+            Self::AprovarPendente => CombinacaoTeclas::ctrl_shift(TeclaAtalho::Y),
             Self::RecusarPendente => CombinacaoTeclas::ctrl_shift(TeclaAtalho::R),
             Self::NovaThread => CombinacaoTeclas::ctrl(TeclaAtalho::N),
             Self::FocarBusca => CombinacaoTeclas::ctrl(TeclaAtalho::K),
@@ -96,10 +171,41 @@ impl AcaoAtalho {
                 alt: true,
                 ..CombinacaoTeclas::ctrl(TeclaAtalho::B)
             },
-            Self::ProximaThread => CombinacaoTeclas::alt(TeclaAtalho::ArrowDown),
-            Self::ThreadAnterior => CombinacaoTeclas::alt(TeclaAtalho::ArrowUp),
+            Self::ProximaThread => CombinacaoTeclas::ctrl_shift(TeclaAtalho::BracketRight),
+            Self::ThreadAnterior => CombinacaoTeclas::ctrl_shift(TeclaAtalho::BracketLeft),
             Self::VoltarThread => CombinacaoTeclas::ctrl(TeclaAtalho::BracketLeft),
             Self::AvancarThread => CombinacaoTeclas::ctrl(TeclaAtalho::BracketRight),
+            Self::Modelos => CombinacaoTeclas::ctrl_shift(TeclaAtalho::M),
+            Self::Modo => CombinacaoTeclas::ctrl_shift(TeclaAtalho::A),
+            Self::Esforco => CombinacaoTeclas::ctrl_shift(TeclaAtalho::E),
+            Self::Uso => CombinacaoTeclas::ctrl(TeclaAtalho::U),
+            Self::Arquivos => CombinacaoTeclas::ctrl(TeclaAtalho::P),
+            Self::Diff => CombinacaoTeclas::ctrl(TeclaAtalho::D),
+            Self::Navegador => CombinacaoTeclas::ctrl_shift(TeclaAtalho::J),
+            Self::Ampliar => CombinacaoTeclas {
+                alt: true,
+                ..CombinacaoTeclas::ctrl(TeclaAtalho::E)
+            },
+            Self::NovoPainel => CombinacaoTeclas::ctrl(TeclaAtalho::T),
+            Self::FecharPainel => CombinacaoTeclas::ctrl(TeclaAtalho::W),
+            Self::Reabrir => CombinacaoTeclas::ctrl_shift(TeclaAtalho::T),
+            Self::NovaLocal => CombinacaoTeclas::ctrl_shift(TeclaAtalho::N),
+            Self::NovaAlternativa => CombinacaoTeclas::ctrl_shift(TeclaAtalho::O),
+            Self::SemProjeto => CombinacaoTeclas {
+                alt: true,
+                ..CombinacaoTeclas::ctrl(TeclaAtalho::N)
+            },
+            Self::Concluir => CombinacaoTeclas::ctrl_shift(TeclaAtalho::S),
+            Self::CopiarReferencia => CombinacaoTeclas::ctrl_shift(TeclaAtalho::C),
+            Self::Ir1 => CombinacaoTeclas::ctrl(TeclaAtalho::Num1),
+            Self::Ir2 => CombinacaoTeclas::ctrl(TeclaAtalho::Num2),
+            Self::Ir3 => CombinacaoTeclas::ctrl(TeclaAtalho::Num3),
+            Self::Ir4 => CombinacaoTeclas::ctrl(TeclaAtalho::Num4),
+            Self::Ir5 => CombinacaoTeclas::ctrl(TeclaAtalho::Num5),
+            Self::Ir6 => CombinacaoTeclas::ctrl(TeclaAtalho::Num6),
+            Self::Ir7 => CombinacaoTeclas::ctrl(TeclaAtalho::Num7),
+            Self::Ir8 => CombinacaoTeclas::ctrl(TeclaAtalho::Num8),
+            Self::Ir9 => CombinacaoTeclas::ctrl(TeclaAtalho::Num9),
             Self::AbrirAtalhos => CombinacaoTeclas::ctrl(TeclaAtalho::Comma),
         }
     }
@@ -841,8 +947,8 @@ mod testes {
         // Conflito parcial não altera nada no mapa.
         let err = mapa
             .aplicar_lote(&[
-                (AcaoAtalho::NovaThread, "Ctrl+Shift+N".into()),
-                (AcaoAtalho::FocarBusca, "Ctrl+Shift+N".into()),
+                (AcaoAtalho::NovaThread, "Ctrl+Shift+I".into()),
+                (AcaoAtalho::FocarBusca, "Ctrl+Shift+I".into()),
             ])
             .expect_err("duplicata no lote deve falhar");
         assert!(matches!(err, ErroAtalho::Conflito { .. }));
@@ -866,11 +972,11 @@ mod testes {
 
     #[test]
     fn json_faz_merge_sobre_padroes_e_persiste_em_disco() {
-        let carregado = MapaAtalhos::carregar_json(r#"{"nova_thread":"Ctrl+Shift+N"}"#)
+        let carregado = MapaAtalhos::carregar_json(r#"{"nova_thread":"Ctrl+Shift+I"}"#)
             .expect("carregar json parcial");
         assert_eq!(
             carregado.combinacao(AcaoAtalho::NovaThread).to_string(),
-            "Ctrl+Shift+N"
+            "Ctrl+Shift+I"
         );
         assert_eq!(
             carregado.combinacao(AcaoAtalho::EnviarPedido).to_string(),

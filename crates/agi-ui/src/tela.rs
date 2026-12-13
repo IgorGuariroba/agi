@@ -7,6 +7,7 @@ mod configuracoes;
 mod entrada;
 mod lucide;
 mod modelos;
+mod paleta;
 mod projetos;
 mod superficies;
 use lucide::Icone;
@@ -36,6 +37,7 @@ pub struct AppUi<T: TransporteDaemon> {
     transporte: T,
     atalhos: MapaAtalhos,
     globais: MapaAtalhos,
+    paleta: Option<String>,
     seletor: modelos::Seletor,
     configuracoes: configuracoes::Painel,
     entrada: entrada::Entrada,
@@ -87,6 +89,7 @@ impl<T: TransporteDaemon> AppUi<T> {
             estado,
             transporte,
             globais: atalhos.clone(),
+            paleta: None,
             atalhos,
             seletor,
             entrada: entrada::Entrada::default(),
@@ -256,7 +259,7 @@ impl<T: TransporteDaemon> AppUi<T> {
         self.drenar(Some(ctx.input(|i| i.focused)));
         self.entrada.atualizar(ctx, &mut self.estado);
         self.atualizar_atalhos();
-        if !self.configuracoes.aberto {
+        if !self.configuracoes.aberto && self.paleta.is_none() {
             self.processar_atalhos(ctx);
         }
 
@@ -353,6 +356,7 @@ impl<T: TransporteDaemon> AppUi<T> {
         }
         // Inclui a edição do compositor deste quadro na decisão de reinício.
         self.desenhar_configuracoes(ctx);
+        self.paleta(ctx);
     }
     fn desenhar_configuracoes(&mut self, ctx: &egui::Context) {
         if self.configuracoes.aberto {
@@ -385,19 +389,32 @@ impl<T: TransporteDaemon> AppUi<T> {
 
     fn processar_atalhos(&mut self, ctx: &egui::Context) {
         let painel = self.superficies.tem_foco(ctx);
+        let popup = egui::Popup::is_any_open(ctx);
         let em_campo_texto = ctx.wants_keyboard_input();
         if let Some(acao) = self.atalhos.consumir_acao(ctx, em_campo_texto, |acao| {
-            (!painel
+            (!popup
                 || matches!(
                     acao,
-                    AcaoAtalho::Detalhes
-                        | AcaoAtalho::Gaveta
-                        | AcaoAtalho::Superficies
-                        | AcaoAtalho::AbrirExternamente
+                    AcaoAtalho::Modelos | AcaoAtalho::Modo | AcaoAtalho::Esforco
                 ))
+                && (!painel
+                    || matches!(
+                        acao,
+                        AcaoAtalho::Detalhes
+                            | AcaoAtalho::Gaveta
+                            | AcaoAtalho::Superficies
+                            | AcaoAtalho::AbrirExternamente
+                            | AcaoAtalho::Ampliar
+                            | AcaoAtalho::FecharPainel
+                            | AcaoAtalho::NovoPainel
+                            | AcaoAtalho::Reabrir
+                            | AcaoAtalho::Navegador
+                            | AcaoAtalho::Diff
+                            | AcaoAtalho::Arquivos
+                    ))
                 && self.pode_executar_atalho(acao)
         }) {
-            self.executar_acao_atalho(acao);
+            self.executar_acao_atalho(ctx, acao);
         }
     }
 
@@ -429,23 +446,21 @@ impl<T: TransporteDaemon> AppUi<T> {
                             )
                         })
             }
-            AcaoAtalho::NovaThread
-            | AcaoAtalho::FocarBusca
-            | AcaoAtalho::AlternarBarraLateral
-            | AcaoAtalho::Detalhes
-            | AcaoAtalho::Gaveta
-            | AcaoAtalho::Superficies
-            | AcaoAtalho::AbrirAtalhos => true,
+            AcaoAtalho::Ampliar | AcaoAtalho::NovoPainel | AcaoAtalho::FecharPainel => {
+                self.superficies.aberto
+            }
+            AcaoAtalho::CopiarReferencia | AcaoAtalho::Concluir => ativa.is_some(),
             AcaoAtalho::ProximaThread | AcaoAtalho::ThreadAnterior => {
                 !self.estado.threads_filtradas().is_empty()
             }
             AcaoAtalho::AbrirExternamente => projetos::pasta_ativa(&self.estado).is_some(),
             AcaoAtalho::VoltarThread => self.estado.pode_voltar(),
             AcaoAtalho::AvancarThread => self.estado.pode_avancar(),
+            _ => true,
         }
     }
 
-    fn executar_acao_atalho(&mut self, acao: AcaoAtalho) {
+    fn executar_acao_atalho(&mut self, ctx: &egui::Context, acao: AcaoAtalho) {
         match acao {
             AcaoAtalho::AbrirExternamente => {
                 if let Some(pasta) = projetos::pasta_ativa(&self.estado) {
@@ -467,7 +482,39 @@ impl<T: TransporteDaemon> AppUi<T> {
             AcaoAtalho::InterromperTurno => self.interromper_turno_ativo(),
             AcaoAtalho::AprovarPendente => self.decidir_aprovacao_ativa(Decisao::Aprovar),
             AcaoAtalho::RecusarPendente => self.decidir_aprovacao_ativa(Decisao::Recusar),
-            AcaoAtalho::NovaThread => {
+            AcaoAtalho::Modelos | AcaoAtalho::Modo | AcaoAtalho::Esforco => {
+                self.seletor.atalho(ctx, acao == AcaoAtalho::Modo);
+            }
+            AcaoAtalho::Uso => {
+                self.barra_lateral_visivel = true;
+                self.barra_lateral.alternar_uso();
+            }
+            AcaoAtalho::Concluir | AcaoAtalho::CopiarReferencia => {
+                if let Some(id) = self.estado.thread_ativa.clone() {
+                    if acao == AcaoAtalho::Concluir {
+                        self.estado.concluir_thread(&id);
+                    } else {
+                        ctx.copy_text(id.0);
+                    }
+                }
+            }
+            AcaoAtalho::Arquivos
+            | AcaoAtalho::Diff
+            | AcaoAtalho::Navegador
+            | AcaoAtalho::NovoPainel
+            | AcaoAtalho::Ampliar
+            | AcaoAtalho::FecharPainel
+            | AcaoAtalho::Reabrir => {
+                self.projetos.aberto = false;
+                self.superficies.alternar(acao);
+            }
+            AcaoAtalho::SemProjeto => {
+                self.estado.filtro_projeto = None;
+                self.estado
+                    .criar_thread_local(Some(crate::estado::ProjetoId::padrao()));
+                self.foco_pendente = Some(FocoPendente::Compositor);
+            }
+            AcaoAtalho::NovaThread | AcaoAtalho::NovaLocal | AcaoAtalho::NovaAlternativa => {
                 let projeto = self
                     .estado
                     .filtro_projeto
@@ -476,9 +523,20 @@ impl<T: TransporteDaemon> AppUi<T> {
                 self.estado.criar_thread_local(projeto);
                 self.foco_pendente = Some(FocoPendente::Compositor);
             }
-            AcaoAtalho::FocarBusca => {
-                self.barra_lateral_visivel = true;
-                self.foco_pendente = Some(FocoPendente::Busca);
+            AcaoAtalho::FocarBusca => self.paleta = Some(String::new()),
+            AcaoAtalho::Ir1
+            | AcaoAtalho::Ir2
+            | AcaoAtalho::Ir3
+            | AcaoAtalho::Ir4
+            | AcaoAtalho::Ir5
+            | AcaoAtalho::Ir6
+            | AcaoAtalho::Ir7
+            | AcaoAtalho::Ir8
+            | AcaoAtalho::Ir9 => {
+                let indice = acao as usize - AcaoAtalho::Ir1 as usize;
+                if let Some(id) = self.estado.threads_filtradas().get(indice) {
+                    self.estado.selecionar_thread(id);
+                }
             }
             AcaoAtalho::AlternarBarraLateral => {
                 self.barra_lateral_visivel = !self.barra_lateral_visivel;
@@ -691,7 +749,7 @@ impl<T: TransporteDaemon> AppUi<T> {
             ))
             .clicked()
             {
-                self.executar_acao_atalho(acao);
+                self.executar_acao_atalho(ui.ctx(), acao);
             }
         }
     }

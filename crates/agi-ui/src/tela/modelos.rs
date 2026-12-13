@@ -307,6 +307,18 @@ impl Seletor {
         self.acesso = PainelAcesso::Fechado;
         self.uso = false;
     }
+    pub(super) fn atalho(&mut self, ctx: &egui::Context, modo: bool) {
+        let id = egui::Id::new("menu_modelos");
+        if egui::Popup::is_id_open(ctx, id) && (self.acesso == PainelAcesso::Modos) == modo {
+            egui::Popup::close_id(ctx, id);
+            return;
+        }
+        self.reiniciar();
+        if modo {
+            self.acesso = PainelAcesso::Modos;
+        }
+        egui::Popup::open_id(ctx, id);
+    }
     pub(super) fn rodape(&mut self, ui: &mut Ui, app: &mut EstadoApp) {
         let (r, _) = ui.allocate_exact_size(vec2(143., 24.), Sense::hover());
         if painel::controle_permissao(ui, r, *permissao(app), "Permissões da conversa").clicked() {

@@ -161,6 +161,22 @@ pub(super) fn conteudo(
 }
 
 fn filtros(ui: &mut Ui, s: &mut Seletor, r: Rect) {
+    let mudar = ui.input_mut(|i| {
+        let m = Modifiers::COMMAND | Modifiers::SHIFT;
+        if i.consume_key(m, Key::ArrowUp) {
+            -1
+        } else {
+            i32::from(i.consume_key(m, Key::ArrowDown))
+        }
+    });
+    if mudar != 0 {
+        let filtros = [None, Some(Agente::Codex), Some(Agente::Claude)];
+        let atual = filtros.iter().position(|f| *f == s.filtro).unwrap_or(0);
+        s.filtro = filtros[(atual + if mudar > 0 { 1 } else { 2 }) % filtros.len()];
+        s.busca.clear();
+        s.cursor = 0;
+        s.personalizado = false;
+    }
     for (a, nome, y) in [
         (None, "Favoritos", 22.),
         (Some(Agente::Codex), "Codex", 67.),
@@ -302,7 +318,7 @@ fn teclado(ui: &Ui, s: &mut Seletor, lista: &[usize]) -> (Option<usize>, bool) {
         .into_iter()
         .enumerate()
         {
-            if i.consume_key(Modifiers::CTRL, key) {
+            if i.consume_key(Modifiers::COMMAND, key) || i.consume_key(Modifiers::CTRL, key) {
                 return lista.get(k).copied();
             }
         }

@@ -2,9 +2,11 @@ use super::{Align, Icone, Layout, RichText, Ui, egui, estilo_controles, grupo, v
 use crate::atalhos::{AcaoAtalho as Acao, MapaAtalhos};
 use crate::preferencias::{Escopo, Preferencias};
 use Acao::{
-    AbrirAtalhos, AbrirExternamente, AlternarBarraLateral, AprovarPendente, AvancarThread,
-    Detalhes, EnviarPedido, FocarBusca, Gaveta, InterromperTurno, NovaThread, ProximaThread,
-    RecusarPendente, Superficies, ThreadAnterior, VoltarThread,
+    AbrirAtalhos, AbrirExternamente, AlternarBarraLateral, Ampliar, AprovarPendente, Arquivos,
+    AvancarThread, Concluir, CopiarReferencia, Detalhes, Diff, EnviarPedido, Esforco, FecharPainel,
+    FocarBusca, Gaveta, InterromperTurno, Ir1, Ir2, Ir3, Ir4, Ir5, Ir6, Ir7, Ir8, Ir9, Modelos,
+    Modo, Navegador, NovaAlternativa, NovaLocal, NovaThread, NovoPainel, ProximaThread, Reabrir,
+    RecusarPendente, SemProjeto, Superficies, ThreadAnterior, Uso, VoltarThread,
 };
 use std::path::Path;
 
@@ -91,6 +93,39 @@ impl Editor {
                     ThreadAnterior,
                     EnviarPedido,
                     InterromperTurno,
+                ],
+            ),
+            (
+                "Painéis",
+                &[
+                    Uso,
+                    Arquivos,
+                    Diff,
+                    Navegador,
+                    Ampliar,
+                    NovoPainel,
+                    FecharPainel,
+                    Reabrir,
+                ],
+            ),
+            ("Compositor", &[Modelos, Modo, Esforco]),
+            (
+                "Navegar entre threads",
+                &[
+                    NovaLocal,
+                    NovaAlternativa,
+                    SemProjeto,
+                    Concluir,
+                    CopiarReferencia,
+                    Ir1,
+                    Ir2,
+                    Ir3,
+                    Ir4,
+                    Ir5,
+                    Ir6,
+                    Ir7,
+                    Ir8,
+                    Ir9,
                 ],
             ),
             ("Aprovações", &[AprovarPendente, RecusarPendente]),
@@ -247,6 +282,9 @@ fn linha(ui: &mut Ui, acao: Acao, teclas: &str) -> bool {
         EnviarPedido => "Há um pedido para enviar",
         InterromperTurno => "Turno em andamento",
         AprovarPendente | RecusarPendente => "Aprovação pendente",
+        NovoPainel | Ampliar | FecharPainel => "Painel direito aberto",
+        Reabrir => "Há uma aba fechada",
+        Concluir | CopiarReferencia => "Thread ativa",
         AbrirExternamente => "Projeto com pasta ativa",
         VoltarThread => "Há uma thread anterior no histórico",
         AvancarThread => "Há uma thread seguinte no histórico",
