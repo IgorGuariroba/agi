@@ -60,7 +60,8 @@
         { "id": "M2.11", "titulo": "Atualização pela GUI e por agi atualizar: Configurações → Atualizações, por canal (alfa/estável)", "status": "feito", "refs": ["PR #22", "ADR 0013", "crates/agi-atualizacao"], "depende_de": ["M1.10"], "notas": "Verificar atualizações; Atualizar e reiniciar troca UI e daemon juntos; Atualizar quando terminar se houver Turno em andamento ou aprovação pendente; cópia do banco antes de migração; verifica comunicação UI↔daemon e volta à versão anterior se falhar." },
         { "id": "M2.12", "titulo": "Painel de superfícies com abas ao lado da conversa", "status": "em_andamento" },
         { "id": "M2.13", "titulo": "Compositor de chat com seletor de modelo e esforço", "status": "em_andamento" },
-        { "id": "M2.14", "titulo": "Configurações de novas Threads por Projeto e ambiente, com modelo alternativo por limite de uso", "status": "em_andamento" }
+        { "id": "M2.14", "titulo": "Configurações de novas Threads por Projeto e ambiente, com modelo alternativo por limite de uso", "status": "em_andamento" },
+        { "id": "M2.15", "titulo": "Configurações gerais do dispositivo e navegação por categorias", "status": "em_andamento" }
       ]
     },
     {

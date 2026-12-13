@@ -27,6 +27,7 @@ macro_rules! icones {
 }
 
 icones! {
+    Geral => "sliders-horizontal", Paleta => "palette", Mensagem => "message-square", Teclado => "keyboard", Snapshot => "scan-line", Plug => "plug", Agenda => "calendar-clock", Projetos => "panels-top-left", Rede => "network", Servidor => "server", Escudo => "shield-check", Manutencao => "wrench", Labs => "flask-conical", Info => "info",
     Mundo => "globe", Terminal => "terminal", Arquivos => "files", Diff => "file-diff", Link => "link", Dispositivo => "smartphone", Bot => "bot", Chat => "messages-square", Expandir => "maximize-2", Restaurar => "minimize-2", Mais => "plus", Resumo => "square-menu", Gaveta => "panel-bottom", Publicar => "cloud-upload", MaisOpcoes => "ellipsis", Zed => "zed", Gerenciador => "folder-closed",
     Lateral => "panel-left", FecharLateral => "panel-left-close",
     Ambiente => "panel-right", Configuracao => "settings",

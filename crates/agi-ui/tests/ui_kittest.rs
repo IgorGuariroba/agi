@@ -1709,6 +1709,7 @@ fn configuracoes_de_threads_salvam_modelo_e_esforco_e_restauram_padrao() {
     assert_eq!(h.state().estado().modelo, "haiku");
     for nome in [
         "Configurações",
+        "Threads",
         "Modelo padrão",
         "sonnet",
         "Esforço de Modelo padrão",
@@ -1727,7 +1728,34 @@ fn configuracoes_de_threads_salvam_modelo_e_esforco_e_restauram_padrao() {
     );
     h.get_by_label("Configurações").click();
     h.run();
+    h.get_by_label("Threads").click();
+    h.run();
     h.get_by_label("Restaurar Modelo").click();
     h.run();
     assert_eq!(h.state().estado().modelo, "haiku");
+}
+
+#[test]
+fn engrenagem_abre_geral_e_busca_navega_para_threads() {
+    let mut h = criar_harness();
+    h.get_by_label("Configurações").click();
+    h.run();
+    for titulo in [
+        "Notificações",
+        "Barra lateral",
+        "Restaurar padrões do dispositivo",
+        "Agentes",
+        "Código",
+    ] {
+        assert!(h.query_all_by_label(titulo).next().is_some(), "{titulo}");
+    }
+    digitar_em(&mut h, Role::TextInput, "Pesquisar configurações", "modelo");
+    h.get_by_label("Modelo padrão").click();
+    h.run();
+    assert!(h.query_by_label("Novas threads").is_some());
+    h.get_by_label("Fechar configurações").click();
+    h.run();
+    h.get_by_label("Configurações").click();
+    h.run();
+    assert!(h.query_by_label("Notificações").is_some());
 }

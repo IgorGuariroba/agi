@@ -84,6 +84,20 @@ impl<T: TransporteDaemon> AppUi<T> {
     #[must_use]
     pub fn new(transporte: T, atalhos: MapaAtalhos, caminho_atalhos: Option<PathBuf>) -> Self {
         let mut estado = EstadoApp::new();
+        let mut configuracoes = configuracoes::Painel::default();
+        if let Some(p) = caminho_atalhos
+            .as_ref()
+            .map(|p| p.with_file_name("dispositivo.json"))
+        {
+            match crate::dispositivo::Dispositivo::carregar(&p) {
+                Ok(d) => {
+                    estado.dispositivo = d;
+                    configuracoes.arquivo = Some(p);
+                }
+                Err(e) => estado
+                    .registrar_aviso(format!("Erro ao carregar preferências do dispositivo. {e}")),
+            }
+        }
         if caminho_atalhos.is_some() {
             estado.preferencias = crate::preferencias::Preferencias::carregar(
                 caminho_atalhos.as_deref(),
@@ -92,7 +106,7 @@ impl<T: TransporteDaemon> AppUi<T> {
             estado.aplicar_padroes(None);
         }
         Self {
-            configuracoes: configuracoes::Painel::default(),
+            configuracoes,
             estado,
             transporte,
             atalhos,
@@ -187,6 +201,10 @@ impl<T: TransporteDaemon> AppUi<T> {
 
     /// Drena todas as mensagens pendentes do transporte e atualiza o estado.
     pub fn processar_transporte(&mut self) {
+        self.drenar(None);
+    }
+
+    fn drenar(&mut self, foco: Option<bool>) {
         while let Some(msg) = self.transporte.receber() {
             match msg {
                 MensagemTransporte::Conexao(estado_conexao) => {
@@ -204,16 +222,7 @@ impl<T: TransporteDaemon> AppUi<T> {
                         }
                     }
                 }
-                MensagemTransporte::Evento(evento) => match self.estado.aplicar_evento(evento) {
-                    ResultadoAplicacao::Aplicado => {
-                        self.transporte
-                            .registrar_sequencia_aplicada(self.estado.ultima_seq);
-                    }
-                    ResultadoAplicacao::Duplicado => {}
-                    ResultadoAplicacao::Lacuna { .. } => {
-                        self.transporte.reconectar_agora();
-                    }
-                },
+                MensagemTransporte::Evento(evento) => self.receber_evento(evento, foco),
                 MensagemTransporte::Recusa(r) => {
                     self.devolver_pedido(&r.thread, &r.recusado, &r.motivo);
                 }
@@ -227,10 +236,48 @@ impl<T: TransporteDaemon> AppUi<T> {
         }
     }
 
+    fn receber_evento(&mut self, evento: agi_protocolo::Evento, foco: Option<bool>) {
+        use agi_protocolo::CorpoEvento;
+        let thread = evento.thread.clone();
+        let mensagem = match &evento.corpo {
+            CorpoEvento::TurnoConcluido => Some("Thread concluída"),
+            CorpoEvento::TurnoFalhou { .. } => Some("Falha na thread"),
+            CorpoEvento::AprovacaoPendente { .. } => Some("Aprovação pendente"),
+            _ => None,
+        };
+        match self.estado.aplicar_evento(evento) {
+            ResultadoAplicacao::Aplicado => {
+                self.transporte
+                    .registrar_sequencia_aplicada(self.estado.ultima_seq);
+                if let Some(mensagem) = mensagem
+                    && let Some(foco) = foco
+                    && let Some(t) = self.estado.threads.get(&thread)
+                    && t.turno_local()
+                {
+                    if !foco && self.configuracoes.arquivo.is_some() {
+                        self.estado.dispositivo.notificar(mensagem);
+                    } else if foco
+                        && self.estado.dispositivo.no_app
+                        && self.estado.thread_ativa.as_ref() != Some(&thread)
+                    {
+                        self.estado
+                            .registrar_aviso(format!("{mensagem} · {}", t.titulo_exibido()));
+                    }
+                }
+            }
+            ResultadoAplicacao::Duplicado => (),
+            ResultadoAplicacao::Lacuna { .. } => self.transporte.reconectar_agora(),
+        }
+    }
+
     /// Processa novidades do daemon, atalhos e desenha todos os painéis.
     pub fn desenhar(&mut self, ctx: &egui::Context) {
         visual::configurar(ctx);
-        self.processar_transporte();
+        let escala = f32::from(self.estado.dispositivo.escala.clamp(80, 140)) / 100.;
+        if (ctx.zoom_factor() - escala).abs() > 0.001 {
+            ctx.set_zoom_factor(escala);
+        }
+        self.drenar(Some(ctx.input(|i| i.focused)));
         self.entrada.atualizar(ctx, &mut self.estado);
         if !self.configuracoes.aberto {
             self.processar_atalhos(ctx);

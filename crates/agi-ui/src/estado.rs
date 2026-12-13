@@ -363,6 +363,12 @@ impl EstadoThread {
         }
     }
 
+    pub(crate) fn turno_local(&self) -> bool {
+        self.envios_atribuidos
+            .back()
+            .is_some_and(|(_, i)| i + 1 == self.turnos.len())
+    }
+
     pub(crate) fn pode_retomar(&self) -> bool {
         self.turnos.last().is_some_and(|turno| {
             turno.limite().is_some()
@@ -584,6 +590,7 @@ pub struct ResumoUso {
 /// Estado agregado da aplicação na UI.
 #[derive(Debug)]
 pub struct EstadoApp {
+    pub(crate) dispositivo: crate::dispositivo::Dispositivo,
     pub(crate) preferencias: Preferencias,
     pub(crate) alternativa_ativa: Option<(Escolha, u64, String)>,
     pub ultima_seq: Sequencia,
@@ -628,6 +635,7 @@ impl EstadoApp {
             caminho: None,
         };
         Self {
+            dispositivo: crate::dispositivo::Dispositivo::default(),
             preferencias: Preferencias::default(),
             alternativa_ativa: None,
             ultima_seq: Sequencia(0),
@@ -1048,7 +1056,8 @@ impl EstadoApp {
             .filter(|t| {
                 (!t.concluida_na_barra || t.total_aprovacoes_pendentes() > 0)
                     && !t.esta_adiada(agora_s)
-                    && t.situacao() != SituacaoThread::EmAndamento
+                    && (!self.dispositivo.trabalhando
+                        || t.situacao() != SituacaoThread::EmAndamento)
                     && self.thread_passa_filtros(t, &consulta)
             })
             .collect();
@@ -1063,6 +1072,9 @@ impl EstadoApp {
     /// **Threads** atualmente em execução (seção `Trabalhando`).
     #[must_use]
     pub fn threads_trabalhando(&self) -> Vec<&EstadoThread> {
+        if !self.dispositivo.trabalhando {
+            return Vec::new();
+        }
         let consulta = self.busca.trim().to_lowercase();
         let mut lista: Vec<&EstadoThread> = self
             .ordem_threads

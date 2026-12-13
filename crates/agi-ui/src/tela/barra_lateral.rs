@@ -8,6 +8,7 @@
 //! - Prateleiras recolhíveis ancoradas na base (`Trabalhando`, `Adiadas` e `Concluídas`)
 //! - Rodapé fixo com atalhos para Configurações, Mudanças no Projeto, Filtros, Uso e Atualizações
 
+use crate::dispositivo::Ordem;
 use std::path::PathBuf;
 
 use agi_protocolo::{Agente, ThreadId};
@@ -98,7 +99,12 @@ impl Default for BarraLateral {
 }
 
 #[derive(Clone)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "Propriedades independentes do cartão e da preferência de confirmação."
+)]
 struct ResumoCartao {
+    confirmar_arquivo: bool,
     id: ThreadId,
     projeto_id: ProjetoId,
     projeto_curto: String,
@@ -221,6 +227,7 @@ impl BarraLateral {
 
         let x_borda_direita = resp_painel.response.rect.right();
         if let Some(previa) = previa_hover
+            && estado.dispositivo.previa
             && self.popover.is_none()
             && self.renomeando.is_none()
             && !egui::Popup::is_any_open(ctx)
@@ -631,31 +638,35 @@ impl BarraLateral {
                 acoes.push(AcaoBarra::AbrirConfiguracoes);
             }
 
-            if Icone::PullRequest
-                .controle(ui, "Mudanças no Projeto", true, ambiente_aberto)
-                .clicked()
+            if estado.dispositivo.navegacao[0]
+                && Icone::PullRequest
+                    .controle(ui, "Mudanças no Projeto", true, ambiente_aberto)
+                    .clicked()
             {
                 acoes.push(AcaoBarra::AlternarAmbiente);
             }
 
-            let filtro_ativo = estado.filtro_estado != FiltroEstado::Todas
-                || estado.contar_por_filtro(FiltroEstado::AguardandoAprovacao) > 0;
-            let resp_filtros = Icone::CirculoPonto.controle(
-                ui,
-                "Filtros de estado",
-                true,
-                self.popover == Some(PopoverBarra::Filtros) || filtro_ativo,
-            );
-            self.ancora_filtros = Some(resp_filtros.rect);
-            if resp_filtros.clicked() {
-                self.alternar_popover(PopoverBarra::Filtros);
+            if estado.dispositivo.navegacao[1] {
+                let filtro_ativo = estado.filtro_estado != FiltroEstado::Todas
+                    || estado.contar_por_filtro(FiltroEstado::AguardandoAprovacao) > 0;
+                let resp_filtros = Icone::CirculoPonto.controle(
+                    ui,
+                    "Filtros de estado",
+                    true,
+                    self.popover == Some(PopoverBarra::Filtros) || filtro_ativo,
+                );
+                self.ancora_filtros = Some(resp_filtros.rect);
+                if resp_filtros.clicked() {
+                    self.alternar_popover(PopoverBarra::Filtros);
+                }
             }
-
-            let resp_uso =
-                Icone::Uso.controle(ui, "Uso", true, self.popover == Some(PopoverBarra::Uso));
-            self.ancora_uso = Some(resp_uso.rect);
-            if resp_uso.clicked() {
-                self.alternar_popover(PopoverBarra::Uso);
+            if estado.dispositivo.navegacao[2] {
+                let resp_uso =
+                    Icone::Uso.controle(ui, "Uso", true, self.popover == Some(PopoverBarra::Uso));
+                self.ancora_uso = Some(resp_uso.rect);
+                if resp_uso.clicked() {
+                    self.alternar_popover(PopoverBarra::Uso);
+                }
             }
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -832,7 +843,30 @@ impl BarraLateral {
         }
 
         let filtro = self.busca_projetos.trim().to_lowercase();
-        let projetos = estado.projetos.clone();
+        let mut projetos = estado.projetos.clone();
+
+        match estado.dispositivo.ordem {
+            Ordem::Criacao => (),
+            Ordem::Manual => projetos.sort_by_key(|p| {
+                estado
+                    .dispositivo
+                    .manual
+                    .iter()
+                    .position(|v| *v == p.id.0)
+                    .unwrap_or(usize::MAX)
+            }),
+            Ordem::Recente => projetos.sort_by_key(|p| {
+                std::cmp::Reverse(
+                    estado
+                        .threads
+                        .values()
+                        .filter(|t| t.projeto == p.id)
+                        .map(|t| t.ultima_atividade_seq.0)
+                        .max()
+                        .unwrap_or(0),
+                )
+            }),
+        }
         egui::ScrollArea::vertical()
             .id_salt("lista_projetos_popover")
             .max_height(260.0)
@@ -1315,6 +1349,7 @@ fn montar_resumo(estado: &EstadoApp, t: &EstadoThread, agora_s: u64) -> ResumoCa
         .find(|p| p.id == t.projeto)
         .and_then(|p| p.caminho.clone());
     ResumoCartao {
+        confirmar_arquivo: estado.dispositivo.confirmar_arquivo,
         id: t.id.clone(),
         projeto_id: t.projeto.clone(),
         projeto_curto: estado.nome_curto_projeto(&t.projeto).to_owned(),
@@ -1615,7 +1650,25 @@ fn menu_contexto_thread(
         }
     });
     ui.separator();
-    if ui.button("Arquivar").clicked() {
+    let chave = ui.make_persistent_id(("confirmar_arquivo", &cartao.id.0));
+    let confirmar = cartao.confirmar_arquivo
+        && ui
+            .data(|d| d.get_temp::<f64>(chave))
+            .is_some_and(|ate| ui.input(|i| i.time) < ate);
+    if ui
+        .button(if confirmar {
+            "Confirmar arquivamento"
+        } else {
+            "Arquivar"
+        })
+        .clicked()
+    {
+        if cartao.confirmar_arquivo && !confirmar {
+            let ate = ui.input(|i| i.time) + 5.;
+            ui.data_mut(|d| d.insert_temp(chave, ate));
+            return;
+        }
+        ui.data_mut(|d| d.remove::<f64>(chave));
         acoes.push(AcaoCartao::Arquivar(cartao.id.clone()));
         ui.close();
     }
