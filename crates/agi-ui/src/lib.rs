@@ -5,5 +5,6 @@ mod barra_estado;
 pub mod caminhos;
 pub mod estado;
 mod filas;
+mod preferencias;
 pub mod tela;
 pub mod transporte;

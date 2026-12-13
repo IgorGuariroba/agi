@@ -170,10 +170,6 @@ impl Projetos {
                 Err(e) => app.registrar_aviso(e),
             }
         }
-        if !self.aberto {
-            self.origem = None;
-            return None;
-        }
         if self.maquina.is_empty() {
             self.maquina = super::barra_lateral::detectar_nome_ambiente();
         }
@@ -197,6 +193,9 @@ impl Projetos {
                 Ok(r) => self.resultado = r,
                 Err(e) => self.mensagem = Some(e),
             }
+        }
+        if !self.aberto {
+            return None;
         }
         let mut conteudo = |ui: &mut egui::Ui| {
             egui::ScrollArea::vertical()
@@ -431,6 +430,9 @@ impl Projetos {
             }
             Err(e) => self.mensagem = Some(format!("{programa}: {e}")),
         }
+    }
+    pub(super) fn branch(&self) -> &str {
+        &self.resultado.branch
     }
     fn seletor_branch(&mut self, ui: &mut egui::Ui) {
         let resumo = &self.resultado;

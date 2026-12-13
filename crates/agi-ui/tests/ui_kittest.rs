@@ -70,12 +70,7 @@ fn streaming_mostra_texto_parcial_antes_do_fim_do_turno() {
             .accesskit_node()
             .is_disabled()
     );
-    assert!(
-        harness
-            .get_by_label("Enviar")
-            .accesskit_node()
-            .is_disabled()
-    );
+    assert!(harness.query_by_label("Enviar").is_none());
 
     harness.state_mut().transporte_mut().empurrar_evento(ev(
         3,
@@ -463,6 +458,7 @@ fn barra_lateral_multiplas_threads_busca_e_filtros_de_estado() {
             5,
             "t3",
             CorpoEvento::TurnoFalhou {
+                limite_ate: None,
                 motivo: "erro no teste".into(),
             },
         ),
@@ -628,7 +624,9 @@ fn atalhos_padrao_e_reconfiguracao_na_janela_de_atalhos() {
     ));
 
     // Abre janela de configuração de atalhos e rejeita conflito.
-    harness.get_by_label("Atalhos").click();
+    harness.get_by_label("Configurações").click();
+    harness.run();
+    harness.get_by_label("Atalhos de teclado").click();
     harness.run();
     assert!(harness.state().editor_atalhos_aberto());
 
@@ -697,7 +695,9 @@ fn atalhos_persistem_ao_reabrir_e_restaurar_padroes() {
             .build_state(|ctx, app| app.desenhar(ctx), app)
     };
     let mut janela = abrir();
-    janela.get_by_label("Atalhos").click();
+    janela.get_by_label("Configurações").click();
+    janela.run();
+    janela.get_by_label("Atalhos de teclado").click();
     janela.run();
     editar_atalho(&mut janela, AcaoAtalho::NovaThread.rotulo(), "Ctrl+Shift+N");
     drop(janela);
@@ -708,7 +708,9 @@ fn atalhos_persistem_ao_reabrir_e_restaurar_padroes() {
     );
     janela.run();
     assert_eq!(janela.state().estado().ordem_threads.len(), 1);
-    janela.get_by_label("Atalhos").click();
+    janela.get_by_label("Configurações").click();
+    janela.run();
+    janela.get_by_label("Atalhos de teclado").click();
     janela.run();
     janela.get_by_label("Restaurar padrões").click();
     janela.run();
@@ -782,6 +784,7 @@ fn fila_pausa_em_falha_e_permite_reordenar_excluir_e_retomar() {
         2,
         "fila",
         CorpoEvento::TurnoFalhou {
+            limite_ate: None,
             motivo: "erro".into(),
         },
     ));
@@ -1019,15 +1022,39 @@ fn recusa_de_envio_ja_atribuido_sobrevive_a_envios_seguintes() {
 }
 
 #[test]
+fn busca_modelo_e_seleciona_agente_no_primeiro_pedido() {
+    let mut h = criar_harness();
+    h.get_by_label("Modelo e esforço").click();
+    h.run();
+    h.get_by_role_and_label(Role::TextInput, "Pesquisar modelos")
+        .type_text("sonn");
+    h.run();
+    assert!(h.query_by_label("haiku").is_none());
+    h.get_by_label("sonnet").click();
+    h.run();
+    h.get_by_label("medium").click();
+    h.run();
+    let comando = enviar_um_pedido(&mut h);
+    assert!(
+        matches!(comando, Comando::EnviarNoProjeto {destino,modelo:Some(m),esforco:Some(agi_protocolo::Esforco::Medium),..} if destino.agente==Some(agi_protocolo::Agente::Claude) && m=="sonnet")
+    );
+}
+
+#[test]
 fn controles_de_modelo_e_esforco_definem_o_pedido() {
     let mut h = criar_harness();
+    h.get_by_label("Modelo e esforço").click();
+    h.run();
+    h.get_by_label("Adicionar modelo").click();
+    h.run();
     h.get_by_role_and_label(Role::TextInput, "Modelo").click();
     h.run();
     h.get_by_role_and_label(Role::TextInput, "Modelo")
         .type_text("opus");
     h.run();
-    h.get_by_role_and_label(Role::ComboBox, "Esforço").click();
+    h.get_by_label("Usar modelo").click();
     h.run();
+
     h.get_by_label("high").click();
     h.run();
     let comando = enviar_um_pedido(&mut h);
@@ -1077,7 +1104,11 @@ fn ambiente_e_diff_reconstroem_dados_do_turno() {
         (
             1,
             CorpoEvento::TurnoNoProjeto {
+                esforco: None,
+                inicio_unix_s: None,
+                modelo: None,
                 destino: agi_protocolo::Destino {
+                    permissao: agi_protocolo::Permissao::Padrao,
                     pasta: Some("/tmp".into()),
                     agente: Some(agi_protocolo::Agente::Claude),
                 },
@@ -1539,4 +1570,164 @@ fn seletor_de_aplicativos_move_atalho_para_a_escolha_atual() {
     h.get_by_label_contains("Zed").click();
     h.run_steps(5);
     assert!(h.query_by_label("Abrir no Zed").is_some());
+}
+
+#[test]
+fn compositor_enter_envia_shift_enter_quebra_linha() {
+    let mut h = criar_harness();
+    digitar_em(&mut h, Role::MultilineTextInput, "Pedido", "primeira");
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::Enter);
+    h.run();
+    h.get_by_label("Pedido").type_text("segunda");
+    h.run();
+    assert_eq!(h.state().transporte().comandos_enviados(), []);
+    h.key_press(egui::Key::Enter);
+    h.run();
+    assert!(
+        matches!(h.state().transporte().comandos_enviados(),[Comando::EnviarPedido{texto,..}] if texto=="primeira\nsegunda")
+    );
+}
+
+#[test]
+fn seletor_filtra_sem_trocar_de_agente_e_aplica_atalho() {
+    let mut h = criar_harness();
+    h.get_by_label("Modelo e esforço").click();
+    h.run();
+    h.get_by_label("Claude").click();
+    h.run();
+    assert_eq!(h.state().estado().modelo, "");
+    assert!(h.query_by_label("sonnet").is_some());
+    h.key_press_modifiers(egui::Modifiers::CTRL, egui::Key::Num2);
+    h.run();
+    assert_eq!(h.state().estado().modelo, "sonnet");
+    assert!(h.query_by_label("Pesquisar modelos").is_none());
+}
+
+#[test]
+fn permissao_do_compositor_exige_confirmacao_e_acompanha_apenas_a_conversa() {
+    use agi_protocolo::Permissao;
+    let mut h = criar_harness();
+    h.get_by_label("Permissões da conversa").click();
+    h.run();
+    h.get_by_label("Acesso total").click();
+    h.run();
+    h.get_by_label("Cancelar").click();
+    h.run();
+    h.get_by_label("Editar projeto").click();
+    h.run();
+    h.key_press(egui::Key::Escape);
+    h.run();
+    let cmd = enviar_um_pedido(&mut h);
+    assert!(
+        matches!(cmd,Comando::EnviarNoProjeto{destino,..} if destino.permissao==Permissao::Edicao)
+    );
+    h.state_mut().estado_mut().criar_thread_local(None);
+    assert_eq!(
+        h.state().estado().thread_ativa().expect("nova").permissao,
+        Permissao::Padrao
+    );
+}
+
+#[test]
+fn luna_para_haiku_mostra_transferencia_e_um_unico_aviso_de_limite() {
+    use agi_protocolo::{Agente, Destino};
+    let mut h = criar_harness();
+    let inicio = |agente, modelo: &str, pedido: &str| CorpoEvento::TurnoNoProjeto {
+        esforco: None,
+        inicio_unix_s: None,
+        destino: Destino {
+            agente: Some(agente),
+            ..Default::default()
+        },
+        modelo: Some(modelo.into()),
+        pedido: pedido.into(),
+    };
+    for (i, corpo) in [
+        inicio(Agente::Codex, "gpt-6-luna", "Memorize pêssego-731"),
+        CorpoEvento::TextoParcial { texto: "OK".into() },
+        CorpoEvento::TurnoConcluido,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        h.state_mut()
+            .transporte_mut()
+            .empurrar_evento(ev(i as u64 + 1, "troca", corpo));
+    }
+    h.run();
+    h.get_by_label("Modelo e esforço").click();
+    h.run();
+    h.get_by_label("haiku").click();
+    h.run();
+    assert!(
+        h.query_by_label("Transferência de contexto pendente")
+            .is_some()
+    );
+    let motivo = "You've hit your weekly limit · resets 9am (America/Sao_Paulo)";
+    for (i, corpo) in [
+        inicio(Agente::Claude, "haiku", "Qual foi a senha?"),
+        CorpoEvento::TextoParcial {
+            texto: motivo.into(),
+        },
+        CorpoEvento::TurnoFalhou {
+            limite_ate: None,
+            motivo: motivo.into(),
+        },
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        h.state_mut()
+            .transporte_mut()
+            .empurrar_evento(ev(i as u64 + 4, "troca", corpo));
+    }
+    h.run();
+    assert!(
+        h.query_by_label("Transferência de contexto pendente")
+            .is_none()
+    );
+    assert!(h.query_by_label("Transferência de contexto").is_some());
+    assert!(h.query_by_label("Limite de uso atingido").is_some());
+    assert!(h.query_by_label(motivo).is_none());
+    assert_eq!(h.state().estado().threads.len(), 1);
+}
+
+#[test]
+fn configuracoes_de_threads_salvam_modelo_e_esforco_e_restauram_padrao() {
+    let dir = tempfile::tempdir().unwrap();
+    let abrir = || {
+        let app = AppUi::new(
+            TransporteMemoria::new(true),
+            MapaAtalhos::default(),
+            Some(dir.path().join("atalhos.json")),
+        );
+        Harness::builder()
+            .with_size(egui::vec2(1120., 720.))
+            .build_state(|ctx, app| app.desenhar(ctx), app)
+    };
+    let mut h = abrir();
+    assert_eq!(h.state().estado().modelo, "haiku");
+    for nome in [
+        "Configurações",
+        "Modelo padrão",
+        "sonnet",
+        "Esforço de Modelo padrão",
+        "High",
+        "Fechar configurações",
+    ] {
+        h.get_by_label(nome).click();
+        h.run();
+    }
+    drop(h);
+    let mut h = abrir();
+    assert_eq!(h.state().estado().modelo, "sonnet");
+    assert_eq!(
+        h.state().estado().esforco,
+        Some(agi_protocolo::Esforco::High)
+    );
+    h.get_by_label("Configurações").click();
+    h.run();
+    h.get_by_label("Restaurar Modelo").click();
+    h.run();
+    assert_eq!(h.state().estado().modelo, "haiku");
 }

@@ -294,21 +294,38 @@ pub struct AprovacaoId(pub String);
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ComandoId(pub String);
 
-/// Níveis de esforço comuns aos dois provedores.
+/// Níveis de esforço anunciados pelos provedores.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Esforco {
     Low,
     Medium,
     High,
+    XHigh,
+    Max,
+    Ultra,
+    Persistent,
 }
 impl Esforco {
+    pub const TODOS: [Self; 7] = [
+        Self::Low,
+        Self::Medium,
+        Self::High,
+        Self::XHigh,
+        Self::Max,
+        Self::Ultra,
+        Self::Persistent,
+    ];
     #[must_use]
     pub const fn nome(self) -> &'static str {
         match self {
             Self::Low => "low",
             Self::Medium => "medium",
             Self::High => "high",
+            Self::XHigh => "xhigh",
+            Self::Max => "max",
+            Self::Ultra => "ultra",
+            Self::Persistent => "persistent",
         }
     }
 }
@@ -320,8 +337,26 @@ pub enum Agente {
     Codex,
 }
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Permissao {
+    Leitura,
+    Edicao,
+    #[default]
+    Padrao,
+    Total,
+}
+impl Permissao {
+    #[must_use]
+    pub fn padrao(&self) -> bool {
+        *self == Self::Padrao
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Destino {
+    #[serde(default, skip_serializing_if = "Permissao::padrao")]
+    pub permissao: Permissao,
     pub pasta: Option<std::path::PathBuf>,
     pub agente: Option<Agente>,
 }
@@ -415,6 +450,12 @@ pub struct Evento {
 pub enum CorpoEvento {
     TurnoIniciado,
     TurnoNoProjeto {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        esforco: Option<Esforco>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        inicio_unix_s: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        modelo: Option<String>,
         destino: Destino,
         pedido: String,
     },
@@ -450,6 +491,8 @@ pub enum CorpoEvento {
     TurnoConcluido,
     TurnoInterrompido,
     TurnoFalhou {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        limite_ate: Option<u64>,
         motivo: String,
     },
 }

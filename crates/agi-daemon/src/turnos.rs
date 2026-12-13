@@ -457,15 +457,18 @@ impl Turnos {
                 ))))
             })?;
         let pedido = agi_protocolo::anexo::resumo(&texto, &anexos);
-        alvo.executar(
-            thread,
-            texto,
-            modelo,
+        let inicio = CorpoEvento::TurnoNoProjeto {
             esforco,
-            CorpoEvento::TurnoNoProjeto { destino, pedido },
-            anexos,
-        )
-        .await
+            inicio_unix_s: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .ok()
+                .map(|d| d.as_secs()),
+            destino,
+            pedido,
+            modelo: modelo.clone(),
+        };
+        alvo.executar(thread, texto, modelo, esforco, inicio, anexos)
+            .await
     }
 
     async fn resumir(&self, thread: &ThreadId, anterior: &Destino) -> Option<String> {
@@ -481,6 +484,7 @@ impl Turnos {
         let mut turno = origem
             .provedor
             .iniciar_turno(PedidoTurno {
+                permissao: agi_protocolo::Permissao::Padrao,
                 anexos: Vec::new(),
                 projeto: origem.projeto,
                 sessao: Some(sessao),
@@ -524,6 +528,10 @@ impl Turnos {
         let modelo = modelo
             .map(|m| m.trim().to_owned())
             .filter(|m| !m.is_empty());
+        let permissao = match &inicio {
+            CorpoEvento::TurnoNoProjeto { destino, .. } => destino.permissao,
+            _ => agi_protocolo::Permissao::Padrao,
+        };
         let opcoes = OpcoesTurno { modelo, esforco };
         let (reserva, sessao, contexto) = self
             .abrir_turno(&thread, &opcoes, inicio)
@@ -544,6 +552,7 @@ impl Turnos {
         let provedor_id = self.provedor.id();
 
         let turno = match self.provedor.iniciar_turno(PedidoTurno {
+            permissao,
             anexos,
             projeto: self.projeto.clone(),
             texto,
@@ -555,7 +564,13 @@ impl Turnos {
             Err(e) => {
                 let motivo = e.to_string();
                 self.publicador
-                    .anexar(thread, CorpoEvento::TurnoFalhou { motivo })
+                    .anexar(
+                        thread,
+                        CorpoEvento::TurnoFalhou {
+                            motivo,
+                            limite_ate: None,
+                        },
+                    )
                     .await?;
                 return Err(ErroTurno::Provedor(e));
             }
@@ -595,7 +610,11 @@ impl Turnos {
             && let Some((anterior, trecho)) =
                 self.publicador.contexto_troca(thread, destino).await?
         {
-            Some(self.resumir(thread, &anterior).await.unwrap_or(trecho))
+            // O resumo pode omitir detalhes literais do último pedido.
+            Some(match self.resumir(thread, &anterior).await {
+                Some(resumo) => format!("{resumo}\nTrecho recente da conversa:\n{trecho}"),
+                None => trecho,
+            })
         } else {
             None
         };
@@ -655,7 +674,13 @@ impl Turnos {
                     .await?;
             }
             self.publicador
-                .anexar(thread.clone(), CorpoEvento::TurnoFalhou { motivo })
+                .anexar(
+                    thread.clone(),
+                    CorpoEvento::TurnoFalhou {
+                        motivo,
+                        limite_ate: None,
+                    },
+                )
                 .await?;
             Ok::<bool, ErroTurno>(false)
         };
@@ -669,6 +694,7 @@ impl Turnos {
         };
         let opcoes = self.publicador.opcoes_turno(&thread).await?;
         let turno = match self.provedor.iniciar_turno(PedidoTurno {
+            permissao: agi_protocolo::Permissao::Padrao,
             anexos: Vec::new(),
             projeto: self.projeto.clone(),
             texto: TEXTO_RETOMADA.into(),
@@ -861,6 +887,7 @@ async fn conduzir_turno(ctx: ContextoExecucao, mut eventos: EventosTurno) {
             eprintln!("falha ao interromper provedor após erro de persistência: {e}");
         }
         corpo_final = Some(CorpoEvento::TurnoFalhou {
+            limite_ate: None,
             motivo: "falha ao persistir evento ou sessão do turno".into(),
         });
     }
@@ -878,17 +905,28 @@ async fn conduzir_turno(ctx: ContextoExecucao, mut eventos: EventosTurno) {
             processar_evento_turno(&ctx, EventoProvedor::AprovacaoCancelada { aprovacao }).await
         {
             corpo_final = Some(CorpoEvento::TurnoFalhou {
+                limite_ate: None,
                 motivo: "falha ao cancelar aprovação no encerramento".into(),
             });
         }
     }
     {
         let corpo = corpo_final.unwrap_or_else(|| CorpoEvento::TurnoFalhou {
+            limite_ate: None,
             motivo: "provedor encerrou o turno sem evento final".into(),
         });
         if let Err(e) = ctx.publicador.anexar(ctx.thread, corpo).await {
             eprintln!("falha ao persistir fim do turno: {e}");
         }
+    }
+}
+
+fn evento_uso(uso: crate::provedor::Uso) -> CorpoEvento {
+    CorpoEvento::Uso {
+        entrada: uso.tokens_entrada,
+        saida: uso.tokens_saida,
+        janela: uso.janela,
+        cache: uso.cache,
     }
 }
 
@@ -967,18 +1005,7 @@ async fn processar_evento_turno(ctx: &ContextoExecucao, ev: EventoProvedor) -> P
                 }
             }
         }
-        EventoProvedor::Uso(uso) => {
-            return publicar_dado(
-                ctx,
-                CorpoEvento::Uso {
-                    entrada: uso.tokens_entrada,
-                    saida: uso.tokens_saida,
-                    janela: uso.janela,
-                    cache: uso.cache,
-                },
-            )
-            .await;
-        }
+        EventoProvedor::Uso(uso) => return publicar_dado(ctx, evento_uso(uso)).await,
         EventoProvedor::Diff(texto) => {
             return publicar_dado(ctx, CorpoEvento::Diff { texto }).await;
         }
@@ -988,8 +1015,17 @@ async fn processar_evento_turno(ctx: &ContextoExecucao, ev: EventoProvedor) -> P
         EventoProvedor::TurnoInterrompido => {
             return PassoConducao::Encerrar(CorpoEvento::TurnoInterrompido);
         }
+        EventoProvedor::LimiteAtingido { motivo, ate } => {
+            return PassoConducao::Encerrar(CorpoEvento::TurnoFalhou {
+                motivo,
+                limite_ate: Some(ate),
+            });
+        }
         EventoProvedor::TurnoFalhou { motivo } => {
-            return PassoConducao::Encerrar(CorpoEvento::TurnoFalhou { motivo });
+            return PassoConducao::Encerrar(CorpoEvento::TurnoFalhou {
+                motivo,
+                limite_ate: None,
+            });
         }
     }
     PassoConducao::Continuar

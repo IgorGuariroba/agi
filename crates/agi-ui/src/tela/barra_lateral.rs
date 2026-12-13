@@ -105,6 +105,7 @@ struct ResumoCartao {
     projeto_caminho: Option<PathBuf>,
     titulo: String,
     situacao: SituacaoThread,
+    limitada: bool,
     pendentes: usize,
     agente: Option<Agente>,
     ultima_atividade_unix_s: u64,
@@ -623,7 +624,7 @@ impl BarraLateral {
             ui.spacing_mut().item_spacing.x = 4.0;
 
             if Icone::Configuracao
-                .controle(ui, "Atalhos", true, false)
+                .controle(ui, "Configurações", true, false)
                 .on_hover_text("Configurações e atalhos")
                 .clicked()
             {
@@ -861,6 +862,12 @@ impl BarraLateral {
         acoes: &mut Vec<AcaoBarra>,
     ) -> bool {
         let mut abriu = false;
+        let inicio = estado.padroes(None).pasta;
+        let inicio = if inicio.is_empty() { "~/" } else { &inicio };
+        let home = std::env::var("HOME").unwrap_or_default();
+        let base = inicio
+            .strip_prefix("~/")
+            .map_or_else(|| PathBuf::from(inicio), |p| PathBuf::from(&home).join(p));
         egui::Frame::NONE
             .fill(ui.visuals().faint_bg_color)
             .corner_radius(CornerRadius::same(6))
@@ -868,13 +875,17 @@ impl BarraLateral {
             .show(ui, |ui| {
                 let campo = ui.add(
                     egui::TextEdit::singleline(&mut self.caminho_novo_projeto)
-                        .hint_text("/caminho/do/projeto")
+                        .hint_text(inicio)
                         .desired_width(ui.available_width()),
                 );
                 visual::rotulo(&campo, "Caminho do projeto");
                 let enter = campo.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                 if ui.button("Abrir em nova Thread").clicked() || enter {
-                    match std::fs::canonicalize(&self.caminho_novo_projeto) {
+                    let caminho = self.caminho_novo_projeto.trim();
+                    let pasta = caminho
+                        .strip_prefix("~/")
+                        .map_or_else(|| base.join(caminho), |p| PathBuf::from(&home).join(p));
+                    match std::fs::canonicalize(pasta) {
                         Ok(pasta) if pasta.is_dir() => {
                             estado.abrir_projeto(pasta);
                             self.caminho_novo_projeto.clear();
@@ -1310,6 +1321,13 @@ fn montar_resumo(estado: &EstadoApp, t: &EstadoThread, agora_s: u64) -> ResumoCa
         projeto_caminho,
         titulo: t.titulo_exibido(),
         situacao: t.situacao(),
+        limitada: t.turnos.last().is_some_and(|turno| {
+            turno.limite().is_some()
+                && turno
+                    .renovacao
+                    .as_ref()
+                    .is_none_or(|(ate, _)| *ate > agora_s)
+        }),
         pendentes: t.total_aprovacoes_pendentes(),
         agente: t.agente,
         ultima_atividade_unix_s: t.ultima_atividade_unix_s,
@@ -1485,6 +1503,13 @@ fn desenhar_status_cartao(ui: &mut egui::Ui, cartao: &ResumoCartao, agora_s: u64
             ui.label(
                 RichText::new(texto)
                     .size(11.0)
+                    .color(ui.visuals().warn_fg_color),
+            );
+        }
+        SituacaoThread::Falhou if cartao.limitada => {
+            ui.label(
+                RichText::new("Limitada")
+                    .size(11.)
                     .color(ui.visuals().warn_fg_color),
             );
         }

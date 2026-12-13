@@ -1116,7 +1116,9 @@ async fn retomada_sem_sessao_cancela_orfa_e_falha_o_turno_sem_lancar_cli() {
             aprovacao: agi_protocolo::AprovacaoId("orfa".into())
         }
     );
-    assert!(matches!(&corpos[3], CorpoEvento::TurnoFalhou { motivo } if motivo.contains("sessão")));
+    assert!(
+        matches!(&corpos[3], CorpoEvento::TurnoFalhou { motivo, .. } if motivo.contains("sessão"))
+    );
     // A Thread ficou livre para um novo pedido.
     assert_eq!(
         turnos_abertos(&publicador.historico().await.expect("histórico")),
@@ -1227,7 +1229,11 @@ async fn troca_de_agente_usa_apenas_contexto_da_thread_e_pasta_escolhida() {
         .anexar(
             thread.clone(),
             CorpoEvento::TurnoNoProjeto {
+                esforco: None,
+                inicio_unix_s: None,
+                modelo: None,
                 destino: agi_protocolo::Destino {
+                    permissao: agi_protocolo::Permissao::Padrao,
                     pasta: Some(pasta.clone()),
                     agente: Some(agi_protocolo::Agente::Claude),
                 },
@@ -1264,6 +1270,7 @@ async fn troca_de_agente_usa_apenas_contexto_da_thread_e_pasta_escolhida() {
         modelo: None,
         esforco: None,
         destino: agi_protocolo::Destino {
+            permissao: agi_protocolo::Permissao::Padrao,
             pasta: Some(pasta.clone()),
             agente: None,
         },

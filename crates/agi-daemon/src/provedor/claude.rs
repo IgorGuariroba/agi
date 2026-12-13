@@ -94,7 +94,12 @@ impl Claude {
             "--verbose",
             "--include-partial-messages",
             "--permission-mode",
-            "manual",
+            match pedido.permissao {
+                agi_protocolo::Permissao::Leitura => "plan",
+                agi_protocolo::Permissao::Edicao => "acceptEdits",
+                agi_protocolo::Permissao::Padrao => "manual",
+                agi_protocolo::Permissao::Total => "bypassPermissions",
+            },
             "--permission-prompt-tool",
             "stdio",
         ]);
@@ -158,6 +163,7 @@ impl Provedor for Claude {
             prazo_interrupcao: self.prazo_interrupcao,
             prazo_fim: None,
             interrompido_pedido: false,
+            limite_ate: None,
             sessao_atual: None,
             viu_delta_na_mensagem: false,
             diff: String::new(),
@@ -204,6 +210,7 @@ struct AtorClaude {
     prazo_interrupcao: Duration,
     prazo_fim: Option<Instant>,
     interrompido_pedido: bool,
+    limite_ate: Option<u64>,
     sessao_atual: Option<SessaoCliId>,
     viu_delta_na_mensagem: bool,
     diff: String,
@@ -338,6 +345,13 @@ impl AtorClaude {
         }
 
         match tipo {
+            "rate_limit_event" => {
+                let info = &valor["rate_limit_info"];
+                if info["status"] == "rejected" {
+                    self.limite_ate = info["resetsAt"].as_u64();
+                }
+                PassoFluxo::Continuar
+            }
             "stream_event" => self.tratar_stream_event(&valor).await,
             "assistant" => self.tratar_assistant(&valor).await,
             "user" => {
@@ -599,8 +613,10 @@ impl AtorClaude {
         } else if self.interrompido_pedido {
             EventoProvedor::TurnoInterrompido
         } else {
-            EventoProvedor::TurnoFalhou {
-                motivo: extrair_motivo_erro(valor),
+            let motivo = extrair_motivo_erro(valor);
+            match self.limite_ate {
+                Some(ate) => EventoProvedor::LimiteAtingido { motivo, ate },
+                None => EventoProvedor::TurnoFalhou { motivo },
             }
         };
         let _ = self.emitir(evento_final).await;

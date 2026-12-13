@@ -39,6 +39,7 @@ fn provedor() -> Claude {
 fn iniciar(projeto: &Path, texto: &str) -> Turno {
     provedor()
         .iniciar_turno(PedidoTurno {
+            permissao: agi_protocolo::Permissao::Padrao,
             anexos: Vec::new(),
             projeto: projeto.to_path_buf(),
             texto: texto.into(),

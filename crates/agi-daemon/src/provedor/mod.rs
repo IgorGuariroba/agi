@@ -24,6 +24,7 @@ static PROXIMO_CONTADOR_APROVACAO: AtomicU64 = AtomicU64::new(1);
 /// Pedido para executar um **Turno** em um **Projeto** via **Provedor**.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PedidoTurno {
+    pub permissao: agi_protocolo::Permissao,
     pub anexos: Vec<agi_protocolo::Anexo>,
     pub projeto: PathBuf,
     pub texto: String,
@@ -59,6 +60,10 @@ pub enum EventoProvedor {
     Diff(String),
     TurnoConcluido,
     TurnoInterrompido,
+    LimiteAtingido {
+        motivo: String,
+        ate: u64,
+    },
     TurnoFalhou {
         motivo: String,
     },

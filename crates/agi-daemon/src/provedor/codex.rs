@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
 
-use agi_protocolo::{AprovacaoId, Decisao};
+use agi_protocolo::{AprovacaoId, Decisao, Permissao};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, Command};
@@ -79,6 +79,7 @@ impl Provedor for Codex {
                 pedido,
                 seq: 0,
                 thread: None,
+                limite_ate: None,
                 turno: None,
                 pendentes: HashMap::new(),
                 interrompido: false,
@@ -109,6 +110,7 @@ struct Ator {
     pedido: PedidoTurno,
     seq: u64,
     thread: Option<String>,
+    limite_ate: Option<u64>,
     turno: Option<String>,
     pendentes: HashMap<AprovacaoId, Pendente>,
     interrompido: bool,
@@ -198,8 +200,14 @@ impl Ator {
             self.finish(false, "falha no initialized").await;
             return;
         }
+        let (approval, sandbox) = match self.pedido.permissao {
+            Permissao::Leitura => ("never", "read-only"),
+            Permissao::Edicao => ("on-request", "workspace-write"),
+            Permissao::Padrao => ("untrusted", "read-only"),
+            Permissao::Total => ("never", "danger-full-access"),
+        };
         let mut params =
-            json!({"cwd":self.pedido.projeto,"approvalPolicy":"untrusted","sandbox":"read-only"});
+            json!({"cwd":self.pedido.projeto,"approvalPolicy":approval,"sandbox":sandbox});
         let method = if let Some(sessao) = &self.pedido.sessao {
             params["threadId"] = json!(sessao.0);
             "thread/resume"
@@ -299,6 +307,16 @@ impl Ator {
             return;
         };
         let p = &msg["params"];
+        if method == "account/rateLimits/updated" {
+            let limites = &p["rateLimits"];
+            self.limite_ate = ["primary", "secondary"]
+                .iter()
+                .map(|k| &limites[*k])
+                .filter(|janela| janela["usedPercent"].as_f64().is_some_and(|p| p >= 100.))
+                .filter_map(|janela| janela["resetsAt"].as_u64())
+                .max();
+            return;
+        }
         if !self.do_turno(p) {
             return;
         }
@@ -337,7 +355,13 @@ impl Ator {
                     .pointer("/turn/status")
                     .and_then(Value::as_str)
                     .unwrap_or("");
-                self.finish(status == "completed", status).await;
+                let erro = &p["turn"]["error"];
+                let motivo = if erro["codexErrorInfo"] == "usageLimitExceeded" {
+                    "Limite de uso do Codex atingido"
+                } else {
+                    erro["message"].as_str().unwrap_or(status)
+                };
+                self.finish(status == "completed", motivo).await;
                 self.done = true;
             }
             _ => {}
@@ -441,6 +465,13 @@ impl Ator {
             EventoProvedor::TurnoInterrompido
         } else if success {
             EventoProvedor::TurnoConcluido
+        } else if let Some(ate) = self.limite_ate
+            && (reason == "Limite de uso do Codex atingido" || reason.contains("usage limit"))
+        {
+            EventoProvedor::LimiteAtingido {
+                motivo: reason.into(),
+                ate,
+            }
         } else {
             EventoProvedor::TurnoFalhou {
                 motivo: reason.into(),

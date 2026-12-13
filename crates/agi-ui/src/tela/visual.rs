@@ -122,9 +122,8 @@ pub fn coluna(ui: &mut Ui, conteudo: impl FnOnce(&mut Ui)) {
 pub fn inicio(ui: &mut Ui) {
     ui.add_space((ui.available_height() * 0.42 - 42.).max(0.));
     ui.vertical_centered(|ui| {
-        ui.add(Icone::Inicio.imagem(36.).tint(ui.visuals().hyperlink_color));
-        ui.heading("Em que vamos trabalhar?");
-        ui.weak("Abra um projeto ou escreva seu primeiro pedido.");
+        ui.label(egui::RichText::new("Em que vamos trabalhar?").size(26.));
+        ui.weak("Abra um projeto ou comece sem projeto");
     });
 }
 pub fn lateral(ctx: &egui::Context) -> egui::Frame {

@@ -38,7 +38,7 @@ icones! {
     SetaBaixo => "chevron-down", SetaDireita => "chevron-right",
     PullRequest => "git-pull-request", CirculoPonto => "circle-dot", Uso => "chart-no-axes-column",
     Copiar => "copy", Parar => "square", Excluir => "trash-2", Git => "git-branch",
-    Computador => "monitor", Inicio => "sparkles",
+    Computador => "monitor",
     Microfone => "mic", Anexar => "paperclip",
 }
 
