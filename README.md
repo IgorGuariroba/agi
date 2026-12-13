@@ -57,6 +57,46 @@ A pasta, o pedido e os diffs reportados dos Turnos em Projetos ficam no
 histórico SQLite local. Ao trocar de Agente, o contexto é compartilhado
 com o Provedor escolhido.
 
+## Controles da conversa
+
+Os três ícones no canto superior direito abrem os detalhes da Thread
+(`Ctrl+Shift+B`), a gaveta do terminal (`Ctrl+J`) e o painel direito
+(`Ctrl+Alt+B`). A gaveta pode ficar aberta junto com os detalhes.
+
+Na seta ao lado de **Abrir no Zed**, escolha **Zed** ou **Arquivos**.
+O botão principal e `Ctrl+O` abrem a pasta do projeto no aplicativo escolhido
+durante a sessão.
+
+Nos detalhes, clique na branch para pesquisar referências locais e remotas.
+A seleção de outra referência, os scripts da sessão e o menu **Commit e push**
+preparam comandos na gaveta. Revise o comando, complete a mensagem de commit
+quando necessário e clique em **Executar**. Passe o mouse sobre as alterações
+para consultar a contagem dos arquivos rastreados em relação a `HEAD`.
+O indicador de contexto usa os dados de janela e cache enviados pelo daemon
+quando o Provedor os informa.
+
+## Superfícies
+
+Clique em **Superfícies** no canto superior direito. Use **+** para abrir
+outra ferramenta e arraste a divisória para ajustar a largura. Ocultar o
+painel mantém as abas durante a sessão. O **×** fecha a aba ativa.
+
+- **Arquivos** (`F`) filtra a pasta atual e mostra uma prévia de texto.
+- **Diff** (`D`) lista alterações sem commit. Clique em um arquivo para
+  conferir as diferenças e use o botão de atualização após edições externas.
+- **Terminal** (`T`) inicia o shell na pasta do projeto. Envie comandos
+  por linha. O campo exibe o texto digitado, inclusive senhas. Evite inserir
+  segredos. Fechar a aba encerra a sessão do shell.
+- **Chat paralelo** (`S`) cria uma Thread independente no mesmo projeto.
+  **Adicionar ao chat** copia a última resposta para o rascunho principal.
+- **Navegador** (`B`) usa Node.js com o módulo `playwright` acessível
+  pelo `NODE_PATH` ou pela instalação global do Playwright CLI no Omarchy.
+  Requer Chromium do Playwright ou Google Chrome. A página é capturada
+  após cada ação. Clique em **Capturar página** para ver mudanças posteriores.
+
+As letras funcionam enquanto o seletor está aberto e nenhum campo está
+recebendo texto. As integrações indisponíveis aparecem em cinza.
+
 ## Ditado e anexos
 
 Clique no microfone para gravar e no quadrado para transcrever. O botão ×

@@ -1338,7 +1338,9 @@ fn conferir_uso(ev8: &Evento) {
         ev8.corpo,
         CorpoEvento::Uso {
             entrada: 10,
-            saida: 6
+            saida: 6,
+            janela: None,
+            cache: None,
         }
     );
 }

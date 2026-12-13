@@ -23,6 +23,10 @@ pub enum AcaoAtalho {
     NovaThread,
     FocarBusca,
     AlternarBarraLateral,
+    Detalhes,
+    Gaveta,
+    Superficies,
+    AbrirExternamente,
     ProximaThread,
     ThreadAnterior,
     VoltarThread,
@@ -32,7 +36,7 @@ pub enum AcaoAtalho {
 
 impl AcaoAtalho {
     /// Todas as ações suportadas, em ordem fixa para exibição e edição.
-    pub const TODAS: [Self; 12] = [
+    pub const TODAS: [Self; 16] = [
         Self::EnviarPedido,
         Self::InterromperTurno,
         Self::AprovarPendente,
@@ -40,6 +44,10 @@ impl AcaoAtalho {
         Self::NovaThread,
         Self::FocarBusca,
         Self::AlternarBarraLateral,
+        Self::Detalhes,
+        Self::Gaveta,
+        Self::Superficies,
+        Self::AbrirExternamente,
         Self::ProximaThread,
         Self::ThreadAnterior,
         Self::VoltarThread,
@@ -58,6 +66,10 @@ impl AcaoAtalho {
             Self::NovaThread => "Nova Thread",
             Self::FocarBusca => "Buscar na barra lateral",
             Self::AlternarBarraLateral => "Mostrar ou ocultar barra lateral",
+            Self::Detalhes => "Alternar detalhes da thread",
+            Self::Gaveta => "Alternar gaveta do terminal",
+            Self::Superficies => "Alternar painel direito",
+            Self::AbrirExternamente => "Abrir projeto no aplicativo selecionado",
             Self::ProximaThread => "Próxima Thread",
             Self::ThreadAnterior => "Thread anterior",
             Self::VoltarThread => "Voltar no histórico",
@@ -77,6 +89,13 @@ impl AcaoAtalho {
             Self::NovaThread => CombinacaoTeclas::ctrl(TeclaAtalho::N),
             Self::FocarBusca => CombinacaoTeclas::ctrl(TeclaAtalho::K),
             Self::AlternarBarraLateral => CombinacaoTeclas::ctrl(TeclaAtalho::B),
+            Self::Detalhes => CombinacaoTeclas::ctrl_shift(TeclaAtalho::B),
+            Self::Gaveta => CombinacaoTeclas::ctrl(TeclaAtalho::J),
+            Self::AbrirExternamente => CombinacaoTeclas::ctrl(TeclaAtalho::O),
+            Self::Superficies => CombinacaoTeclas {
+                alt: true,
+                ..CombinacaoTeclas::ctrl(TeclaAtalho::B)
+            },
             Self::ProximaThread => CombinacaoTeclas::alt(TeclaAtalho::ArrowDown),
             Self::ThreadAnterior => CombinacaoTeclas::alt(TeclaAtalho::ArrowUp),
             Self::VoltarThread => CombinacaoTeclas::ctrl(TeclaAtalho::BracketLeft),

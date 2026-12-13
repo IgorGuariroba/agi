@@ -24,16 +24,16 @@ fn git_separa_mudancas_da_copia_isolada() -> Result<(), Box<dyn std::error::Erro
         ],
     )?;
     std::fs::write(raiz.join("novo"), "texto")?;
-    assert!(consultar(&raiz)?.contains("novo"));
+    assert!(git(&raiz, &["status", "--short"])?.contains("novo"));
     let copia = raiz.join("copia");
     isolar(&raiz, &copia)?;
-    assert!(!consultar(&copia)?.contains("novo"));
+    assert!(!git(&copia, &["status", "--short"])?.contains("novo"));
     assert!(isolar(&raiz, &copia).is_err());
     std::fs::remove_dir_all(raiz)?;
     Ok(())
 }
 
-fn git(pasta: &Path, args: &[&str]) -> Result<String, String> {
+pub(super) fn git(pasta: &Path, args: &[&str]) -> Result<String, String> {
     use std::io::Read;
     let mut filho = Command::new("git")
         .current_dir(pasta)
@@ -64,24 +64,6 @@ fn git(pasta: &Path, args: &[&str]) -> Result<String, String> {
     }
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
-fn consultar(pasta: &Path) -> Result<String, String> {
-    let status = git(pasta, &["status", "--short", "--branch"])?;
-    let mut texto = status;
-    for (titulo, args) in [
-        (
-            "No índice",
-            vec!["diff", "--cached", "--no-ext-diff", "--no-textconv"],
-        ),
-        ("Na pasta", vec!["diff", "--no-ext-diff", "--no-textconv"]),
-    ] {
-        let diff = git(pasta, &args)?;
-        if !diff.is_empty() {
-            use std::fmt::Write;
-            let _ = write!(texto, "\n{titulo}\n{diff}");
-        }
-    }
-    Ok(texto)
-}
 fn isolar(pasta: &Path, copia: &Path) -> Result<(), String> {
     if !copia.is_absolute() || copia.exists() {
         return Err("Informe uma nova pasta com caminho absoluto.".into());
@@ -100,17 +82,48 @@ fn isolar(pasta: &Path, copia: &Path) -> Result<(), String> {
     Ok(())
 }
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum Aplicativo {
+    #[default]
+    Zed,
+    Arquivos,
+}
+impl Aplicativo {
+    fn dados(self) -> (Icone, &'static str, &'static str) {
+        match self {
+            Self::Zed => (Icone::Zed, "Zed", "zeditor"),
+            Self::Arquivos => (Icone::Gerenciador, "Arquivos", "xdg-open"),
+        }
+    }
+}
+
+pub(super) fn pasta_ativa(app: &EstadoApp) -> Option<&Path> {
+    let t = app.thread_ativa()?;
+    app.projetos
+        .iter()
+        .find(|p| p.id == t.projeto)?
+        .caminho
+        .as_deref()
+}
+
 #[derive(Debug, Default)]
 pub(super) struct Projetos {
     pub aberto: bool,
+    aplicativo: Aplicativo,
     copia: String,
     origem: Option<PathBuf>,
     concluido: Option<agi_protocolo::Sequencia>,
-    resultado: String,
-    consulta: Option<Receiver<Result<String, String>>>,
+    resultado: Resumo,
+    busca: String,
+    mensagem: Option<String>,
+    script: String,
+    scripts: std::collections::BTreeMap<PathBuf, Vec<String>>,
+    maquina: String,
+    acao: Option<Acao>,
+    consulta: Option<Receiver<Result<Resumo, String>>>,
     criando: Option<Receiver<Result<PathBuf, String>>>,
 }
-fn executar<T: Send + 'static>(
+pub(super) fn executar<T: Send + 'static>(
     ctx: &egui::Context,
     f: impl FnOnce() -> T + Send + 'static,
 ) -> Receiver<T> {
@@ -140,7 +153,13 @@ impl Projetos {
             }
         });
     }
-    pub fn desenhar(&mut self, ctx: &egui::Context, app: &mut EstadoApp) {
+    pub fn desenhar(
+        &mut self,
+        ctx: &egui::Context,
+        app: &mut EstadoApp,
+        paralelo: Option<&(String, bool)>,
+        atalho: crate::atalhos::CombinacaoTeclas,
+    ) -> Option<Acao> {
         if let Some(res) = self.criando.as_ref().and_then(|rx| rx.try_recv().ok()) {
             self.criando = None;
             match res {
@@ -153,100 +172,603 @@ impl Projetos {
         }
         if !self.aberto {
             self.origem = None;
-            return;
+            return None;
         }
-        if ctx.available_rect().width() < 740. {
+        if self.maquina.is_empty() {
+            self.maquina = super::barra_lateral::detectar_nome_ambiente();
+        }
+        let t = app.thread_ativa();
+        let pasta = pasta_ativa(app).map(Path::to_owned);
+        let seq = t
+            .filter(|t| !t.turno_em_andamento())
+            .map(|t| t.ultima_atividade_seq);
+        if self.origem != pasta || (seq.is_some() && self.concluido != seq) {
+            self.origem.clone_from(&pasta);
+            self.concluido = seq;
+            self.resultado = Resumo::default();
+            self.busca.clear();
+            self.mensagem = None;
+            self.script.clear();
+            self.consulta = pasta.clone().map(|p| executar(ctx, move || consultar(&p)));
+        }
+        if let Some(res) = self.consulta.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            self.consulta = None;
+            match res {
+                Ok(r) => self.resultado = r,
+                Err(e) => self.mensagem = Some(e),
+            }
+        }
+        let mut conteudo = |ui: &mut egui::Ui| {
+            egui::ScrollArea::vertical()
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    egui::Frame::NONE
+                        .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
+                        .corner_radius(6)
+                        .inner_margin(9)
+                        .show(ui, |ui| {
+                            ui.set_width(260.);
+                            ui.spacing_mut().item_spacing = egui::vec2(6., 2.);
+                            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                            self.cartao(ui, pasta.as_deref(), t, paralelo, atalho);
+                        });
+                });
+        };
+        if ctx.available_rect().width() < 730. {
             let mut aberto = true;
-            egui::Window::new("Ambiente")
+            egui::Window::new("Detalhes da thread")
                 .open(&mut aberto)
-                .default_width(290.)
-                .vscroll(true)
-                .show(ctx, |ui| self.conteudo(ui, ctx, app));
+                .resizable(false)
+                .default_width(286.)
+                .show(ctx, &mut conteudo);
             self.aberto = aberto;
         } else {
             egui::SidePanel::right("ambiente")
-                .default_width(260.)
-                .max_width(ctx.available_rect().width() - 460.)
-                .frame(super::visual::lateral(ctx))
-                .show(ctx, |ui| self.conteudo(ui, ctx, app));
+                .exact_width(304.)
+                .resizable(false)
+                .show_separator_line(false)
+                .frame(
+                    egui::Frame::NONE
+                        .fill(ctx.style().visuals.panel_fill)
+                        .inner_margin(egui::Margin::symmetric(12, 10)),
+                )
+                .show(ctx, conteudo);
         }
+        self.acao.take()
     }
-    fn conteudo(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, app: &EstadoApp) {
+    fn cartao(
+        &mut self,
+        ui: &mut egui::Ui,
+        pasta: Option<&Path>,
+        t: Option<&crate::estado::EstadoThread>,
+        paralelo: Option<&(String, bool)>,
+        atalho: crate::atalhos::CombinacaoTeclas,
+    ) {
         ui.horizontal(|ui| {
             Icone::Computador.mostrar(ui);
-            ui.strong("Ambiente local");
+            ui.add(egui::Label::new(&self.maquina).truncate());
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if Icone::PastaFechada
+                    .controle(ui, "Abrir pasta", pasta.is_some(), false)
+                    .clicked()
+                    && let Some(p) = pasta
+                {
+                    self.abrir("xdg-open", p);
+                }
+            });
         });
-        ui.separator();
-        let Some(t) = app.thread_ativa() else {
-            ui.weak("Selecione uma Thread.");
-            return;
+        self.seletor(ui, pasta, atalho);
+        self.scripts(ui, pasta);
+        divisao(ui);
+        self.controles_git(ui, pasta);
+        divisao(ui);
+        ui.horizontal(|ui| {
+            ui.weak("Linhagem");
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let r = Icone::MaisOpcoes.botao(ui, "Ver linhagem");
+                egui::Popup::menu(&r).width(248.).show(|ui| {
+                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+                    if let Some(t) = t {
+                        ui.label(t.titulo_exibido());
+                        ui.weak(format!("{} turnos", t.turnos.len()));
+                        if let Some((nome, _)) = paralelo {
+                            ui.label(format!("↳ {nome}"));
+                        }
+                    } else {
+                        ui.weak("Nova conversa");
+                    }
+                    if let Some(p) = pasta {
+                        ui.separator();
+                        ui.weak(p.display().to_string());
+                        self.isolamento(ui, &ui.ctx().clone(), p);
+                    }
+                });
+            });
+        });
+        if let Some((nome, ativo)) = paralelo {
+            divisao(ui);
+            ui.weak("Chats paralelos");
+            if linha(
+                ui,
+                Icone::Chat,
+                nome,
+                if *ativo { "Ativo" } else { "Ocioso" },
+            )
+            .clicked()
+            {
+                self.acao = Some(Acao::Chat);
+            }
+        }
+        divisao(ui);
+        ui.horizontal(|ui| {
+            ui.weak("Limites");
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.weak("Indisponível")
+            });
+        });
+        divisao(ui);
+        contexto(ui, t);
+        if let Some(msg) = &self.mensagem {
+            ui.add(egui::Label::new(msg).wrap());
+        }
+    }
+    pub(super) fn abrir_selecionado(&mut self, pasta: &Path) {
+        self.abrir(self.aplicativo.dados().2, pasta);
+    }
+    fn seletor(
+        &mut self,
+        ui: &mut egui::Ui,
+        pasta: Option<&Path>,
+        atalho: crate::atalhos::CombinacaoTeclas,
+    ) {
+        let (icone, nome, _) = self.aplicativo.dados();
+        let largura = ui.available_width();
+        let fundo = ui.painter().add(egui::Shape::Noop);
+        let linha = ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.;
+            let principal =
+                egui::Button::image_and_text(icone.imagem(16.), format!("Abrir no {nome}"))
+                    .image_tint_follows_text_color(true)
+                    .frame_when_inactive(false)
+                    .right_text("")
+                    .min_size(egui::vec2(largura - 32., 32.));
+            let resposta = ui.add_enabled(pasta.is_some(), principal);
+            super::visual::rotulo(&resposta, &format!("Abrir no {nome}"));
+            if resposta.on_hover_text(atalho.to_string()).clicked()
+                && let Some(p) = pasta
+            {
+                self.abrir_selecionado(p);
+            }
+            let seta = ui.add(
+                egui::Button::image(Icone::SetaBaixo.imagem(15.))
+                    .image_tint_follows_text_color(true)
+                    .frame_when_inactive(false)
+                    .min_size(egui::Vec2::splat(32.)),
+            );
+            super::visual::rotulo(&seta, "Escolher aplicativo");
+            seta
+        });
+        let moldura = egui::Frame::popup(ui.style())
+            .inner_margin(4)
+            .corner_radius(5)
+            .fill(ui.visuals().panel_fill)
+            .stroke(egui::Stroke::new(1.5_f32, ui.visuals().weak_text_color()));
+        let menu = egui::Popup::menu(&linha.inner);
+        if menu.is_open() || ui.rect_contains_pointer(linha.response.rect) {
+            ui.painter().set(
+                fundo,
+                egui::Shape::rect_filled(linha.response.rect, 5, ui.visuals().faint_bg_color),
+            );
+        }
+        menu.anchor(linha.response.rect)
+            .gap(4.)
+            .width(largura)
+            .frame(moldura)
+            .show(|ui| {
+                ui.spacing_mut().item_spacing.y = 0.;
+                for app in [Aplicativo::Zed, Aplicativo::Arquivos] {
+                    let (icone, nome, _) = app.dados();
+                    let tecla = if self.aplicativo == app {
+                        atalho.to_string()
+                    } else {
+                        String::new()
+                    };
+                    let botao = egui::Button::image_and_text(icone.imagem(16.), nome)
+                        .image_tint_follows_text_color(true)
+                        .frame_when_inactive(false)
+                        .shortcut_text(tecla)
+                        .min_size(egui::vec2(largura - 12., 28.));
+                    if ui.add(botao).clicked() {
+                        self.aplicativo = app;
+                        ui.close();
+                    }
+                }
+            });
+    }
+    fn scripts(&mut self, ui: &mut egui::Ui, pasta: Option<&Path>) {
+        ui.add_enabled_ui(pasta.is_some(), |ui| {
+            let Some(p) = pasta else {
+                linha(ui, Icone::Mais, "Adicionar script do projeto", "");
+                return;
+            };
+            let r = linha(ui, Icone::Mais, "Adicionar script do projeto", "");
+            egui::Popup::menu(&r).width(240.).show(|ui| {
+                ui.label("Comando do projeto");
+                ui.add(egui::TextEdit::singleline(&mut self.script).hint_text("cargo test"));
+                if ui
+                    .add_enabled(
+                        !self.script.trim().is_empty(),
+                        egui::Button::new("Adicionar à sessão"),
+                    )
+                    .clicked()
+                {
+                    self.scripts
+                        .entry(p.to_owned())
+                        .or_default()
+                        .push(std::mem::take(&mut self.script));
+                    ui.close();
+                }
+            });
+            if let Some(scripts) = self.scripts.get_mut(p) {
+                scripts.retain(|cmd| {
+                    ui.horizontal(|ui| {
+                        if linha(ui, Icone::Terminal, cmd, "").clicked() {
+                            self.acao = Some(Acao::Script(cmd.clone()));
+                        }
+                        !Icone::Limpar.botao(ui, "Remover script").clicked()
+                    })
+                    .inner
+                });
+            }
+        });
+    }
+    fn abrir(&mut self, programa: &str, pasta: &Path) {
+        match Command::new(programa).arg(pasta).spawn() {
+            Ok(mut filho) => {
+                std::thread::spawn(move || {
+                    let _ = filho.wait();
+                });
+            }
+            Err(e) => self.mensagem = Some(format!("{programa}: {e}")),
+        }
+    }
+    fn seletor_branch(&mut self, ui: &mut egui::Ui) {
+        let resumo = &self.resultado;
+        let nome = if resumo.branch.is_empty() {
+            if self.consulta.is_some() {
+                "Consultando…"
+            } else {
+                "Sem repositório"
+            }
+        } else {
+            &resumo.branch
         };
-        ui.collapsing(format!("Contexto · {} turnos", t.turnos.len()), |ui| {
-            ui.weak("Últimos pedidos da Thread");
-            for turno in t.turnos.iter().rev().take(3) {
-                if let Some(pedido) = &turno.pedido {
-                    ui.label(format!(
-                        "#{} · {}",
-                        turno.numero,
-                        pedido.chars().take(100).collect::<String>()
-                    ));
+        let r = linha(ui, Icone::Git, nome, "⌄");
+        egui::Popup::menu(&r).width(250.).show(|ui| {
+            ui.horizontal(|ui| {
+                Icone::Busca.mostrar(ui);
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.busca)
+                        .hint_text("Pesquisar refs…")
+                        .desired_width(172.),
+                );
+                if Icone::Atualizar.botao(ui, "Atualizar Git").clicked() {
+                    self.origem = None;
+                }
+            });
+            ui.separator();
+            egui::ScrollArea::vertical()
+                .max_height(192.)
+                .show(ui, |ui| {
+                    let filtro = self.busca.to_lowercase();
+                    for (ref_git, remota) in &resumo.refs {
+                        if !ref_git.to_lowercase().contains(&filtro) {
+                            continue;
+                        }
+                        let atual = !remota && ref_git == &resumo.branch;
+                        let tipo = if atual {
+                            "atual"
+                        } else if *remota {
+                            "remoto"
+                        } else {
+                            "local"
+                        };
+                        let r = ui
+                            .add(
+                                egui::Button::new(ref_git)
+                                    .selected(atual)
+                                    .frame_when_inactive(atual)
+                                    .shortcut_text(tipo)
+                                    .truncate()
+                                    .min_size(egui::vec2(232., 26.)),
+                            )
+                            .on_hover_text(ref_git);
+                        if r.clicked() && !atual {
+                            let opcao = if *remota { "--track " } else { "" };
+                            self.acao = Some(Acao::Script(format!(
+                                "git switch {opcao}-- '{}'",
+                                ref_git.replace('\'', "'\"'\"'")
+                            )));
+                            ui.close();
+                        }
+                    }
+                });
+        });
+    }
+    fn controles_git(&mut self, ui: &mut egui::Ui, pasta: Option<&Path>) {
+        self.seletor_branch(ui);
+        let resumo = &self.resultado;
+        let r = linha(ui, Icone::Publicar, "Commit e push", "⌄");
+        egui::Popup::menu(&r).show(|ui| {
+            ui.weak("Preparar no terminal");
+            for (nome, cmd) in [
+                ("Commit do índice", "git commit -m ''"),
+                ("Push", "git push"),
+                ("Commit e push", "git commit -m '' && git push"),
+            ] {
+                if ui
+                    .add_enabled(!resumo.branch.is_empty(), egui::Button::new(nome))
+                    .clicked()
+                {
+                    self.acao = Some(Acao::Script(cmd.into()));
+                    ui.close();
                 }
             }
         });
-        if let Some((entrada, saida)) = t.turnos.last().and_then(|turno| turno.uso) {
-            ui.label(format!("Tokens · {entrada} entrada · {saida} saída"));
-        } else {
-            ui.weak("Uso ainda não informado pelo agente");
+        let total = resumo.total();
+        let botao = ui.horizontal(|ui| {
+            let r = ui.add_sized(
+                [ui.available_width() - 106., 30.],
+                egui::Button::image_and_text(Icone::Diff.imagem(15.), "Alterações vs HEAD")
+                    .image_tint_follows_text_color(true)
+                    .frame_when_inactive(false)
+                    .truncate(),
+            );
+            numeros(ui, total);
+            r.clicked()
+        });
+        if botao.inner || botao.response.interact(egui::Sense::click()).clicked() {
+            self.acao = Some(Acao::Diff);
         }
-        let Some(pasta) = app
-            .projetos
-            .iter()
-            .find(|p| p.id == t.projeto)
-            .and_then(|p| p.caminho.clone())
-        else {
-            ui.weak("Pasta padrão do daemon. Abra um projeto para consultar o Git.");
-            return;
-        };
-        ui.label(pasta.display().to_string());
-        self.isolamento(ui, ctx, &pasta);
-        ui.separator();
-        let atualizar = ui
-            .horizontal(|ui| {
-                Icone::Git.mostrar(ui);
-                ui.strong("Mudanças no Projeto");
-                Icone::Atualizar.botao(ui, "Atualizar Git").clicked()
-            })
-            .inner;
-        let atualizado = (!t.turno_em_andamento()).then_some(t.ultima_atividade_seq);
-        if atualizar
-            || self.origem.as_ref() != Some(&pasta)
-            || (atualizado.is_some() && atualizado != self.concluido)
-        {
-            self.concluido = atualizado;
-            self.origem = Some(pasta.clone());
-            self.resultado.clear();
-            self.consulta = Some(executar(ctx, move || consultar(&pasta)));
+        dica(ui, &botao.response, |ui| {
+            ui.weak("Arquivos rastreados vs HEAD");
+            egui::Grid::new("categorias_git").show(ui, |ui| {
+                for (categoria, n) in ["Código", "Testes", "Gerados", "Docs", "Total"]
+                    .into_iter()
+                    .zip(resumo.grupos.into_iter().chain([total]))
+                {
+                    ui.label(categoria);
+                    numeros(ui, n);
+                    ui.end_row();
+                }
+            });
+        });
+        if pasta.is_none() && ui.button("Abrir projeto…").clicked() {
+            self.acao = Some(Acao::Arquivos);
         }
-        if let Some(res) = self.consulta.as_ref().and_then(|rx| rx.try_recv().ok()) {
-            self.resultado = res.unwrap_or_else(|e| e);
-            self.consulta = None;
-        }
-        if self.consulta.is_some() {
-            ui.spinner();
-        }
-        egui::ScrollArea::both().show(ui, |ui| {
-            for linha in self.resultado.lines() {
-                let cor = if linha.starts_with("## ") {
-                    ui.visuals().hyperlink_color
-                } else if linha.starts_with('+') {
-                    egui::Color32::from_rgb(103, 194, 157)
-                } else if linha.starts_with('-') {
-                    ui.visuals().error_fg_color
-                } else {
-                    ui.visuals().text_color()
-                };
-                ui.colored_label(cor, linha.strip_prefix("## ").unwrap_or(linha));
-            }
+    }
+}
+#[derive(Debug)]
+pub(super) enum Acao {
+    Arquivos,
+    Chat,
+    Diff,
+    Script(String),
+}
+
+fn dica(ui: &egui::Ui, r: &egui::Response, mostrar: impl FnOnce(&mut egui::Ui)) {
+    if ui.rect_contains_pointer(r.rect) && !egui::Popup::is_any_open(ui.ctx()) {
+        egui::Tooltip::for_widget(r).show(|ui| {
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+            mostrar(ui);
         });
     }
+}
+fn divisao(ui: &mut egui::Ui) {
+    ui.add_space(6.);
+    ui.separator();
+    ui.add_space(6.);
+}
+fn linha(ui: &mut egui::Ui, icone: Icone, nome: &str, direita: &str) -> egui::Response {
+    let mut b = egui::Button::image_and_text(icone.imagem(15.), nome)
+        .image_tint_follows_text_color(true)
+        .frame_when_inactive(false)
+        .min_size(egui::vec2(0., 30.))
+        .truncate();
+    if !direita.is_empty() {
+        b = b
+            .right_text(direita)
+            .min_size(egui::vec2(ui.available_width(), 30.));
+    }
+    ui.add(b)
+}
+
+fn agrupar(n: u64, separador: char) -> String {
+    let mut texto = n.to_string();
+    let mut i = texto.len();
+    while i > 3 {
+        i -= 3;
+        texto.insert(i, separador);
+    }
+    texto
+}
+fn numeros(ui: &mut egui::Ui, (mais, menos): (u64, u64)) {
+    ui.colored_label(
+        egui::Color32::from_rgb(43, 209, 159),
+        format!("+{}", agrupar(mais, ',')),
+    );
+    ui.colored_label(
+        ui.visuals().error_fg_color,
+        format!("-{}", agrupar(menos, ',')),
+    );
+}
+
+#[derive(Debug, Default)]
+struct Resumo {
+    branch: String,
+    refs: Vec<(String, bool)>,
+    grupos: [(u64, u64); 4],
+}
+impl Resumo {
+    fn total(&self) -> (u64, u64) {
+        self.grupos
+            .iter()
+            .fold((0, 0), |(a, b), (x, y)| (a + x, b + y))
+    }
+    fn somar(&mut self, stats: &str) {
+        for item in stats.split_terminator('\0') {
+            let mut campos = item.splitn(3, '\t');
+            let (Some(a), Some(b), Some(nome)) = (campos.next(), campos.next(), campos.next())
+            else {
+                continue;
+            };
+            let extensao = Path::new(nome)
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or_default();
+            let grupo = if extensao.eq_ignore_ascii_case("lock")
+                || nome.contains("__pycache__")
+                || nome.contains(".generated.")
+            {
+                2
+            } else if extensao.eq_ignore_ascii_case("md") || nome.starts_with("docs/") {
+                3
+            } else {
+                usize::from(
+                    nome.split('/')
+                        .any(|n| matches!(n, "tests" | "test" | "__tests__"))
+                        || nome.contains(".test.")
+                        || nome.contains("_test."),
+                )
+            };
+            self.grupos[grupo].0 += a.parse::<u64>().unwrap_or_default();
+            self.grupos[grupo].1 += b.parse::<u64>().unwrap_or_default();
+        }
+    }
+}
+fn consultar(p: &Path) -> Result<Resumo, String> {
+    let mut r = Resumo {
+        branch: git(p, &["branch", "--show-current"])?.trim().to_owned(),
+        ..Resumo::default()
+    };
+    if r.branch.is_empty() {
+        git(p, &["rev-parse", "--short", "HEAD"])?
+            .trim()
+            .clone_into(&mut r.branch);
+    }
+    let refs = git(
+        p,
+        &[
+            "for-each-ref",
+            "--format=%(refname)",
+            "refs/heads",
+            "refs/remotes",
+        ],
+    )?;
+    for linha in refs.lines() {
+        if let Some(nome) = linha.strip_prefix("refs/heads/") {
+            r.refs.push((nome.into(), false));
+        }
+        if let Some(nome) = linha.strip_prefix("refs/remotes/")
+            && !nome.ends_with("/HEAD")
+        {
+            r.refs.push((nome.into(), true));
+        }
+    }
+    r.refs
+        .sort_by_key(|(nome, remoto)| (*remoto, nome != &r.branch));
+    let mut args = vec![
+        "diff",
+        "--numstat",
+        "-z",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-renames",
+    ];
+    if git(p, &["rev-parse", "--verify", "HEAD"]).is_ok() {
+        args.push("HEAD");
+    } else {
+        args.push("--cached");
+    }
+    args.extend(["--", "."]);
+    r.somar(&git(p, &args)?);
+    Ok(r)
+}
+
+fn contexto(ui: &mut egui::Ui, t: Option<&crate::estado::EstadoThread>) {
+    let uso = t.and_then(|t| {
+        t.turnos
+            .iter()
+            .rev()
+            .find_map(|turno| turno.uso.map(|u| (u, turno.janela, turno.cache)))
+    });
+    let Some(((entrada, saida), janela, cache)) = uso else {
+        ui.horizontal(|ui| {
+            ui.weak("Contexto");
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.weak("Indisponível")
+            });
+        });
+        return;
+    };
+    let total = entrada.saturating_add(saida);
+    let limite = janela.filter(|n| *n > 0);
+    let fracao = limite.map_or(0., |n| {
+        let mil = u128::from(total.min(n)) * 1000 / u128::from(n);
+        f32::from(u16::try_from(mil).unwrap_or(1000)) / 1000.
+    });
+    let curto = |n: u64| {
+        if n >= 1000 {
+            format!("{}k", n.saturating_add(500) / 1000)
+        } else {
+            n.to_string()
+        }
+    };
+    let tokens = format!("Tokens · {entrada} entrada · {saida} saída");
+    let r = ui
+        .horizontal(|ui| {
+            ui.weak("Contexto");
+            ui.add(
+                egui::ProgressBar::new(fracao)
+                    .desired_width(82.)
+                    .desired_height(4.)
+                    .fill(ui.visuals().weak_text_color()),
+            );
+            ui.weak(limite.map_or_else(
+                || curto(total),
+                |n| format!("{} / {}", curto(total), curto(n)),
+            ));
+        })
+        .response;
+    super::visual::rotulo(&r, &tokens);
+    dica(ui, &r, |ui| {
+        if let Some(n) = limite {
+            ui.label(format!("Contexto: {:.0}% usado", fracao * 100.));
+            ui.label(format!(
+                "{} de {} tokens",
+                agrupar(total, '.'),
+                agrupar(n, '.')
+            ));
+        }
+        ui.label(format!(
+            "Entrada: {}{}",
+            agrupar(entrada, '.'),
+            cache.map_or_else(String::new, |c| format!(", {} em cache", agrupar(c, '.')))
+        ));
+        ui.label(format!("Saída: {}", agrupar(saida, '.')));
+    });
+}
+
+#[test]
+fn resumo_do_git_separa_categorias_e_ignora_binarios() {
+    let mut resumo = Resumo::default();
+    resumo.somar(concat!(
+        "9\t2\tsrc/app.rs\0",
+        "-\t-\timg.png\0",
+        "3\t1\tcrates/agi-ui/tests/ui.rs\0",
+        "4\t0\tCargo.lock\0",
+        "2\t1\tdocs/guia.md\0"
+    ));
+    assert_eq!(resumo.grupos, [(9, 2), (3, 1), (4, 0), (2, 1)]);
+    assert_eq!(resumo.total(), (18, 4));
 }
