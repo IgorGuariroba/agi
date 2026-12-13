@@ -1,6 +1,5 @@
 //! Camada visual em `egui` para M1.5, barra lateral M2.1 e atalhos M2.7.
 
-use std::collections::BTreeMap;
 use std::path::PathBuf;
 mod atualizacoes;
 mod barra_lateral;
@@ -24,30 +23,6 @@ use crate::estado::{
 };
 use crate::transporte::{MensagemTransporte, TransporteDaemon};
 
-#[derive(Debug, Default)]
-struct EditorAtalhos {
-    aberto: bool,
-    campos: BTreeMap<AcaoAtalho, String>,
-    erro: Option<String>,
-    status: Option<String>,
-}
-
-impl EditorAtalhos {
-    fn abrir(&mut self, atalhos: &MapaAtalhos) {
-        self.sincronizar(atalhos);
-        self.erro = None;
-        self.status = None;
-        self.aberto = true;
-    }
-
-    fn sincronizar(&mut self, atalhos: &MapaAtalhos) {
-        self.campos = AcaoAtalho::TODAS
-            .into_iter()
-            .map(|acao| (acao, atalhos.combinacao(acao).to_string()))
-            .collect();
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum FocoPendente {
     Busca,
@@ -60,7 +35,6 @@ pub struct AppUi<T: TransporteDaemon> {
     estado: EstadoApp,
     transporte: T,
     atalhos: MapaAtalhos,
-    caminho_atalhos: Option<PathBuf>,
     seletor: modelos::Seletor,
     configuracoes: configuracoes::Painel,
     entrada: entrada::Entrada,
@@ -71,7 +45,6 @@ pub struct AppUi<T: TransporteDaemon> {
     barra_lateral: barra_lateral::BarraLateral,
     barra_lateral_visivel: bool,
     foco_pendente: Option<FocoPendente>,
-    editor_atalhos: EditorAtalhos,
     conectado_antes: bool,
     atualizacoes: Painel,
     filas: Option<crate::filas::ArquivoFilas>,
@@ -85,6 +58,7 @@ impl<T: TransporteDaemon> AppUi<T> {
     pub fn new(transporte: T, atalhos: MapaAtalhos, caminho_atalhos: Option<PathBuf>) -> Self {
         let mut estado = EstadoApp::new();
         let mut configuracoes = configuracoes::Painel::default();
+
         if let Some(p) = caminho_atalhos
             .as_ref()
             .map(|p| p.with_file_name("dispositivo.json"))
@@ -105,13 +79,14 @@ impl<T: TransporteDaemon> AppUi<T> {
             );
             estado.aplicar_padroes(None);
         }
+        let seletor = modelos::Seletor::novo(caminho_atalhos.as_deref());
+        configuracoes.arquivo_atalhos = caminho_atalhos;
         Self {
             configuracoes,
             estado,
             transporte,
             atalhos,
-            seletor: modelos::Seletor::novo(caminho_atalhos.as_deref()),
-            caminho_atalhos,
+            seletor,
             entrada: entrada::Entrada::default(),
             projetos: projetos::Projetos::default(),
             superficies: superficies::Painel::default(),
@@ -120,7 +95,6 @@ impl<T: TransporteDaemon> AppUi<T> {
             barra_lateral: barra_lateral::BarraLateral::default(),
             barra_lateral_visivel: true,
             foco_pendente: Some(FocoPendente::Compositor),
-            editor_atalhos: EditorAtalhos::default(),
             conectado_antes: false,
             atualizacoes: Painel::default(),
             filas: None,
@@ -195,8 +169,8 @@ impl<T: TransporteDaemon> AppUi<T> {
 
     /// Indica se a janela de configuração de atalhos está aberta.
     #[must_use]
-    pub const fn editor_atalhos_aberto(&self) -> bool {
-        self.editor_atalhos.aberto
+    pub fn editor_atalhos_aberto(&self) -> bool {
+        self.configuracoes.atalhos_abertos()
     }
 
     /// Drena todas as mensagens pendentes do transporte e atualiza o estado.
@@ -379,49 +353,20 @@ impl<T: TransporteDaemon> AppUi<T> {
     }
     fn desenhar_configuracoes(&mut self, ctx: &egui::Context) {
         if self.configuracoes.aberto {
-            match self
-                .configuracoes
-                .desenhar(ctx, &mut self.estado, &mut self.seletor)
-            {
-                Some(configuracoes::Destino::Atalhos) => self.editor_atalhos.abrir(&self.atalhos),
+            match self.configuracoes.desenhar(
+                ctx,
+                &mut self.estado,
+                &mut self.seletor,
+                &mut self.atalhos,
+            ) {
                 Some(configuracoes::Destino::Atualizacoes) => self.atualizacoes.aberta = true,
                 None => (),
             }
         }
         self.atualizacoes.desenhar(ctx, &self.estado);
-        if self.editor_atalhos.aberto {
-            self.desenhar_editor_atalhos(ctx);
-        }
     }
 
     fn processar_atalhos(&mut self, ctx: &egui::Context) {
-        if self.editor_atalhos.aberto {
-            let fechou_por_esc = ctx.input_mut(|input| {
-                let pos = input.events.iter().position(|ev| {
-                    matches!(
-                        ev,
-                        egui::Event::Key {
-                            key: egui::Key::Escape,
-                            pressed: true,
-                            repeat: false,
-                            modifiers,
-                            ..
-                        } if modifiers.is_none()
-                    )
-                });
-                if let Some(idx) = pos {
-                    input.events.remove(idx);
-                    true
-                } else {
-                    false
-                }
-            });
-            if fechou_por_esc {
-                self.editor_atalhos.aberto = false;
-            }
-            return;
-        }
-
         let painel = self.superficies.tem_foco(ctx);
         let em_campo_texto = ctx.wants_keyboard_input();
         if let Some(acao) = self.atalhos.consumir_acao(ctx, em_campo_texto, |acao| {
@@ -534,7 +479,7 @@ impl<T: TransporteDaemon> AppUi<T> {
                 self.estado.avancar_thread();
             }
             AcaoAtalho::AbrirAtalhos => {
-                self.editor_atalhos.abrir(&self.atalhos);
+                self.configuracoes.abrir_atalhos();
             }
         }
     }
@@ -1106,109 +1051,6 @@ impl<T: TransporteDaemon> AppUi<T> {
                     ui.label(aviso);
                 }
             });
-        }
-    }
-
-    fn desenhar_editor_atalhos(&mut self, ctx: &egui::Context) {
-        let mut aplicar = false;
-        let mut restaurar = false;
-        let mut fechar = false;
-
-        egui::Window::new("Atalhos de teclado")
-            .collapsible(false)
-            .resizable(true)
-            .show(ctx, |ui| {
-                ui.label("Use combinações como Ctrl+Enter, Ctrl+Shift+A, Alt+Down ou Esc.");
-                ui.add_space(6.0);
-
-                egui::Grid::new("grade_atalhos")
-                    .num_columns(2)
-                    .spacing([12.0, 6.0])
-                    .show(ui, |ui| {
-                        for acao in AcaoAtalho::TODAS {
-                            let rotulo = ui.label(acao.rotulo());
-                            if let Some(valor) = self.editor_atalhos.campos.get_mut(&acao) {
-                                ui.add(egui::TextEdit::singleline(valor).desired_width(180.0))
-                                    .labelled_by(rotulo.id);
-                            }
-                            ui.end_row();
-                        }
-                    });
-
-                ui.add_space(6.0);
-                if let Some(erro) = &self.editor_atalhos.erro {
-                    ui.colored_label(ui.visuals().error_fg_color, erro);
-                } else if let Some(status) = &self.editor_atalhos.status {
-                    ui.label(status);
-                }
-
-                ui.collapsing("Licença dos ícones Lucide", |ui| {
-                    egui::ScrollArea::vertical()
-                        .max_height(120.)
-                        .show(ui, |ui| {
-                            ui.label(include_str!("../assets/lucide/LICENSE"));
-                        });
-                });
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    if ui.button("Aplicar").clicked() {
-                        aplicar = true;
-                    }
-                    if ui.button("Restaurar padrões").clicked() {
-                        restaurar = true;
-                    }
-                    if ui.button("Fechar").clicked() {
-                        fechar = true;
-                    }
-                });
-            });
-
-        if aplicar {
-            let entradas: Vec<(AcaoAtalho, String)> = AcaoAtalho::TODAS
-                .into_iter()
-                .map(|acao| {
-                    let valor = self
-                        .editor_atalhos
-                        .campos
-                        .get(&acao)
-                        .cloned()
-                        .unwrap_or_default();
-                    (acao, valor)
-                })
-                .collect();
-            match self.atalhos.aplicar_lote(&entradas) {
-                Ok(()) => {
-                    self.editor_atalhos.sincronizar(&self.atalhos);
-                    self.editor_atalhos.erro = None;
-                    self.editor_atalhos.status = Some("Atalhos aplicados.".into());
-                    self.persistir_atalhos();
-                }
-                Err(e) => {
-                    self.editor_atalhos.erro = Some(e.to_string());
-                    self.editor_atalhos.status = None;
-                }
-            }
-        }
-        if restaurar {
-            self.atalhos.restaurar_padroes();
-            self.editor_atalhos.sincronizar(&self.atalhos);
-            self.editor_atalhos.erro = None;
-            self.editor_atalhos.status = Some("Padrões restaurados.".into());
-            self.persistir_atalhos();
-        }
-        if fechar {
-            self.editor_atalhos.aberto = false;
-        }
-    }
-
-    fn persistir_atalhos(&mut self) {
-        if let Some(caminho) = &self.caminho_atalhos
-            && let Err(e) = self.atalhos.salvar_arquivo(caminho)
-        {
-            self.estado.registrar_aviso(format!(
-                "Falha ao salvar atalhos em {}: {e}",
-                caminho.display()
-            ));
         }
     }
 }

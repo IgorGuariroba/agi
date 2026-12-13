@@ -127,7 +127,6 @@ impl Painel {
                         );
                         if item(ui, icone, nome, self.pagina == nome, disponivel, None) {
                             match nome {
-                                "Atalhos de teclado" => destino = Some(Destino::Atalhos),
                                 "Atualizações" | "Manutenção" => {
                                     destino = Some(Destino::Atualizacoes);
                                 }

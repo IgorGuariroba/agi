@@ -537,6 +537,21 @@ fn barra_lateral_multiplas_threads_busca_e_filtros_de_estado() {
 }
 
 fn editar_atalho(harness: &mut Harness<'_, AppUi<TransporteMemoria>>, rotulo: &str, novo: &str) {
+    if harness
+        .query_by_role_and_label(Role::TextInput, rotulo)
+        .is_none()
+    {
+        harness
+            .get_by_role_and_label(Role::TextInput, "Pesquisar atalhos de teclado")
+            .click();
+        harness.run();
+        harness
+            .get_by_role_and_label(Role::TextInput, "Pesquisar atalhos de teclado")
+            .type_text(rotulo);
+        harness.run();
+        harness.get_by_label(&format!("Editar {rotulo}")).click();
+        harness.run();
+    }
     harness
         .get_by_role_and_label(Role::TextInput, rotulo)
         .click();
@@ -552,7 +567,32 @@ fn editar_atalho(harness: &mut Harness<'_, AppUi<TransporteMemoria>>, rotulo: &s
 }
 
 #[test]
-fn atalhos_padrao_e_reconfiguracao_na_janela_de_atalhos() {
+fn atalhos_integrados_mantem_navegacao_e_filtram_por_teclas() {
+    let mut h = criar_harness();
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Comma);
+    h.run();
+    assert!(h.state().editor_atalhos_aberto());
+    h.get_by_role_and_label(Role::TextInput, "Pesquisar atalhos de teclado")
+        .click();
+    h.run();
+    h.get_by_role_and_label(Role::TextInput, "Pesquisar atalhos de teclado")
+        .type_text("ctrl+k");
+    h.run();
+    assert!(h.query_by_label("Editar Buscar na barra lateral").is_some());
+    assert!(h.query_by_label("Editar Voltar no histórico").is_none());
+    h.get_by_label("Geral").click();
+    h.run();
+    assert!(!h.state().editor_atalhos_aberto());
+    h.get_by_label("Atalhos de teclado").click();
+    h.run();
+    assert!(h.state().editor_atalhos_aberto());
+    h.key_press(egui::Key::Escape);
+    h.run();
+    assert!(!h.state().editor_atalhos_aberto());
+}
+
+#[test]
+fn atalhos_padrao_e_reconfiguracao_nas_configuracoes() {
     let mut harness = criar_harness();
 
     // Ctrl+N cria Thread local e foca compositor.
@@ -642,7 +682,7 @@ fn atalhos_padrao_e_reconfiguracao_na_janela_de_atalhos() {
     editar_atalho(&mut harness, rotulo_nova, "Ctrl+Shift+N");
     assert!(harness.query_by_label("Atalhos aplicados.").is_some());
 
-    harness.get_by_label("Fechar").click();
+    harness.get_by_label("Fechar configurações").click();
     harness.run();
     assert!(!harness.state().editor_atalhos_aberto());
 

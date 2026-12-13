@@ -1,5 +1,7 @@
 //! Configurações de novas Threads. O seletor não altera a conversa em andamento.
+mod atalhos;
 mod geral;
+use crate::atalhos::MapaAtalhos;
 mod navegacao;
 use super::{EstadoApp, Icone, modelos::Seletor, visual};
 use crate::preferencias::{Ajustes, Escopo, Padroes};
@@ -7,13 +9,14 @@ use agi_protocolo::Permissao;
 use eframe::egui::{self, Align, Layout, RichText, Ui, vec2};
 
 pub(super) enum Destino {
-    Atalhos,
     Atualizacoes,
 }
 
 #[derive(Debug, Default)]
 pub(super) struct Painel {
     pub aberto: bool,
+    pub arquivo_atalhos: Option<std::path::PathBuf>,
+    editor: atalhos::Editor,
     pagina: &'static str,
     foco: Option<&'static str>,
     restaurar: bool,
@@ -25,11 +28,21 @@ pub(super) struct Painel {
 }
 
 impl Painel {
+    pub fn abrir_atalhos(&mut self) {
+        self.aberto = true;
+        self.pagina = "Atalhos de teclado";
+    }
+
+    pub fn atalhos_abertos(&self) -> bool {
+        self.aberto && self.pagina == "Atalhos de teclado"
+    }
+
     pub fn desenhar(
         &mut self,
         ctx: &egui::Context,
         app: &mut EstadoApp,
         seletor: &mut Seletor,
+        mapa: &mut MapaAtalhos,
     ) -> Option<Destino> {
         if self.pagina.is_empty() {
             self.pagina = "Geral";
@@ -65,7 +78,7 @@ impl Painel {
                     ui.vertical(|ui| {
                         ui.set_width(tam.x - largura - 2.);
                         ui.spacing_mut().item_spacing.x = 8.;
-                        self.cabecalho(ui, app);
+                        self.cabecalho(ui, app, mapa);
                         ui.add(egui::Separator::default().spacing(1.));
                         egui::ScrollArea::vertical()
                             .id_salt(("opcoes", self.pagina))
@@ -84,7 +97,7 @@ impl Painel {
                                         if let Some(e) = &self.erro {
                                             ui.colored_label(ui.visuals().error_fg_color, e);
                                         }
-                                        self.pagina_atual(ui, app, seletor);
+                                        self.pagina_atual(ui, app, seletor, mapa);
                                     });
                             });
                     });
@@ -104,6 +117,7 @@ impl Painel {
         }
         if !self.aberto {
             self.pagina = "Geral";
+            self.editor = atalhos::Editor::default();
             self.restaurar = false;
             self.foco = None;
             self.confirmar_total = false;
@@ -112,7 +126,7 @@ impl Painel {
         destino
     }
 
-    fn cabecalho(&mut self, ui: &mut Ui, app: &mut EstadoApp) {
+    fn cabecalho(&mut self, ui: &mut Ui, app: &mut EstadoApp, mapa: &mut MapaAtalhos) {
         ui.allocate_ui_with_layout(
             vec2(ui.available_width(), 48.),
             Layout::left_to_right(Align::Center),
@@ -124,6 +138,16 @@ impl Painel {
                     ui.add_space(6.);
                     if Icone::Limpar.botao(ui, "Fechar configurações").clicked() {
                         self.aberto = false;
+                    }
+                    if self.atalhos_abertos()
+                        && Icone::Reabrir.botao(ui, "Restaurar padrões").clicked()
+                    {
+                        self.editor.salvar(
+                            mapa,
+                            self.arquivo_atalhos.as_deref(),
+                            MapaAtalhos::default(),
+                            "Padrões restaurados.",
+                        );
                     }
                     if matches!(self.pagina, "Geral" | "Aparência") {
                         let nome = if self.restaurar {
@@ -158,10 +182,19 @@ impl Painel {
         );
     }
 
-    fn pagina_atual(&mut self, ui: &mut Ui, app: &mut EstadoApp, seletor: &mut Seletor) {
+    fn pagina_atual(
+        &mut self,
+        ui: &mut Ui,
+        app: &mut EstadoApp,
+        seletor: &mut Seletor,
+        mapa: &mut MapaAtalhos,
+    ) {
         let foco = self.foco.take();
         ui.data_mut(|d| d.insert_temp(egui::Id::new("busca_configuracoes"), foco));
         match self.pagina {
+            "Atalhos de teclado" => self
+                .editor
+                .mostrar(ui, mapa, self.arquivo_atalhos.as_deref()),
             "Threads" => self.conteudo(ui, app, seletor),
             "Geral" => geral::mostrar(ui, app),
             "Aparência" => grupo(ui, "Interface", |ui| {
