@@ -10,10 +10,12 @@ concurrency:
 jobs:
   preparar:
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
     permissions:
+      checks: read
       contents: write       # enviar a branch release/proxima
       pull-requests: write  # abrir ou atualizar o PR de release
-      actions: write        # disparar ci.yml na branch do PR
+      actions: write        # disparar testes e publicação
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -88,27 +90,41 @@ jobs:
           git -c "http.https://github.com/.extraheader=${auth_header}" \
             fetch --no-tags origin "$branch" 2>/dev/null || true
 
-          pr_aberto="$(gh pr list --state open --head "$branch" --json number --jq '.[0].number // empty')"
-          if git rev-parse -q --verify "refs/remotes/origin/${branch}" >/dev/null \
-            && git diff --quiet "refs/remotes/origin/${branch}" HEAD \
-            && [[ -n "$pr_aberto" ]]; then
-            echo "PR #${pr_aberto} já está atualizado para ${tag_proxima}."
-            exit 0
-          fi
-
+          sha="$(git rev-parse HEAD)"
           git -c "http.https://github.com/.extraheader=${auth_header}" \
             push --force-with-lease origin "HEAD:refs/heads/${branch}"
 
-          if [[ -n "$pr_aberto" ]]; then
-            gh pr edit "$pr_aberto" --title "release: ${tag_proxima}" --body "$corpo"
-            echo "PR #${pr_aberto} atualizado para ${tag_proxima}."
+          repo="repos/${GITHUB_REPOSITORY}"
+          pr="$(gh api -X GET "$repo/pulls" -f state=open -f base=master \
+            -f head="$GITHUB_REPOSITORY_OWNER:$branch" --jq '.[0].number // empty')"
+          if [[ -z "$pr" ]]; then
+            pr="$(gh api "$repo/pulls" -f base=master -f head="$branch" \
+              -f title="release: ${tag_proxima}" -f body="$corpo" --jq .number)"
           else
-            gh pr create \
-              --base master \
-              --head "$branch" \
-              --title "release: ${tag_proxima}" \
-              --body "$corpo"
+            gh pr edit "$pr" --title "release: ${tag_proxima}" --body "$corpo"
           fi
 
-          gh workflow run ci.yml --ref "$branch"
-          echo "CI disparado em ${branch} para ${tag_proxima}."
+          # Eventos de PR do GITHUB_TOKEN exigem aprovação. workflow_dispatch
+          # executa os mesmos testes diretamente no commit da versão.
+          disparar() {
+            gh api -H 'X-GitHub-Api-Version: 2026-03-10' \
+              "$repo/actions/workflows/$1/dispatches" -f ref="$branch" \
+              --jq .workflow_run_id
+          }
+          ci="$(disparar ci.yml)"
+          fuzz="$(disparar fuzz.yml)"
+          for run in "$ci" "$fuzz"; do
+            [[ "$run" =~ ^[0-9]+$ ]]
+            gh run watch "$run" --interval 15 --compact --exit-status
+            [[ "$(gh api "$repo/actions/runs/$run" --jq .head_sha)" == "$sha" ]]
+          done
+
+          # A proteção exige uma branch atualizada. A API também recusa
+          # o merge se alguém substituir o commit testado.
+          [[ "$(gh api "$repo/git/ref/heads/master" --jq .object.sha)" == "$GITHUB_SHA" ]]
+          [[ "$(gh api "$repo/pulls/$pr" --jq .base.ref)" == master ]]
+          gh api -X PUT "$repo/pulls/$pr/merge" -f sha="$sha" -f merge_method=merge \
+            | jq -e '.merged == true'
+
+          # O merge com GITHUB_TOKEN não gera outro evento push para Actions.
+          gh workflow run tag-automatica.yml --ref master

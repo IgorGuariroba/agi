@@ -1,5 +1,6 @@
 name: Tag automática
 on:
+  workflow_dispatch:
   push:
     branches: [master]
 permissions: {}
@@ -8,6 +9,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   tag:
+    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-24.04
     permissions:
       contents: write  # criar a tag
