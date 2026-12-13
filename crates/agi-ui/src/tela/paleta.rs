@@ -22,7 +22,15 @@ impl<T: TransporteDaemon> AppUi<T> {
                 .max_height(360.)
                 .show(ui, |ui| {
                     for acao in AcaoAtalho::TODAS {
-                        if acao == AcaoAtalho::FocarBusca
+                        if acao.terminal()
+                            || matches!(
+                                acao,
+                                AcaoAtalho::FocarBusca
+                                    | AcaoAtalho::EnviarPedido
+                                    | AcaoAtalho::InterromperTurno
+                                    | AcaoAtalho::AprovarPendente
+                                    | AcaoAtalho::RecusarPendente
+                            )
                             || !self.pode_executar_atalho(acao)
                             || !acao.rotulo().to_lowercase().contains(&filtro)
                         {

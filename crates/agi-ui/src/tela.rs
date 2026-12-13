@@ -43,7 +43,7 @@ pub struct AppUi<T: TransporteDaemon> {
     entrada: entrada::Entrada,
     projetos: projetos::Projetos,
     superficies: superficies::Painel,
-    gaveta: superficies::terminal::Terminal,
+    gaveta: superficies::terminais::Terminais,
     gaveta_aberta: bool,
     barra_lateral: barra_lateral::BarraLateral,
     barra_lateral_visivel: bool,
@@ -95,7 +95,7 @@ impl<T: TransporteDaemon> AppUi<T> {
             entrada: entrada::Entrada::default(),
             projetos: projetos::Projetos::default(),
             superficies: superficies::Painel::default(),
-            gaveta: superficies::terminal::Terminal::default(),
+            gaveta: superficies::terminais::Terminais::default(),
             gaveta_aberta: false,
             barra_lateral: barra_lateral::BarraLateral::default(),
             barra_lateral_visivel: true,
@@ -311,31 +311,7 @@ impl<T: TransporteDaemon> AppUi<T> {
             None => {}
         }
         if !ampliado {
-            if self.gaveta_aberta {
-                egui::TopBottomPanel::bottom("gaveta_terminal")
-                    .resizable(true)
-                    .default_height(280.)
-                    .min_height(160.)
-                    .max_height((ctx.available_rect().height() * 0.65).max(160.))
-                    .show(ctx, |ui| {
-                        ui.horizontal(|ui| {
-                            Icone::Terminal.mostrar(ui);
-                            ui.strong("Terminal");
-                            if Icone::Limpar.botao(ui, "Ocultar terminal").clicked() {
-                                self.gaveta_aberta = false;
-                            }
-                        });
-                        let pasta = self
-                            .estado
-                            .thread_ativa()
-                            .and_then(|t| self.estado.projetos.iter().find(|p| p.id == t.projeto))
-                            .and_then(|p| p.caminho.clone())
-                            .or_else(|| std::env::current_dir().ok());
-                        if let Some(pasta) = pasta {
-                            self.gaveta.desenhar(ui, &pasta);
-                        }
-                    });
-            }
+            self.desenhar_gaveta(ctx);
             self.desenhar_painel_central(ctx);
         }
         // Depois da tela: os cliques e edições deste quadro valem para a Fila
@@ -357,6 +333,35 @@ impl<T: TransporteDaemon> AppUi<T> {
         // Inclui a edição do compositor deste quadro na decisão de reinício.
         self.desenhar_configuracoes(ctx);
         self.paleta(ctx);
+    }
+    fn desenhar_gaveta(&mut self, ctx: &egui::Context) {
+        if self.gaveta_aberta {
+            egui::TopBottomPanel::bottom("gaveta_terminal")
+                .resizable(true)
+                .default_height(280.)
+                .min_height(160.)
+                .max_height((ctx.available_rect().height() * 0.65).max(160.))
+                .show(ctx, |ui| {
+                    ui.horizontal(|ui| {
+                        Icone::Terminal.mostrar(ui);
+                        ui.strong("Terminal");
+                        if Icone::Limpar.botao(ui, "Ocultar terminal").clicked() {
+                            self.gaveta_aberta = false;
+                        }
+                    });
+                    let pasta = self
+                        .estado
+                        .thread_ativa()
+                        .and_then(|t| self.estado.projetos.iter().find(|p| p.id == t.projeto))
+                        .and_then(|p| p.caminho.clone())
+                        .or_else(|| std::env::current_dir().ok());
+                    if let Some(pasta) = pasta
+                        && self.gaveta.desenhar(ui, &pasta)
+                    {
+                        self.gaveta_aberta = false;
+                    }
+                });
+        }
     }
     fn desenhar_configuracoes(&mut self, ctx: &egui::Context) {
         if self.configuracoes.aberto {
@@ -388,16 +393,20 @@ impl<T: TransporteDaemon> AppUi<T> {
     }
 
     fn processar_atalhos(&mut self, ctx: &egui::Context) {
+        let terminal = (self.gaveta_aberta && self.gaveta.tem_foco(ctx))
+            || self.superficies.foco_terminal(ctx);
         let painel = self.superficies.tem_foco(ctx);
         let popup = egui::Popup::is_any_open(ctx);
         let em_campo_texto = ctx.wants_keyboard_input();
         if let Some(acao) = self.atalhos.consumir_acao(ctx, em_campo_texto, |acao| {
-            (!popup
-                || matches!(
-                    acao,
-                    AcaoAtalho::Modelos | AcaoAtalho::Modo | AcaoAtalho::Esforco
-                ))
-                && (!painel
+            acao.aceita_foco(terminal)
+                && (!popup
+                    || matches!(
+                        acao,
+                        AcaoAtalho::Modelos | AcaoAtalho::Modo | AcaoAtalho::Esforco
+                    ))
+                && (terminal
+                    || !painel
                     || matches!(
                         acao,
                         AcaoAtalho::Detalhes
@@ -414,7 +423,15 @@ impl<T: TransporteDaemon> AppUi<T> {
                     ))
                 && self.pode_executar_atalho(acao)
         }) {
-            self.executar_acao_atalho(ctx, acao);
+            if acao.terminal() {
+                if self.superficies.foco_terminal(ctx) {
+                    self.superficies.terminal.atalho(acao);
+                } else {
+                    self.gaveta.atalho(acao);
+                }
+            } else {
+                self.executar_acao_atalho(ctx, acao);
+            }
         }
     }
 
@@ -461,7 +478,14 @@ impl<T: TransporteDaemon> AppUi<T> {
     }
 
     fn executar_acao_atalho(&mut self, ctx: &egui::Context, acao: AcaoAtalho) {
+        if let Some(indice) = acao.indice_thread() {
+            if let Some(id) = self.estado.threads_filtradas().get(indice) {
+                self.estado.selecionar_thread(id);
+            }
+            return;
+        }
         match acao {
+            _ if acao.terminal() => (),
             AcaoAtalho::AbrirExternamente => {
                 if let Some(pasta) = projetos::pasta_ativa(&self.estado) {
                     self.projetos.abrir_selecionado(pasta);
@@ -473,6 +497,9 @@ impl<T: TransporteDaemon> AppUi<T> {
             }
             AcaoAtalho::Gaveta => {
                 self.gaveta_aberta = !self.gaveta_aberta;
+                if self.gaveta_aberta {
+                    self.gaveta.focar();
+                }
             }
             AcaoAtalho::Superficies => {
                 self.superficies.aberto = !self.superficies.aberto;
@@ -524,20 +551,6 @@ impl<T: TransporteDaemon> AppUi<T> {
                 self.foco_pendente = Some(FocoPendente::Compositor);
             }
             AcaoAtalho::FocarBusca => self.paleta = Some(String::new()),
-            AcaoAtalho::Ir1
-            | AcaoAtalho::Ir2
-            | AcaoAtalho::Ir3
-            | AcaoAtalho::Ir4
-            | AcaoAtalho::Ir5
-            | AcaoAtalho::Ir6
-            | AcaoAtalho::Ir7
-            | AcaoAtalho::Ir8
-            | AcaoAtalho::Ir9 => {
-                let indice = acao as usize - AcaoAtalho::Ir1 as usize;
-                if let Some(id) = self.estado.threads_filtradas().get(indice) {
-                    self.estado.selecionar_thread(id);
-                }
-            }
             AcaoAtalho::AlternarBarraLateral => {
                 self.barra_lateral_visivel = !self.barra_lateral_visivel;
             }
@@ -556,6 +569,7 @@ impl<T: TransporteDaemon> AppUi<T> {
             AcaoAtalho::AbrirAtalhos => {
                 self.configuracoes.abrir_atalhos();
             }
+            _ => unreachable!("atalho tratado pelo contexto"),
         }
     }
 

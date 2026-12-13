@@ -3,10 +3,11 @@ use crate::atalhos::{AcaoAtalho as Acao, MapaAtalhos};
 use crate::preferencias::{Escopo, Preferencias};
 use Acao::{
     AbrirAtalhos, AbrirExternamente, AlternarBarraLateral, Ampliar, AprovarPendente, Arquivos,
-    AvancarThread, Concluir, CopiarReferencia, Detalhes, Diff, EnviarPedido, Esforco, FecharPainel,
-    FocarBusca, Gaveta, InterromperTurno, Ir1, Ir2, Ir3, Ir4, Ir5, Ir6, Ir7, Ir8, Ir9, Modelos,
-    Modo, Navegador, NovaAlternativa, NovaLocal, NovaThread, NovoPainel, ProximaThread, Reabrir,
-    RecusarPendente, SemProjeto, Superficies, ThreadAnterior, Uso, VoltarThread,
+    AvancarThread, Concluir, CopiarReferencia, Detalhes, Diff, Dividir, DividirVertical,
+    EnviarPedido, Esforco, FecharPainel, FecharTerminal, FocarBusca, Gaveta, InterromperTurno, Ir1,
+    Ir2, Ir3, Ir4, Ir5, Ir6, Ir7, Ir8, Ir9, Modelos, Modo, Navegador, NovaAlternativa, NovaLocal,
+    NovaThread, NovoPainel, NovoTerminal, ProximaThread, Reabrir, RecusarPendente, SemProjeto,
+    Superficies, TerminalAnterior, TerminalSeguinte, ThreadAnterior, Uso, VoltarThread,
 };
 use std::path::Path;
 
@@ -70,66 +71,7 @@ impl Editor {
         let filtro = self.busca.trim().to_lowercase();
         let mut encontrou = false;
 
-        for (nome, acoes) in [
-            (
-                "Navegação",
-                &[
-                    FocarBusca,
-                    AbrirExternamente,
-                    VoltarThread,
-                    AvancarThread,
-                    AlternarBarraLateral,
-                    Detalhes,
-                    Gaveta,
-                    Superficies,
-                    AbrirAtalhos,
-                ][..],
-            ),
-            (
-                "Threads",
-                &[
-                    NovaThread,
-                    ProximaThread,
-                    ThreadAnterior,
-                    EnviarPedido,
-                    InterromperTurno,
-                ],
-            ),
-            (
-                "Painéis",
-                &[
-                    Uso,
-                    Arquivos,
-                    Diff,
-                    Navegador,
-                    Ampliar,
-                    NovoPainel,
-                    FecharPainel,
-                    Reabrir,
-                ],
-            ),
-            ("Compositor", &[Modelos, Modo, Esforco]),
-            (
-                "Navegar entre threads",
-                &[
-                    NovaLocal,
-                    NovaAlternativa,
-                    SemProjeto,
-                    Concluir,
-                    CopiarReferencia,
-                    Ir1,
-                    Ir2,
-                    Ir3,
-                    Ir4,
-                    Ir5,
-                    Ir6,
-                    Ir7,
-                    Ir8,
-                    Ir9,
-                ],
-            ),
-            ("Aprovações", &[AprovarPendente, RecusarPendente]),
-        ] {
+        for &(nome, acoes) in GRUPOS {
             let mut linhas = acoes
                 .iter()
                 .copied()
@@ -279,6 +221,7 @@ impl Editor {
 
 fn linha(ui: &mut Ui, acao: Acao, teclas: &str) -> bool {
     let quando = match acao {
+        a if a.terminal() => "Terminal em foco",
         EnviarPedido => "Há um pedido para enviar",
         InterromperTurno => "Turno em andamento",
         AprovarPendente | RecusarPendente => "Aprovação pendente",
@@ -289,7 +232,8 @@ fn linha(ui: &mut Ui, acao: Acao, teclas: &str) -> bool {
         VoltarThread => "Há uma thread anterior no histórico",
         AvancarThread => "Há uma thread seguinte no histórico",
         ProximaThread | ThreadAnterior => "Há threads na lista",
-        _ => "Sempre",
+        a if a.aceita_foco(true) => "Sempre",
+        _ => "Fora do terminal",
     };
     let mut clicou = false;
     let largura = ui.available_width();
@@ -331,3 +275,75 @@ fn linha(ui: &mut Ui, acao: Acao, teclas: &str) -> bool {
     });
     clicou
 }
+
+const GRUPOS: &[(&str, &[Acao])] = &[
+    (
+        "Navegação",
+        &[
+            FocarBusca,
+            AbrirExternamente,
+            VoltarThread,
+            AvancarThread,
+            AlternarBarraLateral,
+            Detalhes,
+            Gaveta,
+            Superficies,
+            AbrirAtalhos,
+        ],
+    ),
+    (
+        "Threads",
+        &[
+            NovaThread,
+            ProximaThread,
+            ThreadAnterior,
+            EnviarPedido,
+            InterromperTurno,
+        ],
+    ),
+    (
+        "Painéis",
+        &[
+            Uso,
+            Arquivos,
+            Diff,
+            Navegador,
+            Ampliar,
+            NovoPainel,
+            FecharPainel,
+            Reabrir,
+        ],
+    ),
+    ("Compositor", &[Modelos, Modo, Esforco]),
+    (
+        "Navegar entre threads",
+        &[
+            NovaLocal,
+            NovaAlternativa,
+            SemProjeto,
+            Concluir,
+            CopiarReferencia,
+            Ir1,
+            Ir2,
+            Ir3,
+            Ir4,
+            Ir5,
+            Ir6,
+            Ir7,
+            Ir8,
+            Ir9,
+        ],
+    ),
+    (
+        "Terminal",
+        &[
+            TerminalAnterior,
+            TerminalSeguinte,
+            Dividir,
+            DividirVertical,
+            NovoTerminal,
+            FecharTerminal,
+        ],
+    ),
+    ("Aprovações", &[AprovarPendente, RecusarPendente]),
+];

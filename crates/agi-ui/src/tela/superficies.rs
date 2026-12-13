@@ -1,7 +1,8 @@
 //! Ferramentas laterais. Uma aba por ferramenta, com estado independente.
 mod arquivos;
 mod navegador;
-pub(super) mod terminal;
+pub(super) mod terminais;
+mod terminal;
 use super::{AppUi, Icone, TransporteDaemon, visual};
 use agi_protocolo::ThreadId;
 use eframe::egui::{self, Key, Ui};
@@ -61,11 +62,14 @@ pub(super) struct Painel {
     pasta: Option<PathBuf>,
     arquivos: arquivos::Explorador,
     diff: arquivos::Mudancas,
-    terminal: terminal::Terminal,
+    pub(super) terminal: terminais::Terminais,
     web: navegador::Navegador,
     conversas: std::collections::HashMap<ThreadId, ThreadId>,
 }
 impl Painel {
+    pub(super) fn foco_terminal(&self, ctx: &egui::Context) -> bool {
+        self.aberto && self.ativa == Some(Terminal) && self.terminal.tem_foco(ctx)
+    }
     pub(super) fn tem_foco(&self, ctx: &egui::Context) -> bool {
         self.aberto
             && ctx
@@ -90,7 +94,7 @@ impl Painel {
             self.ativa = self.abas.get(i).or(self.abas.last()).copied();
         }
         match aba {
-            Terminal => self.terminal = terminal::Terminal::default(),
+            Terminal => self.terminal = terminais::Terminais::default(),
             Web => self.web = navegador::Navegador::default(),
             Arquivos => self.arquivos = arquivos::Explorador::default(),
             Diff => self.diff = arquivos::Mudancas::default(),
@@ -237,7 +241,7 @@ impl<T: TransporteDaemon> AppUi<T> {
                     match aba {
                         Arquivos => painel.arquivos.desenhar(ui, pasta),
                         Diff => painel.diff.desenhar(ui, pasta, self.estado.ultima_seq),
-                        Terminal => painel.terminal.desenhar(ui, pasta),
+                        Terminal if painel.terminal.desenhar(ui, pasta) => painel.fechar(Terminal),
                         _ => {}
                     }
                 }

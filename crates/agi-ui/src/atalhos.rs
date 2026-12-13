@@ -16,6 +16,13 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AcaoAtalho {
+    TerminalAnterior,
+    TerminalSeguinte,
+    Dividir,
+    DividirVertical,
+    NovoTerminal,
+    FecharTerminal,
+
     EnviarPedido,
     InterromperTurno,
     AprovarPendente,
@@ -61,7 +68,13 @@ pub enum AcaoAtalho {
 
 impl AcaoAtalho {
     /// Todas as ações suportadas, em ordem fixa para exibição e edição.
-    pub const TODAS: [Self; 41] = [
+    pub const TODAS: [Self; 47] = [
+        Self::TerminalAnterior,
+        Self::TerminalSeguinte,
+        Self::Dividir,
+        Self::DividirVertical,
+        Self::NovoTerminal,
+        Self::FecharTerminal,
         Self::EnviarPedido,
         Self::InterromperTurno,
         Self::AprovarPendente,
@@ -105,10 +118,50 @@ impl AcaoAtalho {
         Self::Ir9,
     ];
 
+    pub(crate) fn indice_thread(self) -> Option<usize> {
+        [
+            Self::Ir1,
+            Self::Ir2,
+            Self::Ir3,
+            Self::Ir4,
+            Self::Ir5,
+            Self::Ir6,
+            Self::Ir7,
+            Self::Ir8,
+            Self::Ir9,
+        ]
+        .iter()
+        .position(|&a| a == self)
+    }
+    pub(crate) const fn terminal(self) -> bool {
+        matches!(
+            self,
+            Self::TerminalAnterior
+                | Self::TerminalSeguinte
+                | Self::Dividir
+                | Self::DividirVertical
+                | Self::NovoTerminal
+                | Self::FecharTerminal
+        )
+    }
+
+    pub(crate) const fn aceita_foco(self, terminal: bool) -> bool {
+        matches!(
+            self,
+            Self::Gaveta | Self::Superficies | Self::AlternarBarraLateral | Self::Ampliar
+        ) || self.terminal() == terminal
+    }
+
     /// Rótulo legível exibido na interface.
     #[must_use]
     pub const fn rotulo(self) -> &'static str {
         match self {
+            Self::TerminalAnterior => "Terminal anterior",
+            Self::TerminalSeguinte => "Próximo terminal",
+            Self::Dividir => "Dividir terminal",
+            Self::DividirVertical => "Dividir terminal verticalmente",
+            Self::NovoTerminal => "Novo terminal",
+            Self::FecharTerminal => "Fechar terminal",
             Self::EnviarPedido => "Enviar pedido",
             Self::InterromperTurno => "Interromper Turno",
             Self::AprovarPendente => "Aprovar pendência ativa",
@@ -157,6 +210,42 @@ impl AcaoAtalho {
     #[must_use]
     pub const fn padrao(self) -> CombinacaoTeclas {
         match self {
+            Self::TerminalAnterior => CombinacaoTeclas {
+                ctrl: true,
+                alt: true,
+                shift: false,
+                tecla: TeclaAtalho::BracketLeft,
+            },
+            Self::TerminalSeguinte => CombinacaoTeclas {
+                ctrl: true,
+                alt: true,
+                shift: false,
+                tecla: TeclaAtalho::BracketRight,
+            },
+            Self::Dividir => CombinacaoTeclas {
+                ctrl: true,
+                alt: false,
+                shift: false,
+                tecla: TeclaAtalho::D,
+            },
+            Self::DividirVertical => CombinacaoTeclas {
+                ctrl: true,
+                alt: false,
+                shift: true,
+                tecla: TeclaAtalho::D,
+            },
+            Self::NovoTerminal => CombinacaoTeclas {
+                ctrl: true,
+                alt: false,
+                shift: false,
+                tecla: TeclaAtalho::N,
+            },
+            Self::FecharTerminal => CombinacaoTeclas {
+                ctrl: true,
+                alt: false,
+                shift: false,
+                tecla: TeclaAtalho::W,
+            },
             Self::EnviarPedido => CombinacaoTeclas::ctrl(TeclaAtalho::Enter),
             Self::InterromperTurno => CombinacaoTeclas::simples(TeclaAtalho::Escape),
             Self::AprovarPendente => CombinacaoTeclas::ctrl_shift(TeclaAtalho::Y),
@@ -750,7 +839,7 @@ impl MapaAtalhos {
     pub fn acao_para(&self, combinacao: CombinacaoTeclas) -> Option<AcaoAtalho> {
         self.mapa
             .iter()
-            .find_map(|(&acao, &comb)| (comb == combinacao).then_some(acao))
+            .find_map(|(&acao, &comb)| (comb == combinacao && !acao.terminal()).then_some(acao))
     }
 
     /// Atualiza uma ação se não houver conflito com outra ação.
@@ -759,11 +848,13 @@ impl MapaAtalhos {
         acao: AcaoAtalho,
         combinacao: CombinacaoTeclas,
     ) -> Result<(), ErroAtalho> {
-        if let Some((&existente, _)) = self
-            .mapa
-            .iter()
-            .find(|&(&outra, &comb)| outra != acao && comb == combinacao)
-        {
+        if let Some((&existente, _)) = self.mapa.iter().find(|&(&outra, &comb)| {
+            outra != acao
+                && comb == combinacao
+                && [true, false]
+                    .into_iter()
+                    .any(|f| outra.aceita_foco(f) && acao.aceita_foco(f))
+        }) {
             return Err(ErroAtalho::Conflito {
                 existente,
                 combinacao,
@@ -872,15 +963,18 @@ impl MapaAtalhos {
 }
 
 fn validar_sem_conflitos(mapa: &BTreeMap<AcaoAtalho, CombinacaoTeclas>) -> Result<(), ErroAtalho> {
-    let mut vistos: HashMap<CombinacaoTeclas, AcaoAtalho> = HashMap::new();
-    for (&acao, &comb) in mapa {
-        if let Some(&existente) = vistos.get(&comb) {
-            return Err(ErroAtalho::Conflito {
-                existente,
-                combinacao: comb,
-            });
+    for terminal in [true, false] {
+        let mut vistos = HashMap::new();
+        for (&acao, &comb) in mapa {
+            if acao.aceita_foco(terminal)
+                && let Some(existente) = vistos.insert(comb, acao)
+            {
+                return Err(ErroAtalho::Conflito {
+                    existente,
+                    combinacao: comb,
+                });
+            }
         }
-        vistos.insert(comb, acao);
     }
     Ok(())
 }
