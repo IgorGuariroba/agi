@@ -4,13 +4,12 @@ Fonte única do "onde estamos". Atualize ao concluir cada passo de uma etapa e a
 
 ## Agora
 
-- **Etapa 1: primeira tela** (configuração inicial de Agentes, tema escuro). ROADMAP `P.3`. Inventário `casca.1–12`.
-- Feito: inventário, implementação (`crates/agi-ui/src/tela/primeira.rs`), testes (`crates/agi-ui/tests/primeira_tela.rs`), `comparar casca.1` e CI local verde. Branch `feat/inventario-paridade`.
-- **Próximo passo:** PR #49 aberto; acompanhar os checks e mesclar quando o usuário disser "pode mesclar". Depois, marcar `P.3` como `feito` e começar a Etapa 2. O juiz da Etapa 1 roda junto com o da Etapa 2, quando os botões "Configurar", "Ativar" e "Explorar" tiverem efeito.
+- **Etapa 1 concluída** (PR #49): primeira tela no tema escuro, `casca.1–12`, ROADMAP `P.3`. O juiz da Etapa 1 roda junto com o da Etapa 2, quando os botões "Configurar", "Ativar" e "Explorar" tiverem efeito.
+- **Próximo passo:** começar a Etapa 2 pelo inventário do fluxo de "Configurar". Crie a branch a partir da `master` e um item novo na fase `P` do ROADMAP.
 
 ## Fila de etapas
 
-1. Etapa 2: fluxo de "Configurar" (instalar, entrar, colar código) para Claude, Codex e Antigravity, depois "Ativar" e "Explorar" da lista expandida. Começa pelo inventário dessa tela.
+1. **Etapa 2** (próxima): fluxo de "Configurar" (instalar, entrar, colar código) para Claude, Codex e Antigravity, depois "Ativar" e "Explorar" da lista expandida. Começa pelo inventário dessa tela.
 2. Etapa 3: tema claro do app inteiro, incluindo a primeira tela.
 3. Depois: as próximas telas da `casca` (barra lateral, paleta, atalhos), uma por etapa.
 
