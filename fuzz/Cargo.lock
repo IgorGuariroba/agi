@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "agi-protocolo"
-version = "0.1.0-beta.4"
+version = "0.1.0-beta.5"
 dependencies = [
  "base64",
  "serde",
