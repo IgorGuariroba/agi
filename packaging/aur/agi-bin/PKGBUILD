@@ -1,0 +1,45 @@
+pkgname=agi-bin
+pkgver=0.1.0beta.4
+pkgrel=1
+pkgdesc='GPU-rendered desktop client for coding agents'
+arch=('x86_64')
+url='https://github.com/IgorGuariroba/agi'
+license=('MIT')
+depends=('bash' 'glibc' 'libgcc' 'systemd' 'libxkbcommon' 'wayland' 'libx11' 'libxcursor' 'libxi' 'libxrandr' 'libglvnd' 'vulkan-icd-loader')
+provides=("agi=$pkgver")
+conflicts=('agi')
+options=('!strip' '!debug')
+_tag="v${pkgver/beta/-beta}"
+source=("$url/releases/download/$_tag/agi-$_tag-linux-x86_64.tar.gz" LICENSE)
+sha256sums=('53418f474ec03ca1074c87e66abd6990c2a04a4b67fc23620adeb92dd4704228'
+            'abf6c4b629279bb03d90edb3ebf0deefa263fbdf9cb7eead0f5f1a2158d246fb')
+
+package() {
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    install -Dm755 agi-daemon "$pkgdir/usr/bin/agi-daemon"
+    install -Dm755 -t "$pkgdir/usr/lib/agi" agi agi-ui
+
+    # A beta 4 usa a mesma fonte de releases na UI e na CLI. Uma lista
+    # vazia evita instalar outra cópia no HOME pelo atualizador da UI.
+    printf '[]\n' > "$pkgdir/usr/lib/agi/releases.json"
+    cat > "$pkgdir/usr/bin/agi-ui" <<'SCRIPT'
+#!/bin/sh
+export AGI_RELEASES_DIR=/usr/lib/agi
+exec /usr/lib/agi/agi-ui "$@"
+SCRIPT
+    cat > "$pkgdir/usr/bin/agi" <<'SCRIPT'
+#!/bin/sh
+if [ "$1" = atualizar ]; then
+    echo 'Atualize agi-bin pelo AUR ou com makepkg -si.' >&2
+    exit 1
+fi
+exec /usr/lib/agi/agi "$@"
+SCRIPT
+    chmod 755 "$pkgdir/usr/bin/agi" "$pkgdir/usr/bin/agi-ui"
+
+    install -Dm644 agi-daemon.service "$pkgdir/usr/lib/systemd/user/agi-daemon.service"
+    sed -i 's|^ExecStart=.*|ExecStart=/usr/bin/agi-daemon|' "$pkgdir/usr/lib/systemd/user/agi-daemon.service"
+    install -Dm644 AGI.desktop "$pkgdir/usr/share/applications/AGI.desktop"
+    sed -i 's|=agi-ui$|=/usr/bin/agi-ui|' "$pkgdir/usr/share/applications/AGI.desktop"
+    install -Dm644 agi.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/agi.svg"
+}

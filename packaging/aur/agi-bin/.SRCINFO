@@ -1,0 +1,29 @@
+pkgbase = agi-bin
+	pkgdesc = GPU-rendered desktop client for coding agents
+	pkgver = 0.1.0beta.4
+	pkgrel = 1
+	url = https://github.com/IgorGuariroba/agi
+	arch = x86_64
+	license = MIT
+	depends = bash
+	depends = glibc
+	depends = libgcc
+	depends = systemd
+	depends = libxkbcommon
+	depends = wayland
+	depends = libx11
+	depends = libxcursor
+	depends = libxi
+	depends = libxrandr
+	depends = libglvnd
+	depends = vulkan-icd-loader
+	provides = agi=0.1.0beta.4
+	conflicts = agi
+	options = !strip
+	options = !debug
+	source = https://github.com/IgorGuariroba/agi/releases/download/v0.1.0-beta.4/agi-v0.1.0-beta.4-linux-x86_64.tar.gz
+	source = LICENSE
+	sha256sums = 53418f474ec03ca1074c87e66abd6990c2a04a4b67fc23620adeb92dd4704228
+	sha256sums = abf6c4b629279bb03d90edb3ebf0deefa263fbdf9cb7eead0f5f1a2158d246fb
+
+pkgname = agi-bin

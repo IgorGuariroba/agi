@@ -3,6 +3,7 @@ name = "agi-atualizacao"
 edition.workspace = true
 version.workspace = true
 publish.workspace = true
+license.workspace = true
 
 [[bin]]
 name = "agi"
