@@ -42,6 +42,10 @@ wgpu = { version = "27", default-features = false, features = [
 ] }
 
 [dev-dependencies]
+criterion = { version = "0.8.2", default-features = false, features = [
+  "cargo_bench_support",
+] }
+stats_alloc = "0.1.10"
 agi-daemon = { path = "../agi-daemon" }
 egui_kittest = { version = "0.33.3", default-features = false, features = [
   "eframe",
@@ -54,3 +58,7 @@ workspace = true
 # wgpu só liga o backend Vulkan via features; não é usado diretamente no código.
 [package.metadata.cargo-shear]
 ignored = ["wgpu"]
+
+[[bench]]
+name = "desempenho"
+harness = false

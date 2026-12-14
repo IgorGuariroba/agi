@@ -52,6 +52,9 @@ const GRUPOS: &[(&str, &[(Icone, &str)])] = &[
 ];
 
 const BUSCA: &[(&str, &str)] = &[
+    ("OpenRouter", "Voz"),
+    ("Ler em voz alta", "Voz"),
+    ("Provedor de voz", "Voz"),
     ("Modelo padrão", "Threads"),
     ("Modelo alternativo", "Threads"),
     ("Modelo de geração de texto", "Threads"),
@@ -118,6 +121,7 @@ impl Painel {
                             "Geral"
                                 | "Aparência"
                                 | "Chat"
+                                | "Voz"
                                 | "Provedores"
                                 | "Threads"
                                 | "Projetos"

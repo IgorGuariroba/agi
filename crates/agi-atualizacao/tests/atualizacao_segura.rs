@@ -1050,7 +1050,7 @@ fn cancelar_espera_grafica_preserva_instalacao_e_limpa_agendamento() {
         Ok(construir_atualizador(
             base.clone(),
             &releases,
-            daemon.clone(),
+            Arc::clone(&daemon),
         ))
     })
     .expect("controlador");

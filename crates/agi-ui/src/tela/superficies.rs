@@ -67,6 +67,20 @@ pub(super) struct Painel {
     conversas: std::collections::HashMap<ThreadId, ThreadId>,
 }
 impl Painel {
+    pub(super) fn navegador_ativo(&self) -> bool {
+        self.aberto && self.ativa == Some(Web)
+    }
+    pub(super) fn atalho_web(&mut self, acao: crate::atalhos::AcaoAtalho) {
+        self.web.atalho(acao);
+    }
+    pub(super) fn visualizar(&mut self, raiz: PathBuf, caminho: PathBuf) {
+        self.abrir_arquivos();
+        if self.pasta.as_ref() != Some(&raiz) {
+            self.diff = arquivos::Mudancas::default();
+        }
+        self.pasta = Some(raiz);
+        self.arquivos = arquivos::Explorador::novo(caminho);
+    }
     pub(super) fn foco_terminal(&self, ctx: &egui::Context) -> bool {
         self.aberto && self.ativa == Some(Terminal) && self.terminal.tem_foco(ctx)
     }
@@ -248,7 +262,7 @@ impl<T: TransporteDaemon> AppUi<T> {
             }
         });
     }
-    fn chat_paralelo(&mut self, ui: &mut Ui) {
+    fn threads_do_chat_paralelo(&mut self) -> (agi_protocolo::ThreadId, agi_protocolo::ThreadId) {
         let origem = self
             .estado
             .thread_ativa
@@ -261,12 +275,18 @@ impl<T: TransporteDaemon> AppUi<T> {
             .entry(origem.clone())
             .or_insert_with(|| self.estado.criar_thread_em_segundo_plano(projeto))
             .clone();
+        (origem, id)
+    }
+
+    fn chat_paralelo(&mut self, ui: &mut Ui) {
+        let (origem, id) = self.threads_do_chat_paralelo();
         let conectado = self.estado.conectado();
         let Some(t) = self.estado.threads.get_mut(&id) else {
             return;
         };
         let mut decisao = None;
         let mut adicionar = None;
+        let mut resposta_clicada = None;
         ui.horizontal(|ui| {
             ui.strong("Chat paralelo");
             if let Some(turno) = t.turnos.last().filter(|t| !t.resposta.is_empty())
@@ -280,14 +300,26 @@ impl<T: TransporteDaemon> AppUi<T> {
             .auto_shrink([false, false])
             .stick_to_bottom(true)
             .show(ui, |ui| {
-                for turno in &t.turnos {
-                    super::desenhar_turno(ui, turno, conectado, &mut decisao);
+                for (indice, turno) in t.turnos.iter().enumerate() {
+                    let ouvindo = self
+                        .voz
+                        .as_ref()
+                        .is_some_and(|v| v.thread == id && v.numero == turno.numero);
+                    let mut acao = None;
+                    super::desenhar_turno(ui, turno, conectado, &mut decisao, ouvindo, &mut acao);
+                    if let Some(acao) = acao {
+                        resposta_clicada = Some((indice, acao));
+                    }
                 }
                 for pedido in &t.pedidos_aguardando_inicio {
                     ui.weak(pedido);
                 }
                 super::desenhar_fila(ui, t);
             });
+        if let Some((indice, acao)) = resposta_clicada {
+            self.acao_resposta(&id, indice, acao);
+            return;
+        }
         if let Some(a) = t
             .aprovacao_pendente_ativa()
             .filter(|a| a.ferramenta == "requestUserInput")

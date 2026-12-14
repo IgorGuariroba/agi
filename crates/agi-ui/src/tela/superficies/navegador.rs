@@ -1,4 +1,5 @@
 use super::super::Icone;
+use crate::atalhos::AcaoAtalho as A;
 use eframe::egui::{self, Ui};
 use serde_json::{Value, json};
 use std::{
@@ -11,6 +12,9 @@ type Quadro = Result<(String, egui::ColorImage), String>;
 #[derive(Default)]
 pub(super) struct Navegador {
     url: String,
+    pendente: Option<A>,
+    zoom: i8,
+    busca: Option<String>,
     texto: String,
     canal: Option<(Sender<Value>, Receiver<Quadro>)>,
     imagem: Option<egui::TextureHandle>,
@@ -99,6 +103,40 @@ impl Navegador {
             self.canal = None;
         }
     }
+    pub(super) fn atalho(&mut self, a: A) {
+        self.pendente = Some(a);
+    }
+    fn aplicar(&mut self, ui: &mut Ui, endereco: &egui::Response) -> Option<Value> {
+        let tecla = self.pendente.take();
+        match tecla {
+            Some(A::Endereco) => endereco.request_focus(),
+            Some(A::Localizar) => self.busca = Some(String::new()),
+            Some(A::AtualizarPagina) => return Some(json!({"recarregar":true})),
+            Some(a @ (A::Aumentar | A::MaisZoom | A::Diminuir | A::ZoomPadrao)) => {
+                self.zoom = match a {
+                    A::ZoomPadrao => 0,
+                    A::Diminuir => (self.zoom - 1).max(-5),
+                    _ => (self.zoom + 1).min(10),
+                };
+                return Some(json!({"zoom":1.+f32::from(self.zoom)*0.1}));
+            }
+            _ => {}
+        }
+        if let Some(texto) = &mut self.busca {
+            let campo = ui.add(egui::TextEdit::singleline(texto).hint_text("Localizar na página"));
+            if tecla == Some(A::Localizar) {
+                campo.request_focus();
+            }
+            if campo.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                campo.request_focus();
+                return Some(json!({"buscar":texto}));
+            }
+            if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                self.busca = None;
+            }
+        }
+        None
+    }
     fn receber(&mut self, ui: &mut Ui) {
         if let Some(res) = self.canal.as_ref().and_then(|(_, rx)| rx.try_recv().ok()) {
             self.ocupado = false;
@@ -120,24 +158,28 @@ impl Navegador {
         self.receber(ui);
         let mut acao = None;
         ui.add_enabled_ui(!self.ocupado, |ui| {
-            ui.horizontal(|ui| {
-                if Icone::Voltar.botao(ui, "Voltar página").clicked() {
-                    acao = Some(json!({"voltar":true}));
-                }
-                if Icone::Atualizar.botao(ui, "Capturar página").clicked() {
-                    acao = Some(json!({}));
-                }
-                let r = ui.add(
-                    egui::TextEdit::singleline(&mut self.url)
-                        .desired_width((ui.available_width() - 52.).max(80.))
-                        .hint_text("https://…"),
-                );
-                if ui.button("Ir").clicked()
-                    || r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))
-                {
-                    acao = Some(json!({"url":self.url.trim()}));
-                }
-            });
+            let endereco = ui
+                .horizontal(|ui| {
+                    if Icone::Voltar.botao(ui, "Voltar página").clicked() {
+                        acao = Some(json!({"voltar":true}));
+                    }
+                    if Icone::Atualizar.botao(ui, "Capturar página").clicked() {
+                        acao = Some(json!({}));
+                    }
+                    let r = ui.add(
+                        egui::TextEdit::singleline(&mut self.url)
+                            .desired_width((ui.available_width() - 52.).max(80.))
+                            .hint_text("https://…"),
+                    );
+                    if ui.button("Ir").clicked()
+                        || r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))
+                    {
+                        acao = Some(json!({"url":self.url.trim()}));
+                    }
+                    r
+                })
+                .inner;
+            acao = acao.take().or_else(|| self.aplicar(ui, &endereco));
             if let Some(img) = &self.imagem {
                 ui.horizontal(|ui| {
                     for (icone, nome, delta) in [
@@ -213,7 +255,7 @@ pub(in crate::tela) fn artefato(ui: &mut Ui, p: &std::path::Path) {
         let imagens = imagens_locais(p, &html);
         navegador.enviar(ui, json!({"html":html,"imagens":imagens}));
         let novo = std::sync::Arc::new(std::sync::Mutex::new(navegador));
-        ui.data_mut(|d| d.insert_temp(id, novo.clone()));
+        ui.data_mut(|d| d.insert_temp(id, std::sync::Arc::clone(&novo)));
         sessao = Some(novo);
     }
     if let Some(s) = sessao

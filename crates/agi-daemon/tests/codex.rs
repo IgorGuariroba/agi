@@ -1,6 +1,7 @@
 //! Testes determinísticos do adaptador Codex contra app-server JSON-RPC falso.
 #![expect(
     clippy::expect_used,
+    clippy::panic,
     reason = "auxiliares de teste fora de #[test]; falhar com mensagem é o desejado"
 )]
 

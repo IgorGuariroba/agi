@@ -548,7 +548,7 @@ impl Painel {
         let (tx, rx) = mpsc::channel();
         self.cancelando = Some(rx);
         let tela = ctx.clone();
-        let c = c.clone();
+        let c = Arc::clone(c);
         std::thread::spawn(move || {
             let _ = tx.send(c.cancelar_agendamento().map_err(|e| e.to_string()));
             tela.request_repaint();

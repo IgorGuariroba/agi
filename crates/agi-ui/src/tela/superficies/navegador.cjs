@@ -32,7 +32,10 @@ async function iniciar() {
         });
         await page.setViewportSize({width:800,height:570});
         await page.goto(origem, { waitUntil: "domcontentloaded" });
-      } else if (url) {
+      } else if (dados.recarregar) await page.reload({ waitUntil: "domcontentloaded" });
+      else if (dados.zoom !== undefined) await page.evaluate(z => { document.documentElement.style.zoom = String(z); }, dados.zoom);
+      else if (dados.buscar !== undefined) await page.evaluate(t => window.find(t, false, false, true), dados.buscar);
+      else if (url) {
         if (!/^https?:\/\//i.test(url)) throw Error("Use um endereço HTTP ou HTTPS.");
         await page.goto(url, { waitUntil: "domcontentloaded" });
       } else if (voltar) await page.goBack({waitUntil:"domcontentloaded"});

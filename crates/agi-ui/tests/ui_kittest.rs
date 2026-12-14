@@ -96,6 +96,55 @@ fn streaming_mostra_texto_parcial_antes_do_fim_do_turno() {
 }
 
 #[test]
+fn acoes_de_resposta_preservam_a_origem_e_limitam_o_fork() {
+    let mut h = criar_harness();
+    for (i, texto) in ["primeira", "posterior"].into_iter().enumerate() {
+        for (j, corpo) in [
+            CorpoEvento::TurnoIniciado,
+            CorpoEvento::TextoParcial {
+                texto: texto.into(),
+            },
+            CorpoEvento::TurnoConcluido,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            h.state_mut()
+                .transporte_mut()
+                .empurrar_evento(ev((i * 3 + j + 1) as u64, "t1", corpo));
+        }
+    }
+    h.run();
+    for nome in ["Copiar mensagem", "Ler em voz alta"] {
+        assert_eq!(h.query_all_by_label(nome).count(), 2);
+    }
+    h.query_all_by_label("Responder a esta resposta")
+        .next()
+        .unwrap()
+        .click();
+    h.run();
+    assert_eq!(
+        h.state().estado().thread_ativa().unwrap().rascunho,
+        "> primeira\n\n"
+    );
+    h.query_all_by_label("Criar fork a partir desta resposta")
+        .next()
+        .unwrap()
+        .click();
+    h.run_steps(5);
+    let nova = h.state().estado().thread_ativa().unwrap();
+    assert_ne!(nova.id.0, "t1");
+    assert!(nova.rascunho.contains("primeira"));
+    assert!(!nova.rascunho.contains("posterior"));
+    assert_eq!(
+        h.state().estado().threads[&ThreadId("t1".into())]
+            .turnos
+            .len(),
+        2
+    );
+}
+
+#[test]
 fn enviar_pedido_envia_comando_e_limpa_compositor() {
     let mut harness = criar_harness();
 
@@ -1951,6 +2000,25 @@ fn pergunta_avanca_volta_e_envia_uma_unica_resposta_por_id() {
     };
     assert_eq!(r["cor"], "Verde");
     assert_eq!(r["ritmo"], "Moderado");
+}
+
+#[test]
+fn voz_abre_conexao_openrouter_e_permite_cancelar() {
+    let mut h = criar_harness();
+    for nome in ["Configurações", "Voz", "Desativado", "OpenRouter"] {
+        h.get_by_label(nome).click();
+        h.run_steps(5);
+    }
+    assert!(h.query_by_label("Entrar com o OpenRouter").is_some());
+    assert!(
+        h.get_by_label("Salvar e ativar")
+            .accesskit_node()
+            .is_disabled()
+    );
+    h.get_by_label("Cancelar").click();
+    h.run_steps(5);
+    assert!(h.query_by_label("Entrar com o OpenRouter").is_none());
+    assert!(h.query_by_label("Desativado").is_some());
 }
 
 #[test]

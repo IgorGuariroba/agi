@@ -285,3 +285,78 @@ mod testes {
         );
     }
 }
+
+#[cfg(test)]
+mod testes_recursos {
+    use super::*;
+    use egui_kittest::{Harness, kittest::Queryable as _};
+
+    #[test]
+    fn miniatura_reutiliza_textura_e_rejeita_previa_grande() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("foto.png");
+        image::RgbaImage::new(12, 16).save(&p).unwrap();
+        let id = egui::Id::new("teste de cache");
+        let mut leituras = 0;
+        let mut tela = Harness::new_ui(|ui| {
+            assert!(miniatura(ui, &p, 80.));
+            assert!(imagem(ui, id, 80., || {
+                leituras += 1;
+                ler(&p)
+            }));
+        });
+        tela.step();
+        tela.step();
+        drop(tela);
+        assert_eq!(leituras, 1);
+        assert!(ler(dir.path()).is_none());
+        let grande = dir.path().join("grande.png");
+        std::fs::File::create(&grande)
+            .unwrap()
+            .set_len(5 * 1024 * 1024)
+            .unwrap();
+        assert!(ler(&grande).is_none());
+    }
+
+    #[test]
+    fn anexos_invalidos_mostram_nome_sem_interromper_o_texto() {
+        let anexos = [
+            Anexo::novo("foto.png".into(), b"\x89PNG\r\n\x1a\n").unwrap(),
+            Anexo::novo("nota.txt".into(), b"texto").unwrap(),
+            Anexo::novo("anexo.pdf".into(), b"%PDF-1.7").unwrap(),
+        ];
+        let dir = tempfile::tempdir().unwrap();
+        let resposta = format!("Antes ![img]({}/ausente.png)\nDepois", dir.path().display());
+        let tela = Harness::new_ui(|ui| {
+            enviados(ui, &anexos);
+            texto(ui, &resposta);
+        });
+        for nome in [
+            "foto.png",
+            "nota.txt",
+            "anexo.pdf",
+            "Antes",
+            "Imagem indisponível · ausente.png",
+            "Depois",
+        ] {
+            assert!(tela.query_by_label(nome).is_some(), "{nome}");
+        }
+    }
+
+    #[test]
+    fn duracao_de_audio_trata_taxa_zero_e_cabecalho_truncado() {
+        let mut bytes = b"RIFF\0\0\0\0WAVEfmt ".to_vec();
+        bytes.extend(16_u32.to_le_bytes());
+        bytes.extend([0; 16]);
+        bytes.extend(b"data");
+        bytes.extend(61_000_u32.to_le_bytes());
+        let anexo = |dados: &[u8]| Anexo::novo("voz.wav".into(), dados).unwrap();
+        assert_eq!(duracao_wav(&anexo(&bytes)), None);
+        bytes[28..32].copy_from_slice(&1000_u32.to_le_bytes());
+        assert_eq!(duracao_wav(&anexo(&bytes[..42])), None);
+        let wav = anexo(&bytes);
+        assert_eq!(duracao_wav(&wav), Some(61));
+        let tela = Harness::new_ui(|ui| audio(ui, &wav));
+        assert!(tela.query_by_label("▶  voz.wav  1:01").is_some());
+    }
+}

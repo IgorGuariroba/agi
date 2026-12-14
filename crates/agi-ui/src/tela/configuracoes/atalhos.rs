@@ -3,11 +3,12 @@ use crate::atalhos::{AcaoAtalho as Acao, MapaAtalhos};
 use crate::preferencias::{Escopo, Preferencias};
 use Acao::{
     AbrirAtalhos, AbrirExternamente, AlternarBarraLateral, Ampliar, AprovarPendente, Arquivos,
-    AvancarThread, Concluir, CopiarReferencia, Detalhes, Diff, Dividir, DividirVertical,
-    EnviarPedido, Esforco, FecharPainel, FecharTerminal, FocarBusca, Gaveta, InterromperTurno, Ir1,
-    Ir2, Ir3, Ir4, Ir5, Ir6, Ir7, Ir8, Ir9, Modelos, Modo, Navegador, NovaAlternativa, NovaLocal,
-    NovaThread, NovoPainel, NovoTerminal, ProximaThread, Reabrir, RecusarPendente, SemProjeto,
-    Superficies, TerminalAnterior, TerminalSeguinte, ThreadAnterior, Uso, VoltarThread,
+    AtualizarPagina, Aumentar, AvancarThread, Concluir, CopiarReferencia, Detalhes, Diff, Diminuir,
+    Dividir, DividirVertical, Endereco, EnviarPedido, Esforco, FecharPainel, FecharTerminal,
+    FocarBusca, Gaveta, InterromperTurno, Ir1, Ir2, Ir3, Ir4, Ir5, Ir6, Ir7, Ir8, Ir9, Localizar,
+    MaisZoom, Modelos, Modo, Navegador, NovaAlternativa, NovaLocal, NovaThread, NovoPainel,
+    NovoTerminal, PesquisarProjeto, ProximaThread, Reabrir, RecusarPendente, SemProjeto,
+    Superficies, TerminalAnterior, TerminalSeguinte, ThreadAnterior, Uso, VoltarThread, ZoomPadrao,
 };
 use std::path::Path;
 
@@ -221,6 +222,7 @@ impl Editor {
 
 fn linha(ui: &mut Ui, acao: Acao, teclas: &str) -> bool {
     let quando = match acao {
+        a if a.navegador() => "Navegador em foco",
         a if a.terminal() => "Terminal em foco",
         EnviarPedido => "Há um pedido para enviar",
         InterromperTurno => "Turno em andamento",
@@ -343,6 +345,19 @@ const GRUPOS: &[(&str, &[Acao])] = &[
             DividirVertical,
             NovoTerminal,
             FecharTerminal,
+        ],
+    ),
+    (
+        "Pesquisa e navegador",
+        &[
+            Localizar,
+            PesquisarProjeto,
+            AtualizarPagina,
+            Endereco,
+            Aumentar,
+            MaisZoom,
+            Diminuir,
+            ZoomPadrao,
         ],
     ),
     ("Aprovações", &[AprovarPendente, RecusarPendente]),

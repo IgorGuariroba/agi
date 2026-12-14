@@ -26,7 +26,7 @@ pub struct GuardaSocket {
 #[derive(Debug)]
 pub struct GuardaInstancia {
     socket: PathBuf,
-    _lock: File,
+    _lock: crate::Trava,
 }
 
 impl GuardaInstancia {
@@ -88,7 +88,7 @@ pub fn travar(caminho: &Path) -> io::Result<GuardaInstancia> {
     }
     Ok(GuardaInstancia {
         socket: caminho.to_path_buf(),
-        _lock: travar_instancia(caminho)?,
+        _lock: crate::Trava(travar_instancia(caminho)?),
     })
 }
 

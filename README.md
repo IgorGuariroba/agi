@@ -75,6 +75,30 @@ para consultar a contagem dos arquivos rastreados em relação a `HEAD`.
 O indicador de contexto usa os dados de janela e cache enviados pelo daemon
 quando o Provedor os informa.
 
+### Ações da resposta
+
+Em cada resposta concluída, use os ícones para copiar, criar um fork, citar
+ou ouvir. O fork abre uma Thread no mesmo projeto com o histórico textual
+até a resposta escolhida em um rascunho editável. Anexos e sessões do
+provedor ficam na origem. A citação preserva o rascunho atual.
+
+A leitura requer Python 3 e mpv. Com `OPENROUTER_API_KEY` no ambiente da
+interface, clicar em **Ouvir resposta** envia o texto dessa resposta ao
+OpenRouter. O AGI consulta o catálogo Speech e tenta S3 Pro, HeyGen Voice
+Turbo e S2.1 Pro Free, nessa ordem, apenas nas variantes `:free` com
+entrada e saída a preço zero. Use o quadrado para interromper.
+
+Sem chave ou se as rotas gratuitas falharem, o AGI usa o Piper local.
+Para instalar a voz brasileira com uv, execute em um terminal
+
+```sh
+mkdir -p ~/.local/share/agi/voz
+cd ~/.local/share/agi/voz
+uv venv --python 3.12 venv
+uv pip install --python venv/bin/python piper-tts==1.9.1
+venv/bin/python -m piper.download_voices pt_BR-faber-medium
+```
+
 ## Superfícies
 
 Clique em **Superfícies** no canto superior direito. Use **+** para abrir

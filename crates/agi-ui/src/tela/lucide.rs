@@ -40,6 +40,8 @@ icones! {
     PullRequest => "git-pull-request", CirculoPonto => "circle-dot", Uso => "chart-no-axes-column",
     Copiar => "copy", Parar => "square", Excluir => "trash-2", Git => "git-branch",
     Computador => "monitor",
+    Chave => "key-round", Tocar => "play", Pausar => "pause",
+    Responder => "reply", Ouvir => "volume-2",
     Microfone => "mic", Anexar => "paperclip",
 }
 

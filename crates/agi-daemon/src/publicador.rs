@@ -364,6 +364,17 @@ mod testes {
     use super::*;
     use agi_protocolo::{AprovacaoId, ComandoId, Decisao};
 
+    #[tokio::test]
+    async fn ultima_assinatura_libera_o_diario() {
+        let p = Publicador::new(Diario::em_memoria().expect("diário"));
+        let diario = Arc::downgrade(p.diario());
+        let assinatura = p.assinar(Sequencia(0)).await.expect("assina");
+        drop(p);
+        assert!(diario.upgrade().is_some());
+        drop(assinatura);
+        assert!(diario.upgrade().is_none());
+    }
+
     fn t1() -> ThreadId {
         ThreadId("t1".into())
     }

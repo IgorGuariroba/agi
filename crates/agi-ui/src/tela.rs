@@ -10,9 +10,11 @@ mod midia;
 mod modelos;
 mod paleta;
 mod perguntas;
+mod pesquisa;
 mod projetos;
 mod sugestoes;
 mod superficies;
+mod voz;
 use lucide::Icone;
 pub mod visual;
 use atualizacoes::Painel;
@@ -21,6 +23,7 @@ use agi_protocolo::{AprovacaoId, Comando, ComandoId, Decisao, Esforco, ThreadId}
 use eframe::egui;
 
 use crate::atalhos::{AcaoAtalho, MapaAtalhos};
+use crate::dispositivo::ProvedorVoz;
 use crate::estado::{
     AprovacaoUi, EstadoApp, EstadoAprovacao, EstadoConexao, EstadoThread, EstadoTurno,
     ResultadoAplicacao, TurnoUi, id_do_pedido,
@@ -41,6 +44,9 @@ pub struct AppUi<T: TransporteDaemon> {
     atalhos: MapaAtalhos,
     globais: MapaAtalhos,
     paleta: Option<String>,
+    pesquisa: Option<pesquisa::Pesquisa>,
+    voz: Option<voz::Leitura>,
+    turno_busca: Option<u64>,
     sugestoes: sugestoes::Sugestoes,
     seletor: modelos::Seletor,
     configuracoes: configuracoes::Painel,
@@ -94,6 +100,9 @@ impl<T: TransporteDaemon> AppUi<T> {
             transporte,
             globais: atalhos.clone(),
             paleta: None,
+            pesquisa: None,
+            voz: None,
+            turno_busca: None,
             atalhos,
             sugestoes: sugestoes::Sugestoes::default(),
             seletor,
@@ -297,7 +306,7 @@ impl<T: TransporteDaemon> AppUi<T> {
         self.drenar(Some(ctx.input(|i| i.focused)));
         self.entrada.atualizar(ctx, &mut self.estado);
         self.atualizar_atalhos();
-        if !self.configuracoes.aberto && self.paleta.is_none() {
+        if !self.configuracoes.aberto && self.paleta.is_none() && self.pesquisa.is_none() {
             self.processar_atalhos(ctx);
         }
 
@@ -375,6 +384,7 @@ impl<T: TransporteDaemon> AppUi<T> {
         // Inclui a edição do compositor deste quadro na decisão de reinício.
         self.desenhar_configuracoes(ctx);
         self.paleta(ctx);
+        self.pesquisar(ctx);
     }
     fn desenhar_gaveta(&mut self, ctx: &egui::Context) {
         if self.gaveta_aberta {
@@ -447,7 +457,9 @@ impl<T: TransporteDaemon> AppUi<T> {
                         acao,
                         AcaoAtalho::Modelos | AcaoAtalho::Modo | AcaoAtalho::Esforco
                     ))
-                && (terminal
+                && (acao.navegador()
+                    || acao == AcaoAtalho::Localizar
+                    || terminal
                     || !painel
                     || matches!(
                         acao,
@@ -481,6 +493,7 @@ impl<T: TransporteDaemon> AppUi<T> {
         let conectado = self.estado.conectado();
         let ativa = self.estado.thread_ativa();
         match acao {
+            a if a.navegador() => self.superficies.navegador_ativo(),
             AcaoAtalho::EnviarPedido => {
                 let rascunho = ativa.map_or(self.estado.rascunho_inicial.as_str(), |t| {
                     t.rascunho.as_str()
@@ -547,12 +560,23 @@ impl<T: TransporteDaemon> AppUi<T> {
 
     fn executar_acao_atalho(&mut self, ctx: &egui::Context, acao: AcaoAtalho) {
         use AcaoAtalho::{
-            Dividir, DividirVertical, FecharTerminal, NovoTerminal, TerminalAnterior,
-            TerminalSeguinte,
+            AtualizarPagina, Aumentar, Diminuir, Dividir, DividirVertical, Endereco,
+            FecharTerminal, MaisZoom, NovoTerminal, TerminalAnterior, TerminalSeguinte, ZoomPadrao,
         };
         match acao {
             TerminalAnterior | TerminalSeguinte | Dividir | DividirVertical | NovoTerminal
             | FecharTerminal => (),
+            AtualizarPagina | Endereco | Aumentar | MaisZoom | Diminuir | ZoomPadrao => {
+                self.superficies.atalho_web(acao);
+            }
+            AcaoAtalho::Localizar
+                if self.superficies.navegador_ativo() && self.superficies.tem_foco(ctx) =>
+            {
+                self.superficies.atalho_web(acao);
+            }
+            AcaoAtalho::Arquivos | AcaoAtalho::PesquisarProjeto | AcaoAtalho::Localizar => {
+                self.pesquisa = Some(pesquisa::Pesquisa::nova(acao));
+            }
             AcaoAtalho::AbrirExternamente => self.abrir_projeto_externamente(),
             AcaoAtalho::Detalhes => {
                 self.projetos.aberto = !self.projetos.aberto;
@@ -588,8 +612,7 @@ impl<T: TransporteDaemon> AppUi<T> {
                     }
                 }
             }
-            AcaoAtalho::Arquivos
-            | AcaoAtalho::Diff
+            AcaoAtalho::Diff
             | AcaoAtalho::Navegador
             | AcaoAtalho::NovoPainel
             | AcaoAtalho::Ampliar
@@ -1002,7 +1025,16 @@ impl<T: TransporteDaemon> AppUi<T> {
         }
         true
     }
+    fn barra_de_leitura(&mut self, ui: &mut egui::Ui) {
+        if let Some(leitura) = &mut self.voz
+            && leitura.barra(ui)
+        {
+            self.voz = None;
+        }
+    }
+
     fn desenhar_compositor(&mut self, ui: &mut egui::Ui) {
+        self.barra_de_leitura(ui);
         if self.desenhar_perguntas(ui) {
             return;
         }
@@ -1191,6 +1223,7 @@ impl<T: TransporteDaemon> AppUi<T> {
         let id = self.estado.thread_ativa.as_ref()?;
         let thread = self.estado.threads.get_mut(id)?;
         let mut recuperar = None;
+        let mut resposta_clicada = None;
         visual::coluna(ui, |ui| {
             egui::ScrollArea::vertical()
                 .id_salt(("historico_thread", &thread.id.0))
@@ -1198,7 +1231,11 @@ impl<T: TransporteDaemon> AppUi<T> {
                 .stick_to_bottom(true)
                 .show(ui, |ui| {
                     let mut anterior = None;
-                    for turno in &thread.turnos {
+                    for (indice, turno) in thread.turnos.iter().enumerate() {
+                        if self.turno_busca == Some(turno.numero) {
+                            ui.scroll_to_cursor(Some(egui::Align::Min));
+                            self.turno_busca = None;
+                        }
                         if let Some(de) = anterior {
                             self.seletor.transferencia(
                                 ui,
@@ -1209,7 +1246,15 @@ impl<T: TransporteDaemon> AppUi<T> {
                             );
                         }
                         anterior = Some(turno);
-                        desenhar_turno(ui, turno, conectado, decisao_clicada);
+                        let ouvindo = self
+                            .voz
+                            .as_ref()
+                            .is_some_and(|v| v.thread == thread.id && v.numero == turno.numero);
+                        let mut acao = None;
+                        desenhar_turno(ui, turno, conectado, decisao_clicada, ouvindo, &mut acao);
+                        if let Some(acao) = acao {
+                            resposta_clicada = Some((indice, acao));
+                        }
                         ui.add_space(8.0);
                     }
                     if let Some(de) = anterior {
@@ -1225,6 +1270,10 @@ impl<T: TransporteDaemon> AppUi<T> {
                     recuperar = desenhar_envios_pendentes(ui, thread);
                 });
         });
+        if let Some((indice, acao)) = resposta_clicada {
+            let id = id.clone();
+            self.acao_resposta(&id, indice, acao);
+        }
         recuperar
     }
 
@@ -1244,6 +1293,17 @@ impl<T: TransporteDaemon> AppUi<T> {
         let mut decisao_clicada: Option<(AprovacaoId, Decisao)> = None;
         let mut limpar_avisos = false;
         let mut recuperar = None;
+        if let Some(leitura) = &mut self.voz
+            && let Some(ok) = leitura.terminou(ctx)
+        {
+            if !ok {
+                self.estado.registrar_aviso(
+                    "Falha na leitura. Confira o provedor de voz, o texto selecionado e o mpv.",
+                );
+            }
+            self.voz = None;
+        }
+
         egui::CentralPanel::default().show(ctx, |ui| {
             self.desenhar_faixas_aviso(ui, &mut limpar_avisos);
 
@@ -1268,6 +1328,66 @@ impl<T: TransporteDaemon> AppUi<T> {
         }
         if let Some((aprov_id, decisao)) = decisao_clicada {
             self.enviar_decisao(&aprov_id, decisao);
+        }
+    }
+
+    fn acao_resposta(&mut self, id: &ThreadId, indice: usize, acao: AcaoResposta) {
+        let Some(thread) = self.estado.threads.get_mut(id) else {
+            return;
+        };
+        let Some(turno) = thread.turnos.get(indice) else {
+            return;
+        };
+        match acao {
+            AcaoResposta::Ouvir => {
+                self.voz = None;
+                let provedor = self.estado.dispositivo.voz.provedor;
+                if provedor == ProvedorVoz::Desativado {
+                    self.configuracoes.abrir_voz();
+                    return;
+                }
+                match voz::Leitura::iniciar(
+                    thread.id.clone(),
+                    turno.numero,
+                    &turno.resposta,
+                    &self.estado.dispositivo.voz,
+                ) {
+                    Ok(v) => self.voz = Some(v),
+                    Err(e) => self
+                        .estado
+                        .registrar_aviso(format!("Não foi possível iniciar a leitura. {e}")),
+                }
+            }
+            AcaoResposta::Parar => self.voz = None,
+            AcaoResposta::Responder => {
+                let mut texto = String::new();
+                citar(&mut texto, &turno.resposta);
+                texto.push_str(&thread.rascunho);
+                thread.rascunho = texto;
+                self.foco_pendente = Some(FocoPendente::Compositor);
+            }
+            AcaoResposta::Fork => {
+                let projeto = thread.projeto.clone();
+                let agente = turno.agente.or(thread.agente);
+                let titulo = format!("Fork de {}", thread.titulo_exibido());
+                let mut texto = String::from("Histórico da conversa para contexto:\n\n");
+                for anterior in &thread.turnos[..=indice] {
+                    if let Some(pedido) = &anterior.pedido {
+                        texto.push_str("Usuário\n");
+                        citar(&mut texto, pedido);
+                    }
+                    texto.push_str("Agente\n");
+                    citar(&mut texto, &anterior.resposta);
+                }
+                texto.push_str("Continuando a conversa:\n");
+                let nova = self.estado.criar_thread_local(Some(projeto));
+                if let Some(t) = self.estado.threads.get_mut(&nova) {
+                    t.agente = agente;
+                    t.titulo = Some(titulo);
+                    t.rascunho = texto;
+                    self.foco_pendente = Some(FocoPendente::Compositor);
+                }
+            }
         }
     }
 
@@ -1343,11 +1463,63 @@ fn cabecalho_turno(ui: &mut egui::Ui, turno: &TurnoUi) {
         }
     }
 }
+#[derive(Clone, Copy)]
+enum AcaoResposta {
+    Fork,
+    Responder,
+    Ouvir,
+    Parar,
+}
+
+fn citar(destino: &mut String, texto: &str) {
+    for linha in texto.lines() {
+        destino.push_str("> ");
+        destino.push_str(linha);
+        destino.push('\n');
+    }
+    destino.push('\n');
+}
+
+fn botoes_resposta(
+    ui: &mut egui::Ui,
+    turno: &TurnoUi,
+    ouvindo: bool,
+    acao: &mut Option<AcaoResposta>,
+) {
+    ui.horizontal(|ui| {
+        if Icone::Copiar.botao(ui, "Copiar mensagem").clicked() {
+            ui.ctx().copy_text(turno.resposta.clone());
+        }
+        if Icone::Git
+            .botao(ui, "Criar fork a partir desta resposta")
+            .clicked()
+        {
+            *acao = Some(AcaoResposta::Fork);
+        }
+        if Icone::Responder
+            .botao(ui, "Responder a esta resposta")
+            .clicked()
+        {
+            *acao = Some(AcaoResposta::Responder);
+        }
+        let (icone, nome, comando) = if ouvindo {
+            (Icone::Parar, "Parar leitura", AcaoResposta::Parar)
+        } else {
+            (Icone::Ouvir, "Ler em voz alta", AcaoResposta::Ouvir)
+        };
+        if icone.botao(ui, nome).clicked() {
+            *acao = Some(comando);
+        }
+    });
+}
+
 fn desenhar_turno(
     ui: &mut egui::Ui,
     turno: &TurnoUi,
     conectado: bool,
     decisao_clicada: &mut Option<(AprovacaoId, Decisao)>,
+    ouvindo: bool,
+    acao: &mut Option<AcaoResposta>,
 ) {
     ui.push_id(turno.numero, |ui| {
         ui.vertical(|ui| {
@@ -1416,10 +1588,8 @@ fn desenhar_turno(
             }
             if !turno.resposta.is_empty() {
                 visual::resposta(ui, &turno.resposta);
-                if matches!(turno.estado, EstadoTurno::Concluido)
-                    && Icone::Copiar.botao(ui, "Copiar resposta").clicked()
-                {
-                    ui.ctx().copy_text(turno.resposta.clone());
+                if matches!(turno.estado, EstadoTurno::Concluido) {
+                    botoes_resposta(ui, turno, ouvindo, acao);
                 }
             } else if matches!(turno.estado, EstadoTurno::EmAndamento { .. })
                 && turno.aprovacoes.is_empty()

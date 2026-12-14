@@ -149,7 +149,7 @@ pub struct Diario {
     indeterminado: Option<Sequencia>,
     /// `diario.jsonl` antigo com flock exclusivo, mantido enquanto o diário
     /// viver (só em [`Diario::abrir_importando`]).
-    _legado: Option<File>,
+    _legado: Option<crate::Trava>,
     /// Costura de teste: a próxima gravação persiste e mesmo assim devolve
     /// erro, como um `fsync` que falha depois de os quadros irem para o WAL.
     #[cfg(test)]
@@ -552,7 +552,10 @@ impl Diario {
 
     /// Cria o esquema se o banco for novo, importa o diário antigo se o banco
     /// estiver vazio e reaplica os eventos gravados.
-    fn carregar(mut banco: Connection, mut legado: Option<File>) -> Result<Self, ErroDiario> {
+    fn carregar(
+        mut banco: Connection,
+        mut legado: Option<crate::Trava>,
+    ) -> Result<Self, ErroDiario> {
         let tx = banco.transaction_with_behavior(rusqlite::TransactionBehavior::Exclusive)?;
         if conferir_esquema(tx.pragma_query_value(None, "user_version", |r| r.get(0))?)? {
             tx.execute_batch(CRIAR_ESQUEMA)?;
@@ -569,7 +572,7 @@ impl Diario {
             )?;
             if !feita {
                 if vazio {
-                    importar_legado(&tx, legado)?;
+                    importar_legado(&tx, &mut legado.0)?;
                 }
                 // Na mesma transação: a conclusão vale mesmo sem linhas
                 // importadas (arquivo ausente, vazio ou só com cauda
@@ -984,7 +987,7 @@ impl Diario {
 /// serializa threads do mesmo processo; fechar este descritor não afeta os
 /// locks POSIX do banco, que é outro inode. O arquivo não é removido
 /// (apagá-lo reabriria a corrida).
-fn travar_abertura(caminho: &Path) -> io::Result<File> {
+fn travar_abertura(caminho: &Path) -> io::Result<crate::Trava> {
     let mut nome = caminho.as_os_str().to_owned();
     nome.push(".abertura");
     let arquivo = OpenOptions::new()
@@ -994,7 +997,7 @@ fn travar_abertura(caminho: &Path) -> io::Result<File> {
         .mode(0o600)
         .open(Path::new(&nome))?;
     arquivo.lock()?;
-    Ok(arquivo)
+    Ok(crate::Trava(arquivo))
 }
 
 /// Abre o `diario.jsonl` antigo (criando-o vazio, com 0600, se faltar) e
@@ -1002,7 +1005,7 @@ fn travar_abertura(caminho: &Path) -> io::Result<File> {
 /// de ler ou gravar: preso por outro processo é [`ErroDiario::EmUso`]. O
 /// arquivo precisa existir para o lock valer contra um daemon antigo que o
 /// criaria. Nunca é gravado nem truncado aqui.
-fn travar_legado(caminho: &Path) -> Result<File, ErroDiario> {
+fn travar_legado(caminho: &Path) -> Result<crate::Trava, ErroDiario> {
     // Abre só para leitura quando o arquivo existe: um legado 0400 precisa
     // travar mesmo assim. A criação com escrita vale só para o arquivo ausente
     // (que o `.abertura` serializa).
@@ -1022,7 +1025,7 @@ fn travar_legado(caminho: &Path) -> Result<File, ErroDiario> {
         TryLockError::WouldBlock => ErroDiario::EmUso,
         TryLockError::Error(e) => ErroDiario::Io(e),
     })?;
-    Ok(arquivo)
+    Ok(crate::Trava(arquivo))
 }
 
 /// `true` se o banco é novo (`user_version` 0) e precisa do esquema;
@@ -1169,6 +1172,19 @@ mod testes {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn legado_libera_trava_mesmo_com_descritor_herdado() -> Result<(), ErroDiario> {
+        let dir = DirTemp::novo("herdado");
+        let caminho = dir.0.join("diario.jsonl");
+        let guarda = travar_legado(&caminho)?;
+        // try_clone compartilha a descrição de arquivo como um fork antes do exec.
+        let _herdado = guarda.0.try_clone()?;
+        assert!(matches!(travar_legado(&caminho), Err(ErroDiario::EmUso)));
+        drop(guarda);
+        let _reaberto = travar_legado(&caminho)?;
+        Ok(())
     }
 
     /// Falha de sincronização depois de o evento ir para o disco: o

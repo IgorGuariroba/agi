@@ -3,6 +3,7 @@ mod atalhos;
 mod geral;
 use crate::atalhos::MapaAtalhos;
 mod navegacao;
+mod voz;
 use super::{EstadoApp, Icone, modelos::Seletor, visual};
 use crate::preferencias::{Ajustes, Escopo, Padroes};
 use agi_protocolo::Permissao;
@@ -17,6 +18,7 @@ pub(super) struct Painel {
     pub aberto: bool,
     pub arquivo_atalhos: Option<std::path::PathBuf>,
     editor: atalhos::Editor,
+    voz: voz::PainelVoz,
     pagina: &'static str,
     foco: Option<&'static str>,
     restaurar: bool,
@@ -28,6 +30,11 @@ pub(super) struct Painel {
 }
 
 impl Painel {
+    pub fn abrir_voz(&mut self) {
+        self.aberto = true;
+        self.pagina = "Voz";
+    }
+
     pub fn abrir_atalhos(&mut self) {
         self.aberto = true;
         self.pagina = "Atalhos de teclado";
@@ -103,6 +110,8 @@ impl Painel {
                     });
                 });
             });
+        let configurando = self.voz.aberta();
+        self.voz.dialogo(ctx, &mut app.dispositivo.voz.provedor);
         if antes != app.dispositivo
             && let Some(p) = &self.arquivo
         {
@@ -112,10 +121,11 @@ impl Painel {
                 .err()
                 .map(|e| format!("Não foi possível salvar as preferências. {e}"));
         }
-        if modal.should_close() || destino.is_some() {
+        if (!configurando && modal.should_close()) || destino.is_some() {
             self.aberto = false;
         }
         if !self.aberto {
+            self.voz = voz::PainelVoz::default();
             self.pagina = "Geral";
             self.editor = atalhos::Editor::default();
             self.restaurar = false;
@@ -206,6 +216,7 @@ impl Painel {
                     &self.escopo,
                 );
             }
+            "Voz" => self.voz.mostrar(ui, &mut app.dispositivo.voz),
             "Threads" => self.conteudo(ui, app, seletor),
             "Geral" => geral::mostrar(ui, app),
             "Aparência" => grupo(ui, "Interface", |ui| {

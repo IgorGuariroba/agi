@@ -2,6 +2,7 @@
 //! SQLite em disco e CLI `claude` simulado no `PATH`.
 #![expect(
     clippy::expect_used,
+    clippy::panic,
     reason = "auxiliares de teste fora de #[test]; falhar com mensagem é o desejado"
 )]
 

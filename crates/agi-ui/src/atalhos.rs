@@ -16,6 +16,15 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AcaoAtalho {
+    Localizar,
+    PesquisarProjeto,
+    AtualizarPagina,
+    Endereco,
+    Aumentar,
+    MaisZoom,
+    Diminuir,
+    ZoomPadrao,
+
     TerminalAnterior,
     TerminalSeguinte,
     Dividir,
@@ -68,7 +77,15 @@ pub enum AcaoAtalho {
 
 impl AcaoAtalho {
     /// Todas as ações suportadas, em ordem fixa para exibição e edição.
-    pub const TODAS: [Self; 47] = [
+    pub const TODAS: [Self; 55] = [
+        Self::Localizar,
+        Self::PesquisarProjeto,
+        Self::AtualizarPagina,
+        Self::Endereco,
+        Self::Aumentar,
+        Self::MaisZoom,
+        Self::Diminuir,
+        Self::ZoomPadrao,
         Self::TerminalAnterior,
         Self::TerminalSeguinte,
         Self::Dividir,
@@ -118,6 +135,17 @@ impl AcaoAtalho {
         Self::Ir9,
     ];
 
+    pub(crate) const fn navegador(self) -> bool {
+        matches!(
+            self,
+            Self::AtualizarPagina
+                | Self::Endereco
+                | Self::Aumentar
+                | Self::MaisZoom
+                | Self::Diminuir
+                | Self::ZoomPadrao
+        )
+    }
     pub(crate) const fn terminal(self) -> bool {
         matches!(
             self,
@@ -147,6 +175,14 @@ impl AcaoAtalho {
             Self::DividirVertical => "Dividir terminal verticalmente",
             Self::NovoTerminal => "Novo terminal",
             Self::FecharTerminal => "Fechar terminal",
+            Self::Localizar => "Localizar na conversa ou na página",
+            Self::PesquisarProjeto => "Pesquisar no projeto",
+            Self::AtualizarPagina => "Atualizar página",
+            Self::Endereco => "Focar endereço",
+            Self::Aumentar => "Aumentar zoom",
+            Self::MaisZoom => "Aumentar zoom com +",
+            Self::Diminuir => "Diminuir zoom",
+            Self::ZoomPadrao => "Restaurar zoom",
             Self::EnviarPedido => "Enviar pedido",
             Self::InterromperTurno => "Interromper Turno",
             Self::AprovarPendente => "Aprovar pendência ativa",
@@ -207,35 +243,20 @@ impl AcaoAtalho {
                 shift: false,
                 tecla: TeclaAtalho::BracketRight,
             },
-            Self::Dividir => CombinacaoTeclas {
-                ctrl: true,
-                alt: false,
-                shift: false,
-                tecla: TeclaAtalho::D,
-            },
-            Self::DividirVertical => CombinacaoTeclas {
-                ctrl: true,
-                alt: false,
-                shift: true,
-                tecla: TeclaAtalho::D,
-            },
-            Self::NovoTerminal => CombinacaoTeclas {
-                ctrl: true,
-                alt: false,
-                shift: false,
-                tecla: TeclaAtalho::N,
-            },
-            Self::FecharTerminal => CombinacaoTeclas {
-                ctrl: true,
-                alt: false,
-                shift: false,
-                tecla: TeclaAtalho::W,
-            },
+            Self::DividirVertical => CombinacaoTeclas::ctrl_shift(TeclaAtalho::D),
+            Self::Localizar => CombinacaoTeclas::ctrl(TeclaAtalho::F),
+            Self::PesquisarProjeto => CombinacaoTeclas::ctrl_shift(TeclaAtalho::F),
+            Self::AtualizarPagina => CombinacaoTeclas::ctrl(TeclaAtalho::R),
+            Self::Endereco => CombinacaoTeclas::ctrl(TeclaAtalho::L),
+            Self::Aumentar => CombinacaoTeclas::ctrl(TeclaAtalho::Igual),
+            Self::MaisZoom => CombinacaoTeclas::ctrl_shift(TeclaAtalho::Igual),
+            Self::Diminuir => CombinacaoTeclas::ctrl(TeclaAtalho::Menos),
+            Self::ZoomPadrao => CombinacaoTeclas::ctrl(TeclaAtalho::Num0),
             Self::EnviarPedido => CombinacaoTeclas::ctrl(TeclaAtalho::Enter),
             Self::InterromperTurno => CombinacaoTeclas::simples(TeclaAtalho::Escape),
             Self::AprovarPendente => CombinacaoTeclas::ctrl_shift(TeclaAtalho::Y),
             Self::RecusarPendente => CombinacaoTeclas::ctrl_shift(TeclaAtalho::R),
-            Self::NovaThread => CombinacaoTeclas::ctrl(TeclaAtalho::N),
+            Self::NovoTerminal | Self::NovaThread => CombinacaoTeclas::ctrl(TeclaAtalho::N),
             Self::FocarBusca => CombinacaoTeclas::ctrl(TeclaAtalho::K),
             Self::AlternarBarraLateral => CombinacaoTeclas::ctrl(TeclaAtalho::B),
             Self::Detalhes => CombinacaoTeclas::ctrl_shift(TeclaAtalho::B),
@@ -254,14 +275,14 @@ impl AcaoAtalho {
             Self::Esforco => CombinacaoTeclas::ctrl_shift(TeclaAtalho::E),
             Self::Uso => CombinacaoTeclas::ctrl(TeclaAtalho::U),
             Self::Arquivos => CombinacaoTeclas::ctrl(TeclaAtalho::P),
-            Self::Diff => CombinacaoTeclas::ctrl(TeclaAtalho::D),
+            Self::Dividir | Self::Diff => CombinacaoTeclas::ctrl(TeclaAtalho::D),
             Self::Navegador => CombinacaoTeclas::ctrl_shift(TeclaAtalho::J),
             Self::Ampliar => CombinacaoTeclas {
                 alt: true,
                 ..CombinacaoTeclas::ctrl(TeclaAtalho::E)
             },
             Self::NovoPainel => CombinacaoTeclas::ctrl(TeclaAtalho::T),
-            Self::FecharPainel => CombinacaoTeclas::ctrl(TeclaAtalho::W),
+            Self::FecharTerminal | Self::FecharPainel => CombinacaoTeclas::ctrl(TeclaAtalho::W),
             Self::Reabrir => CombinacaoTeclas::ctrl_shift(TeclaAtalho::T),
             Self::NovaLocal => CombinacaoTeclas::ctrl_shift(TeclaAtalho::N),
             Self::NovaAlternativa => CombinacaoTeclas::ctrl_shift(TeclaAtalho::O),
@@ -344,6 +365,8 @@ pub enum TeclaAtalho {
     ArrowDown,
     Comma,
     Period,
+    Igual,
+    Menos,
     Slash,
     BracketLeft,
     BracketRight,
@@ -410,6 +433,8 @@ impl TeclaAtalho {
             Self::ArrowDown => egui::Key::ArrowDown,
             Self::Comma => egui::Key::Comma,
             Self::Period => egui::Key::Period,
+            Self::Igual => egui::Key::Equals,
+            Self::Menos => egui::Key::Minus,
             Self::Slash => egui::Key::Slash,
             Self::BracketLeft => egui::Key::OpenBracket,
             Self::BracketRight => egui::Key::CloseBracket,
@@ -476,6 +501,8 @@ impl TeclaAtalho {
             egui::Key::ArrowDown => Self::ArrowDown,
             egui::Key::Comma => Self::Comma,
             egui::Key::Period => Self::Period,
+            egui::Key::Equals | egui::Key::Plus => Self::Igual,
+            egui::Key::Minus => Self::Menos,
             egui::Key::Slash => Self::Slash,
             egui::Key::OpenBracket => Self::BracketLeft,
             egui::Key::CloseBracket => Self::BracketRight,
@@ -548,6 +575,8 @@ impl TeclaAtalho {
             "down" | "arrowdown" => Self::ArrowDown,
             "," | "comma" => Self::Comma,
             "." | "period" => Self::Period,
+            "=" | "equal" => Self::Igual,
+            "-" | "minus" => Self::Menos,
             "/" | "slash" => Self::Slash,
             "[" | "bracketleft" | "openbracket" => Self::BracketLeft,
             "]" | "bracketright" | "closebracket" => Self::BracketRight,
@@ -618,6 +647,8 @@ impl TeclaAtalho {
             Self::ArrowDown => "Down",
             Self::Comma => ",",
             Self::Period => ".",
+            Self::Igual => "=",
+            Self::Menos => "-",
             Self::Slash => "/",
             Self::BracketLeft => "[",
             Self::BracketRight => "]",

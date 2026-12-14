@@ -19,6 +19,38 @@ pub(crate) enum Ordem {
     Manual,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) enum ProvedorVoz {
+    #[default]
+    Desativado,
+    Piper,
+    OpenRouter,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct LeituraVoz {
+    pub provedor: ProvedorVoz,
+    pub modelo: usize,
+    pub voz: String,
+    pub velocidade: u16,
+    pub pular_codigo: bool,
+    pub sincronizar: bool,
+}
+
+impl Default for LeituraVoz {
+    fn default() -> Self {
+        Self {
+            provedor: ProvedorVoz::default(),
+            modelo: 0,
+            voz: String::new(),
+            velocidade: 100,
+            pular_codigo: true,
+            sincronizar: false,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 #[expect(
@@ -26,6 +58,7 @@ pub(crate) enum Ordem {
     reason = "Cada chave representa uma preferência independente do dispositivo."
 )]
 pub(crate) struct Dispositivo {
+    pub voz: LeituraVoz,
     pub notificacao: Notificacao,
     pub no_app: bool,
     pub navegacao: [bool; 3],
@@ -39,6 +72,7 @@ pub(crate) struct Dispositivo {
 impl Default for Dispositivo {
     fn default() -> Self {
         Self {
+            voz: LeituraVoz::default(),
             notificacao: Notificacao::Ambas,
             no_app: true,
             navegacao: [true; 3],

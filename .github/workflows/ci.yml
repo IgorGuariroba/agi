@@ -39,11 +39,38 @@ jobs:
       - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: cargo-nextest@0.9.152
-      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      - run: cargo clippy --locked --manifest-path fuzz/Cargo.toml --all-targets -- -D warnings
+      - name: Concorrência e reabertura do diário em paralelo
+        run: bash scripts/testar_concorrencia.sh
+      - name: Validar critério de regressão dos benchmarks
+        run: python3 -m unittest scripts/verificar_desempenho.py
       - name: Testes (cargo-nextest)
         run: cargo nextest run --locked --workspace --profile ci
       - name: Doctests
         run: cargo test --locked --doc --workspace
+  desempenho:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            target/release
+          key: ${{ runner.os }}-bench-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+      - name: Instalar bibliotecas do sistema
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libwayland-dev libxkbcommon-dev libvulkan-dev
+      - name: Comparar com a base do PR no mesmo executor
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: python3 scripts/verificar_desempenho.py "$BASE"
   seguranca:
     runs-on: ubuntu-24.04
     steps:

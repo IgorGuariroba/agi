@@ -2,6 +2,7 @@
 //! sobre socket Unix (ADR 0008, ADR 0009, ADR 0010).
 #![expect(
     clippy::expect_used,
+    clippy::panic,
     reason = "auxiliares de teste fora de #[test]; falhar com mensagem é o desejado"
 )]
 
@@ -568,7 +569,11 @@ async fn um_turno_ativo_por_thread_recusa_segundo_pedido_e_permite_outra_thread(
         inicios: AtomicUsize::new(0),
     });
     let publicador = Publicador::new(Diario::em_memoria().expect("diário"));
-    let turnos = Turnos::new(publicador.clone(), provedor.clone(), dir.caminho("."));
+    let turnos = Turnos::new(
+        publicador.clone(),
+        Arc::<ProvedorMemoria>::clone(&provedor),
+        dir.caminho("."),
+    );
 
     turnos
         .enviar_pedido(ThreadId("t1".into()), "primeiro".into())
@@ -648,7 +653,7 @@ else:
     // Turno 1: aprova req-identico.
     let daemon1 = DaemonTeste::subir(
         Diario::abrir(&banco).expect("abre banco"),
-        claude.clone(),
+        Arc::<Claude>::clone(&claude),
         projeto.clone(),
     );
     let mut ui1 = daemon1.conectar().await;
@@ -852,7 +857,7 @@ async fn modelo_e_esforco_do_pedido_chegam_ao_provedor_e_voltam_na_retomada() {
     let provedor = Arc::new(ProvedorQueRegistra(std::sync::Mutex::default()));
     let daemon = DaemonTeste::subir(
         Diario::em_memoria().expect("diário"),
-        provedor.clone(),
+        Arc::<ProvedorQueRegistra>::clone(&provedor),
         PathBuf::new(),
     );
     let mut ui = daemon.conectar().await;
@@ -1259,7 +1264,11 @@ async fn troca_de_agente_usa_apenas_contexto_da_thread_e_pasta_escolhida() {
             },
         )
         .expect("texto");
-    let daemon = DaemonTeste::subir(diario, provedor.clone(), PathBuf::new());
+    let daemon = DaemonTeste::subir(
+        diario,
+        Arc::<ProvedorQueRegistra>::clone(&provedor),
+        PathBuf::new(),
+    );
     let mut ui = daemon.conectar().await;
     ui.assinar(4).await;
     ui.enviar(&Comando::EnviarNoProjeto {
@@ -1294,7 +1303,7 @@ async fn socket_transporta_anexo_sem_publicar_conteudo_no_historico() {
     let provedor = Arc::new(ProvedorQueRegistra(std::sync::Mutex::default()));
     let daemon = DaemonTeste::subir(
         Diario::em_memoria().expect("diário"),
-        provedor.clone(),
+        Arc::<ProvedorQueRegistra>::clone(&provedor),
         dir.caminho("."),
     );
     let mut ui = daemon.conectar().await;

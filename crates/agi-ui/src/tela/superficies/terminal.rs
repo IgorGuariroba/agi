@@ -52,7 +52,7 @@ impl Sessao {
         let entrada = pty.master.take_writer().map_err(|e| e.to_string())?;
         let processo = pty.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
         let tela = Arc::new(Mutex::new(vt100::Parser::new(32, 90, 1000)));
-        let parser = tela.clone();
+        let parser = Arc::clone(&tela);
         let ctx = ctx.clone();
         std::thread::spawn(move || {
             let mut buf = [0; 8192];

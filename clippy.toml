@@ -1,2 +1,7 @@
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
+allow-panic-in-tests = true
+disallowed-methods = [
+  { path = "std::thread::park", reason = "Use canais ou tokio::sync::Notify para aguardar eventos." },
+  { path = "tokio::sync::mpsc::Receiver::blocking_recv", reason = "Prefira recv().await no executor." },
+]
