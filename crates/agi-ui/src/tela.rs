@@ -266,6 +266,7 @@ impl<T: TransporteDaemon> AppUi<T> {
         // A barra lateral ocupa toda a altura da janela (de cima a baixo), como no T3 Code.
         if self.barra_lateral_visivel {
             let mut focar_busca = self.foco_pendente == Some(FocoPendente::Busca);
+            self.barra_lateral.indicador = self.atualizacoes.indicador();
             let acoes = self.barra_lateral.desenhar(
                 ctx,
                 &mut self.estado,
@@ -599,7 +600,7 @@ impl<T: TransporteDaemon> AppUi<T> {
                     self.superficies.aberto = false;
                 }
                 barra_lateral::AcaoBarra::AbrirAtualizacoes => {
-                    self.atualizacoes.aberta = true;
+                    self.atualizacoes.abrir_pelo_atalho();
                 }
                 barra_lateral::AcaoBarra::Reconectar => {
                     self.transporte.reconectar_agora();
@@ -812,8 +813,8 @@ impl<T: TransporteDaemon> AppUi<T> {
                             if Icone::Configuracao.botao(ui, "Configurações").clicked() {
                                 self.configuracoes.aberto = true;
                             }
-                            if Icone::Atualizar.botao(ui, "Atualizações").clicked() {
-                                self.atualizacoes.aberta = true;
+                            if self.atualizacoes.indicador().botao(ui) {
+                                self.atualizacoes.abrir_pelo_atalho();
                             }
                         }
                         if !self.estado.conectado() {

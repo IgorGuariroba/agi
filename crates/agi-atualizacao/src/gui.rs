@@ -446,6 +446,11 @@ fn aplicar_desfecho_no_estado(
         e.atividade_daemon = status.atividade_daemon;
         match desfecho {
             ResultadoAtualizacao::JaAtualizada { versao, canal } => {
+                e.situacao = Some(SituacaoAtualizacao::Atualizada {
+                    versao_atual: versao.clone(),
+                    canal,
+                    ultimo_release: None,
+                });
                 e.versao_atual = versao;
                 e.canal = canal;
                 e.fase = FaseUiAtualizacao::Ocioso;

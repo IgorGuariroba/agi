@@ -422,7 +422,7 @@ fn imprimir_etapa(etapa: &EtapaAtualizacao, out: &mut dyn Write) -> std::io::Res
         EtapaAtualizacao::ExecutandoRollback { motivo } => {
             writeln!(out, "• Falha detectada ({motivo}); revertendo...")?;
         }
-        EtapaAtualizacao::Concluida => {}
+        EtapaAtualizacao::ProgressoDownload { .. } | EtapaAtualizacao::Concluida => {}
     }
     Ok(())
 }

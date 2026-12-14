@@ -248,10 +248,11 @@ impl Atualizador {
         let arquivo_sha = temp_dl.join(format!("{}.sha256", release.nome_pacote));
         self.fonte
             .baixar_arquivo(&release.url_checksum, &arquivo_sha, 4096)?;
-        self.fonte.baixar_arquivo(
+        self.fonte.baixar_com_progresso(
             &release.url_pacote,
             &arquivo_tar,
             LIMITE_PACOTE_DESCOMPRIMIDO_BYTES,
+            &mut |percentual| progresso(EtapaAtualizacao::ProgressoDownload { percentual }),
         )?;
 
         progresso(EtapaAtualizacao::VerificandoIntegridade {

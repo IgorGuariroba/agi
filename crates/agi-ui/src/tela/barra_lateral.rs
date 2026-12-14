@@ -78,6 +78,7 @@ pub(super) struct BarraLateral {
     ancora_projetos: Option<Rect>,
     ancora_filtros: Option<Rect>,
     ancora_uso: Option<Rect>,
+    pub(super) indicador: super::atualizacoes::Indicador,
 }
 
 impl Default for BarraLateral {
@@ -94,6 +95,7 @@ impl Default for BarraLateral {
             ancora_projetos: None,
             ancora_filtros: None,
             ancora_uso: None,
+            indicador: super::atualizacoes::Indicador::default(),
         }
     }
 }
@@ -192,7 +194,7 @@ impl BarraLateral {
 
                 egui::TopBottomPanel::bottom("rodape_barra_lateral")
                     .show_separator_line(false)
-                    .exact_height(42.0)
+                    .exact_height(46.0)
                     .frame(egui::Frame::NONE.inner_margin(Margin::symmetric(8, 4)))
                     .show_inside(ui, |ui| {
                         self.desenhar_rodape(ui, estado, ambiente_aberto, &mut acoes);
@@ -631,7 +633,7 @@ impl BarraLateral {
         acoes: &mut Vec<AcaoBarra>,
     ) {
         ui.horizontal_centered(|ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
+            ui.spacing_mut().item_spacing.x = 10.0;
 
             if Icone::Configuracao
                 .controle(ui, "Configurações", true, false)
@@ -673,11 +675,7 @@ impl BarraLateral {
             }
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if Icone::Atualizar
-                    .controle(ui, "Atualizações", true, false)
-                    .on_hover_text("Verificar atualizações")
-                    .clicked()
-                {
+                if self.indicador.botao(ui) {
                     acoes.push(AcaoBarra::AbrirAtualizacoes);
                 }
             });
