@@ -112,6 +112,9 @@ cargo test --locked -p agi-ui --example paridade -- --include-ignored
 
 ## Inventário e comparação
 
+**Somente pela interface** (decisão do usuário, 2026-12-14). Itens, roteiros, medidas, textos e vereditos vêm do que a régua mostra e faz na tela: régua web por CDP, régua desktop isolada e saída visível do CLI. Não use o código-fonte congelado como de-para nem como prova de cobertura. Isso substitui, na `missao.md`, o confronto com o código-fonte no Passo 1, a extração de valores do código no Passo 3 e o uso do código como fonte de comportamento. O que a régua só mostra com recurso ausente (conta, emulador, serviço externo) fica marcado em `somente_fonte` com o motivo e entra como bloqueio para decisão do usuário. As áreas e seus pontos de entrada estão em [areas.json](areas.json). Abra a régua em pt-BR, quando ela oferecer o idioma, para registrar os textos.
+
+
 Cada arquivo de área contém uma lista conforme o [schema](inventario.schema.json). Use `medidas` vazias para itens sem interface visual e justifique em `somente_fonte` as condições que dependem de um recurso indisponível. Cada combinação de largura e tema aparece uma vez. Em `valores`, registre as medidas observadas e os elementos a que se referem.
 
 Para automatizar um roteiro da primeira tela, preencha `roteiro.controles` com pares de nomes, como `{"regua":"Start","agi":"Iniciar","texto":["largura"]}`. A lista `texto` indica quais dimensões variam com o texto. Em `roteiro.cliques`, use pares de seletor CSS da régua e rótulo AccessKit do AGI em ordem. Em cada medida, `amostras` aceita coordenadas de cor como `[[10,10]]`. Use apenas ações locais na fixture vazia. Confira as outras dimensões manualmente e amplie os adaptadores ao incorporar novas fixtures.

@@ -1,0 +1,16 @@
+{
+  "$comment": "Áreas do inventário, definidas pelo que se vê e se opera na interface da régua. Cada área parte dos pontos de entrada listados e segue tudo o que se abre a partir deles.",
+  "areas": [
+    { "id": "casca", "descricao": "Estrutura da janela: barra lateral, lista de Projetos e Threads, paleta de comandos, atalhos globais, busca, painéis laterais, boas-vindas e onboarding, diálogos e toasts globais, temas.", "entradas": ["primeira tela", "barra lateral", "paleta de comandos", "atalhos de teclado"] },
+    { "id": "compositor", "descricao": "Compositor: digitação, anexos, colar e soltar, gatilhos / e @, seletor de modelo e esforço, voz, Fila, barra de branch e worktree.", "entradas": ["caixa de mensagem de uma Thread nova e de uma existente"] },
+    { "id": "conversa", "descricao": "Thread e Turno: cabeçalho, linha do tempo, markdown, ferramentas, aprovações, Subagentes, interrupção, erros, rascunho.", "entradas": ["Thread com Turnos em cada condição"] },
+    { "id": "diff", "descricao": "Painel de diff, comentários no diff e navegador de arquivos.", "entradas": ["botão e atalho do diff numa Thread com alterações"] },
+    { "id": "terminal", "descricao": "Terminal, preview de navegador e dispositivos.", "entradas": ["gaveta de terminal", "painel de preview", "painel de dispositivos"] },
+    { "id": "git", "descricao": "Ações de git, PR, CI e issues, até a tela de confirmação de ações externas.", "entradas": ["controle de git da Thread", "páginas de pull requests e issues"] },
+    { "id": "configuracoes", "descricao": "Cada página e opção de Configurações e o efeito visível de cada opção no resto do app.", "entradas": ["Configurações pela barra lateral, paleta e atalho"] },
+    { "id": "fluxos", "descricao": "Workflows, uso e limites, tarefas agendadas.", "entradas": ["páginas de workflows e de uso"] },
+    { "id": "remoto", "descricao": "Pareamento, conexão, ambientes, acesso de convidados, até a tela de confirmação de ações externas.", "entradas": ["tela de pareamento", "conexões e ambientes"] },
+    { "id": "desktop", "descricao": "O que só existe na janela Electron: menus nativos, notificações, deep links t3code://, seletores de arquivo, atualização.", "entradas": ["janela desktop isolada"] },
+    { "id": "cli", "descricao": "Saída visível do CLI t3 (ajuda de cada subcomando) e das ferramentas MCP expostas aos Agentes.", "entradas": ["t3 --help e a ajuda de cada subcomando", "ferramentas MCP"] }
+  ]
+}
