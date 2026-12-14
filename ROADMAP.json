@@ -85,7 +85,7 @@
       "id": "P",
       "titulo": "Paridade com o T3 Code",
       "itens": [
-        { "id": "P.1", "titulo": "Congelar a régua e montar a bancada de paridade", "status": "em_andamento", "refs": ["docs/paridade/regua.md"] },
+        { "id": "P.1", "titulo": "Congelar a régua e montar a bancada de paridade", "status": "feito", "refs": ["docs/paridade/regua.md", "PR #48"] },
         { "id": "P.2", "titulo": "Inventariar a régua, esgotar a fronteira e auditar cada área", "status": "a_fazer", "depende_de": ["P.1"] }
       ]
     },
