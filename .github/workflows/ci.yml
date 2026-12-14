@@ -117,6 +117,13 @@ jobs:
       - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: cargo-shear@1.14.1,typos-cli@1.53.0,cargo-llvm-cov@0.9.4,cargo-nextest@0.9.152,taplo-cli@0.10.0,lychee@0.24.2
+      - name: Inventário, bancada e vereditos de paridade
+        run: |
+          python3 -m venv "$RUNNER_TEMP/paridade"
+          source "$RUNNER_TEMP/paridade/bin/activate"
+          python3 -m pip install -r scripts/requirements-paridade.txt
+          python3 scripts/verificar_paridade.py
+          python3 -m unittest scripts/test_paridade.py scripts/ui_wayland.py
       - name: Dependências não usadas (cargo-shear)
         run: cargo shear
       - name: Ortografia em código e configuração (typos)

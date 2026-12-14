@@ -1,0 +1,327 @@
+#!/usr/bin/env python3
+"""Captura as duas interfaces em isolamento. Somente o juiz emite vereditos."""
+import argparse
+import base64
+from contextlib import closing, contextmanager
+import json
+import os
+from pathlib import Path
+import re
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from urllib.request import urlopen
+
+# Permite retomar a missão em um shell novo após preparar a bancada.
+python_local = Path(__file__).resolve().parents[1] / "target/paridade/python/bin/python3"
+if __name__ == "__main__" and sys.prefix == sys.base_prefix and python_local.is_file():
+    os.execv(python_local, [str(python_local), *sys.argv])
+
+from coloraide import Color
+from PIL import Image
+import websocket
+
+if __package__:
+    from .verificar_paridade import inventario
+else:
+    from verificar_paridade import inventario
+
+BASE = Path("target/paridade").resolve()
+REGUA = Path(os.environ.get("AGI_REGUA", BASE / "regua")).resolve()
+CHROME = Path.home() / ".t3/tools/chrome-headless-shell/linux64"
+EIXOS = ("x", "y", "largura", "altura")
+
+
+def comparar_no(regua, agi, texto):
+    if not agi:
+        return ["controle ausente no AGI"]
+    erros = []
+    if regua["papel"].lower() != agi["papel"].lower():
+        erros.append(f"papel: {regua['papel']} ≠ {agi['papel']}")
+    for eixo in EIXOS:
+        margem = abs(regua[eixo]) * 0.05 if eixo in texto else 2
+        if abs(regua[eixo] - agi[eixo]) > margem:
+            erros.append(f"{eixo}: {regua[eixo]} ≠ {agi[eixo]}")
+    return erros
+
+
+def salvar(arquivo, dados):
+    arquivo.write_text(json.dumps(dados, indent=2, ensure_ascii=False) + "\n")
+
+
+@contextmanager
+def processo(comando, raiz, log):
+    ambiente = dict(PATH="/usr/bin:/bin", HOME=str(raiz), USER=os.environ["USER"],
+                    LANG="C.UTF-8", T3CODE_HOME=str(raiz / "home"),
+                    T3CODE_TELEMETRY_ENABLED="false", DO_NOT_TRACK="1",
+                    GIT_CEILING_DIRECTORIES=str(raiz))
+    with (raiz / log).open("w") as saida:
+        proc = subprocess.Popen(comando, cwd=raiz / "projeto", env=ambiente,
+                                stdout=saida, stderr=subprocess.STDOUT,
+                                stdin=subprocess.DEVNULL)
+        try:
+            yield proc
+        finally:
+            proc.terminate()
+            try:
+                proc.wait(10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+                raise
+
+
+def aguardar(condicao, descricao, proc=None):
+    limite = time.monotonic() + 30
+    while time.monotonic() < limite:
+        if proc and proc.poll() is not None:
+            raise RuntimeError(f"{descricao}: processo terminou com {proc.returncode}")
+        if resultado := condicao():
+            return resultado
+        time.sleep(0.1)
+    raise TimeoutError(descricao)
+
+
+@contextmanager
+def servidor(raiz):
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        porta = s.getsockname()[1]
+    comando = [REGUA / "t3", "serve", "--base-dir", raiz / "home", "--host", "127.0.0.1",
+               "--port", str(porta), "--no-browser", raiz / "projeto"]
+    with processo(comando, raiz, "servidor.log") as proc:
+        padrao = rf"Pairing URL: (http://127\.0\.0\.1:{porta}/pair#token=[\w-]+)"
+        par = aguardar(lambda: re.search(padrao, (raiz / "servidor.log").read_text()),
+                       "URL local de pareamento", proc)
+        yield par.group(1)
+
+
+class Pagina:
+    def __init__(self, ws):
+        self.ws = ws
+        self.seq = 0
+
+    def cdp(self, metodo, **params):
+        self.seq += 1
+        self.ws.send(json.dumps(dict(id=self.seq, method=metodo, params=params)))
+        while True:
+            resposta = json.loads(self.ws.recv())
+            if resposta.get("id") == self.seq:
+                if "error" in resposta:
+                    raise RuntimeError(f"{metodo}: {resposta['error']}")
+                return resposta["result"]
+
+    def avaliar(self, expressao):
+        dados = self.cdp("Runtime.evaluate", expression=expressao,
+                         returnByValue=True, awaitPromise=True)
+        if "exceptionDetails" in dados:
+            raise RuntimeError(dados["exceptionDetails"]["text"])
+        return dados["result"].get("value")
+
+    def clicar(self, seletor):
+        consulta = f"document.querySelectorAll({json.dumps(seletor)})"
+        ponto = aguardar(lambda: self.avaliar(f"""(() => {{
+            const alvos = {consulta};
+            if (alvos.length !== 1) return null;
+            const r = alvos[0].getBoundingClientRect();
+            return r.width && r.height && {{x:r.x+r.width/2, y:r.y+r.height/2}};
+        }})()"""), f"controle único e visível: {seletor}")
+        for tipo in ["mousePressed", "mouseReleased"]:
+            self.cdp("Input.dispatchMouseEvent", type=tipo, button="left", clickCount=1, **ponto)
+        self.estabilizar()
+
+    def estabilizar(self):
+        self.avaliar("""document.fonts.ready.then(() => new Promise(resolve =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))))""")
+
+
+@contextmanager
+def navegador(raiz):
+    perfil = raiz / "chrome"
+    porta = perfil / "DevToolsActivePort"
+    binario = max(CHROME.glob("*/chrome-headless-shell"), default=None)
+    if not binario:
+        raise FileNotFoundError(f"chrome-headless-shell ausente em {CHROME}")
+    comando = [binario, f"--user-data-dir={perfil}", "--remote-debugging-port=0",
+               "--disable-background-networking", "--no-first-run", "about:blank"]
+    with processo(comando, raiz, "chrome.log") as proc:
+        aguardar(lambda: porta.exists() and porta.stat().st_size, "CDP do Chrome", proc)
+        numero = int(porta.read_text().splitlines()[0])
+        with urlopen(f"http://127.0.0.1:{numero}/json/list", timeout=5) as resposta:
+            aba = next(a for a in json.load(resposta) if a["type"] == "page")
+        with closing(websocket.create_connection(aba["webSocketDebuggerUrl"], timeout=15,
+                                         suppress_origin=True)) as ws:
+            yield Pagina(ws)
+
+
+DOM = """Array.from(document.querySelectorAll('body *')).flatMap(e => {
+    const r = e.getBoundingClientRect(), s = getComputedStyle(e);
+    if (!r.width || !r.height || s.visibility !== 'visible' || r.right <= 0 ||
+        r.bottom <= 0 || r.x >= innerWidth || r.y >= innerHeight) return [];
+    const estilo = {};
+    for (const k of ['fontFamily','fontSize','fontWeight','lineHeight','whiteSpace',
+         'textOverflow','color','backgroundColor','border','borderRadius','padding',
+         'cursor','boxShadow','outline','transition','animation']) estilo[k] = s[k];
+    return [{tag:e.localName, nome:e.ariaLabel || e.title || e.innerText?.slice(0,200),
+        papel:e.role || e.localName, x:r.x, y:r.y, largura:r.width, altura:r.height, ...estilo}];
+})"""
+
+
+def capturar_web(destino, largura, altura, tema, cliques):
+    with tempfile.TemporaryDirectory(dir=BASE, prefix="web-") as tmp:
+        raiz = Path(tmp)
+        (raiz / "projeto").mkdir()
+        with servidor(raiz) as url, navegador(raiz) as pagina:
+            pagina.cdp("Emulation.setDeviceMetricsOverride", width=largura, height=altura,
+                       deviceScaleFactor=1, mobile=False)
+            esquema = {"claro": "light", "escuro": "dark"}[tema]
+            pagina.cdp("Emulation.setEmulatedMedia",
+                       features=[dict(name="prefers-color-scheme", value=esquema)])
+            pagina.cdp("Page.navigate", url=url)
+            aguardar(lambda: pagina.avaliar("""location.protocol === 'http:' &&
+                location.pathname !== '/pair' && document.querySelectorAll('button').length > 2"""),
+                "pareamento local e carregamento da UI")
+            pagina.estabilizar()
+            for seletor in cliques:
+                pagina.clicar(seletor)
+            if pagina.avaliar("[innerWidth,innerHeight,devicePixelRatio]") != [largura, altura, 1]:
+                raise RuntimeError("escala ou tamanho inesperado")
+            salvar(destino / "dom.json", pagina.avaliar(DOM))
+            arvore = pagina.cdp("Accessibility.getFullAXTree")["nodes"]
+            salvar(destino / "aria.json", arvore)
+            png = pagina.cdp("Page.captureScreenshot", format="png")
+            (destino / "regua.png").write_bytes(base64.b64decode(png["data"]))
+
+
+def compor(destino, tamanho, pontos):
+    erros = []
+    par = Image.new("RGB", (tamanho[0] * 2, tamanho[1]))
+    for indice, nome in enumerate(["regua", "agi"]):
+        with Image.open(destino / f"{nome}.png") as imagem:
+            if imagem.size != tamanho:
+                raise ValueError(f"{nome}: tamanho inesperado {imagem.size}")
+            par.paste(imagem.convert("RGB"), (indice * tamanho[0], 0))
+    par.save(destino / "lado-a-lado.png")
+    for x, y in pontos:
+        if not (0 <= x < tamanho[0] and 0 <= y < tamanho[1]):
+            raise ValueError(f"amostra fora da janela: {x}, {y}")
+        cores = [Color("srgb", [v / 255 for v in par.getpixel((px, y))])
+                 for px in [x, x + tamanho[0]]]
+        delta = cores[0].delta_e(cores[1], method="2000")
+        if delta > 2:
+            erros.append(f"cor ({x}, {y}): ΔE2000={delta:.3f}")
+    return erros
+
+
+def perfil_isolado(argumentos, raiz):
+    # Electron pode reescrever argv como um único título separado por espaços.
+    perfil = f"--user-data-dir={raiz}/perfil".encode()
+    return perfil in argumentos.replace(b"\0", b" ").split()
+
+
+def desktop(pid):
+    proc = Path(f"/proc/{pid}")
+    raiz = (proc / "cwd").resolve(strict=True).parent
+    if (raiz.parent != BASE or not raiz.name.startswith("desktop.")
+            or not perfil_isolado((proc / "cmdline").read_bytes(), raiz)
+            or int((raiz / "pid").read_text()) != pid):
+        raise ValueError("PID fora da bancada desktop")
+    janelas = json.loads(subprocess.check_output(["omarchy", "computer", "windows", "--json"]))
+    alvos = [j for j in janelas["windows"] if j["pid"] == pid and j["class"] == "com.t3tools.T3Code"]
+    if len(alvos) != 1:
+        raise ValueError("janela isolada ausente ou ambígua")
+    janela = alvos[0]
+    dados = json.loads(subprocess.check_output([
+        "omarchy", "computer", "controls", "--window", janela["address"], "--boxes", "--json"
+    ]))
+    if dados["window"]["address"] != janela["address"]:
+        raise ValueError("janela mudou durante a leitura")
+    salvar(raiz / "desktop.json", dict(janela=janela, controles=dados["controls"]))
+    print(raiz / "desktop.json")
+
+
+def unico(nos, nome, lado):
+    encontrados = [no for no in nos if no.get("nome") == nome]
+    if len(encontrados) > 1:
+        raise ValueError(f"{lado}: rótulo ambíguo {nome!r}")
+    return encontrados[0] if encontrados else None
+
+
+def medir(destino, medida, roteiro):
+    largura, tema = medida["largura"], medida["tema"]
+    altura = 844 if largura == 390 else 900
+    if tema not in ("claro", "escuro"):
+        return [f"tema requer medição manual: {tema}"]
+    cliques = roteiro.get("cliques", [])
+    capturar_web(destino, largura, altura, tema, [c["regua"] for c in cliques])
+    comando = ["cargo", "run", "--quiet", "--locked", "-p", "agi-ui", "--example", "paridade",
+               "--", destino, str(largura), str(altura), tema, *(c["agi"] for c in cliques)]
+    resultado = subprocess.run(comando, env=dict(os.environ, TMPDIR=str(BASE)), timeout=600)
+    if resultado.returncode == 3:
+        return [f"tema ausente no AGI: {tema}"]
+    resultado.check_returncode()
+    erros = compor(destino, (largura, altura), medida.get("amostras", []))
+    dom = json.loads((destino / "dom.json").read_text())
+    agi = json.loads((destino / "agi.json").read_text())
+    for controle in roteiro["controles"]:
+        nome = controle["regua"]
+        no = unico(dom, nome, "régua")
+        if not no:
+            erros.append(f"especificação: {nome!r} ausente na régua")
+            continue
+        outro = unico(agi, controle["agi"], "AGI")
+        for erro in comparar_no(no, outro, controle.get("texto", [])):
+            erros.append(f"{nome}: {erro}")
+    return erros
+
+
+def comparar(chave, item):
+    roteiro = item["roteiro"]
+    if not roteiro.get("controles") or not item["medidas"]:
+        raise ValueError("roteiro requer execução manual")
+    pasta = BASE / "evidencias" / chave
+    pasta.mkdir(parents=True, exist_ok=True)
+    falhas = {}
+    for medida in item["medidas"]:
+        nome = f"{medida['largura']}-{medida['tema']}"
+        if not re.fullmatch(r"[\w -]+", nome) or nome in falhas:
+            raise ValueError(f"condição inválida ou duplicada: {nome}")
+        destino = Path(tempfile.mkdtemp(prefix=nome + "-", dir=pasta))
+        erros = medir(destino, medida, roteiro)
+        salvar(destino / "divergencias.json", erros)
+        falhas[nome] = erros
+        print(destino, *erros, sep="\n  ")
+    return int(any(falhas.values()))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    comandos = parser.add_subparsers(required=True, dest="comando")
+    comandos.add_parser("desktop").add_argument("pid", type=int)
+    comandos.add_parser("comparar").add_argument("id")
+    comandos.add_parser("ensaio", help="Confere a primeira tela sem aprovar itens.")
+    args = parser.parse_args()
+    BASE.mkdir(parents=True, exist_ok=True)
+    if args.comando == "desktop":
+        desktop(args.pid)
+        return 0
+    if args.comando == "ensaio":
+        item = dict(roteiro=dict(controles=[dict(regua="Start without an agent",
+                                                  agi="Iniciar sem Agente")]),
+                    medidas=[dict(largura=1280, tema="escuro", amostras=[[10, 10]])])
+        return comparar("ensaio", item)
+    itens = inventario()
+    if args.id not in itens:
+        raise ValueError(f"item desconhecido: {args.id}")
+    return comparar(args.id, itens[args.id])
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError,
+            websocket.WebSocketException) as erro:
+        print(f"Falha de medição: {erro}", file=sys.stderr)
+        sys.exit(2)

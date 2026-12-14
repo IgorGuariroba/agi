@@ -50,6 +50,7 @@ criterion = { version = "0.8.2", default-features = false, features = [
 stats_alloc = "0.1.10"
 agi-daemon = { path = "../agi-daemon" }
 egui_kittest = { version = "0.33.3", default-features = false, features = [
+  "wgpu",
   "eframe",
 ] }
 tokio.workspace = true
@@ -64,3 +65,8 @@ ignored = ["wgpu"]
 [[bench]]
 name = "desempenho"
 harness = false
+
+# Adaptador de captura da bancada de paridade; os testes dele entram na suíte.
+[[example]]
+name = "paridade"
+test = true

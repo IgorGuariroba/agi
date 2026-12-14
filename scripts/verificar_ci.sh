@@ -33,6 +33,12 @@ RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps --workspace
 
 echo "==> Scripts Python e roadmap"
 python3 scripts/verificar_roadmap.py
+python_paridade=python3
+if [[ -x target/paridade/python/bin/python3 ]]; then
+    python_paridade=target/paridade/python/bin/python3
+fi
+"$python_paridade" scripts/verificar_paridade.py
+"$python_paridade" -m unittest scripts/test_paridade.py
 bash scripts/testar_checks_release.sh
 python3 -m unittest scripts/proxima_versao.py scripts/ui_wayland.py
 
@@ -52,7 +58,7 @@ if command -v markdownlint-cli2 >/dev/null 2>&1; then
     markdownlint-cli2
 fi
 if command -v lychee >/dev/null 2>&1; then
-    lychee --offline --no-progress --include-fragments '**/*.md'
+    lychee --offline --no-progress --include-fragments --exclude-path "(^|/)target/paridade/" '**/*.md'
 fi
 
 echo "==> Cobertura de linhas (mínimo 80%)"
