@@ -28,6 +28,10 @@ pub struct Iniciado {
 /// Ela só cobre o mesmo socket: contra um daemon antigo com outro
 /// `XDG_RUNTIME_DIR`, o diário segura o flock do próprio `legado` enquanto
 /// vive (ver [`Diario::abrir_importando`]).
+///
+/// # Errors
+///
+/// Falha ao obter a trava da instância, preparar o diário ou abrir o socket do daemon.
 pub async fn iniciar(
     sock: &Path,
     arquivo: &Path,

@@ -31,6 +31,8 @@ fn pendente(id: &str, ferramenta: &str, arquivo: &str) -> CorpoEvento {
 fn criar_harness() -> Harness<'static, AppUi<TransporteMemoria>> {
     let app = AppUi::new(TransporteMemoria::new(true), MapaAtalhos::default(), None);
     Harness::builder()
+        // O carregamento assíncrono de imagens pode coincidir com o foco de um campo.
+        .with_max_steps(8)
         .with_size(egui::vec2(1120.0, 720.0))
         .build_state(|ctx, app| app.desenhar(ctx), app)
 }

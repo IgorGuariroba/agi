@@ -46,6 +46,10 @@ impl Servidor {
     }
 
     /// Aceita conexões para sempre; cada uma roda em sua própria tarefa.
+    ///
+    /// # Errors
+    ///
+    /// Propaga o erro do ouvinte se não for possível aceitar uma nova conexão.
     pub async fn servir(self, ouvinte: UnixListener) -> io::Result<()> {
         loop {
             let (conexao, _) = ouvinte.accept().await?;

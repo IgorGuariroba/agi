@@ -46,6 +46,10 @@ impl Publicador {
     }
 
     /// Persiste e publica um evento.
+    ///
+    /// # Errors
+    ///
+    /// Propaga os erros de validação e gravação de [`Diario::anexar`].
     pub async fn anexar(
         &self,
         thread: ThreadId,
@@ -60,6 +64,10 @@ impl Publicador {
     }
 
     /// Decide uma aprovação; só a primeira decisão é persistida e publicada.
+    ///
+    /// # Errors
+    ///
+    /// Propaga os erros de aprovação e gravação de [`Diario::decidir`].
     pub async fn decidir(
         &self,
         comando: ComandoId,
@@ -81,6 +89,10 @@ impl Publicador {
 
     /// Histórico depois de `desde` (lido do SQLite) seguido dos eventos
     /// novos, sem lacuna nem duplicata.
+    ///
+    /// # Errors
+    ///
+    /// Falha se o diário não puder fornecer os eventos posteriores à sequência solicitada.
     pub async fn assinar(&self, desde: Sequencia) -> Result<Assinatura, ErroDiario> {
         self.assinar_com_intervalo(desde, async {}).await
     }
@@ -114,6 +126,10 @@ impl Publicador {
     }
 
     /// Histórico completo persistido, em ordem de sequência.
+    ///
+    /// # Errors
+    ///
+    /// Falha se não for possível ler ou decodificar o histórico do diário.
     pub async fn historico(&self) -> Result<Vec<Evento>, ErroDiario> {
         self.diario.lock().await.desde(Sequencia(0))
     }
@@ -137,6 +153,10 @@ impl Publicador {
 
     /// Guarda o id de sessão do CLI do Provedor na Thread, só para o
     /// `--resume` (ADR 0008).
+    ///
+    /// # Errors
+    ///
+    /// Falha se o diário não puder salvar a sessão do provedor para a thread.
     pub async fn guardar_sessao_cli(
         &self,
         thread: &ThreadId,
@@ -150,6 +170,10 @@ impl Publicador {
     }
 
     /// Guarda **Modelo** e **Esforço** do **Turno** que vai começar.
+    ///
+    /// # Errors
+    ///
+    /// Falha se o diário não puder salvar as opções do turno.
     pub async fn guardar_opcoes_turno(
         &self,
         thread: &ThreadId,
@@ -162,11 +186,19 @@ impl Publicador {
     }
 
     /// Opções do último **Turno** da Thread.
+    ///
+    /// # Errors
+    ///
+    /// Falha se o diário não puder consultar as opções do turno.
     pub async fn opcoes_turno(&self, thread: &ThreadId) -> Result<OpcoesTurno, ErroDiario> {
         self.diario.lock().await.opcoes_turno(thread)
     }
 
     /// Id de sessão do CLI do Provedor guardado para a Thread, se houver.
+    ///
+    /// # Errors
+    ///
+    /// Falha se o diário não puder consultar a sessão do provedor.
     pub async fn sessao_cli(
         &self,
         thread: &ThreadId,
@@ -176,6 +208,10 @@ impl Publicador {
     }
 
     /// Valida e persiste uma tentativa de edição de harness fora do diário de Eventos.
+    ///
+    /// # Errors
+    ///
+    /// Propaga os erros de validação e gravação de [`Diario::registrar_edicao_harness`].
     pub async fn registrar_edicao_harness(
         &self,
         registro: &EdicaoHarness,
@@ -185,6 +221,10 @@ impl Publicador {
 
     /// Lê uma página do histórico de edições de harness (ver
     /// [`Diario::edicoes_harness`]).
+    ///
+    /// # Errors
+    ///
+    /// Propaga os erros de filtro e consulta de [`Diario::edicoes_harness`].
     pub async fn edicoes_harness(
         &self,
         problema_id: Option<&str>,
@@ -242,6 +282,10 @@ impl Assinatura {
     /// sequência e reposta pelo diário. Se esse replay falha, devolve o erro:
     /// sem ler o diário não há como fechar a lacuna, e quem serve a UI fecha a
     /// conexão para ela reassinar a partir da última sequência que aplicou.
+    ///
+    /// # Errors
+    ///
+    /// Falha se o diário não puder repor os eventos ausentes em uma lacuna da assinatura.
     pub async fn proximo(&mut self) -> Result<Option<Evento>, ErroDiario> {
         loop {
             if let Some(ev) = self.fila.front() {

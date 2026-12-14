@@ -49,6 +49,10 @@ pub struct PacoteExtraido {
 /// Contrato de validação para executáveis extraídos antes de substituírem os atuais.
 pub trait ValidadorBinario: fmt::Debug + Send + Sync {
     /// Verifica se o arquivo em `caminho` é um executável válido para este ambiente.
+    ///
+    /// # Errors
+    ///
+    /// Falha se o binário não puder ser lido ou não atender aos requisitos do validador.
     fn validar(&self, caminho: &Path) -> Result<(), ErroAtualizacao>;
 }
 
@@ -118,6 +122,11 @@ impl ValidadorBinario for ValidadorExecutavel {
 
 /// Extrai um arquivo `.tar.gz` para `destino` recusando symlinks, hardlinks,
 /// travessia de diretórios, entradas fora da lista permitida e bombas gzip.
+///
+/// # Errors
+///
+/// Falha em caso de erro de leitura ou escrita, conteúdo inválido ou inseguro, limite
+/// excedido ou ausência de arquivos obrigatórios.
 pub fn extrair_pacote_seguro(
     arquivo_tar_gz: &Path,
     destino: &Path,

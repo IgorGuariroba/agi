@@ -70,6 +70,10 @@ fn split_harness_valido(split: &str) -> bool {
 }
 
 /// Valida os filtros opcionais de consulta do histórico de edições de harness.
+///
+/// # Errors
+///
+/// Falha se `problema_id` estiver presente e vazio ou se `split` for inválido.
 pub fn validar_filtro_harness(
     problema_id: Option<&str>,
     split: Option<&str>,
@@ -91,6 +95,11 @@ pub fn validar_filtro_harness(
 
 impl EdicaoHarness {
     /// Valida os limites do schema JSON e a data civil em UTC.
+    ///
+    /// # Errors
+    ///
+    /// Falha se um campo obrigatório estiver vazio ou se a decisão, o `split` ou a data UTC
+    /// forem inválidos.
     pub fn validar(&self) -> Result<(), ErroValidacaoHarness> {
         for (nome, valor) in [
             ("problema_id", &self.problema_id),
@@ -226,6 +235,10 @@ struct EnvelopeEntrada<T> {
 ///
 /// Devolve `Result` porque o serde não prova em tipo que a serialização é
 /// infalível; quem chama decide o que fazer em vez de o protocolo entrar em pânico.
+///
+/// # Errors
+///
+/// Falha se a mensagem não puder ser serializada em JSON.
 pub fn codificar<T: Mensagem>(mensagem: &T) -> Result<String, ErroProtocolo> {
     let envelope = EnvelopeSaida {
         v: VERSAO,
@@ -238,6 +251,10 @@ pub fn codificar<T: Mensagem>(mensagem: &T) -> Result<String, ErroProtocolo> {
 
 /// Decodifica uma linha. A versão é conferida antes do conteúdo, então uma
 /// linha de outra versão é recusada mesmo que `dados` tenha outro formato.
+///
+/// # Errors
+///
+/// Falha se a versão for incompatível ou se o JSON não representar a mensagem esperada.
 pub fn decodificar<T: Mensagem>(linha: &str) -> Result<T, ErroProtocolo> {
     let Cabecalho { v } = serde_json::from_str(linha)?;
     if v != VERSAO {

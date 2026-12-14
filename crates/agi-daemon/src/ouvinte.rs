@@ -58,6 +58,10 @@ impl Drop for GuardaSocket {
 
 /// Cria o diretório do socket com 0700 e pega a guarda de instância.
 /// Falha com `AddrInUse` se outra instância (antiga ou nova) a tem.
+///
+/// # Errors
+///
+/// Falha se não for possível preparar o diretório ou obter a trava exclusiva da instância.
 pub fn travar(caminho: &Path) -> io::Result<GuardaInstancia> {
     if let Some(dir) = caminho.parent() {
         std::fs::DirBuilder::new()
@@ -74,6 +78,10 @@ pub fn travar(caminho: &Path) -> io::Result<GuardaInstancia> {
 }
 
 /// Pega a guarda de instância ([`travar`]) e abre o socket ([`abrir_com`]).
+///
+/// # Errors
+///
+/// Falha se a instância já estiver em uso ou se não for possível preparar e abrir o socket.
 pub async fn abrir(caminho: &Path) -> io::Result<(UnixListener, GuardaSocket)> {
     abrir_com(travar(caminho)?).await
 }
@@ -86,6 +94,10 @@ pub async fn abrir(caminho: &Path) -> io::Result<(UnixListener, GuardaSocket)> {
 /// - socket que aceita conexão: outra instância viva (antiga) → `AddrInUse`;
 /// - socket que recusa conexão (`ECONNREFUSED`): órfão, é substituído;
 /// - outro erro de conexão, ou arquivo que não é socket: nada é removido.
+///
+/// # Errors
+///
+/// Falha se não for possível preparar o caminho ou associar o ouvinte ao socket.
 pub async fn abrir_com(instancia: GuardaInstancia) -> io::Result<(UnixListener, GuardaSocket)> {
     let caminho = instancia.socket.clone();
     let caminho = caminho.as_path();

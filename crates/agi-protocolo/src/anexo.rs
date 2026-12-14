@@ -43,6 +43,11 @@ fn formato(bytes: &[u8]) -> Option<&'static str> {
 }
 
 impl Anexo {
+    /// Identifica o formato e prepara os dados do anexo para envio.
+    ///
+    /// # Errors
+    ///
+    /// Falha se o nome, o tamanho ou o formato do arquivo for inválido.
     pub fn novo(nome: String, bytes: &[u8]) -> Result<Self, String> {
         let mime =
             formato(bytes).ok_or_else(|| format!("{nome}: formato de arquivo não suportado."))?;
@@ -78,6 +83,11 @@ fn validar(nome: &str, mime: &str, tamanho: usize) -> Result<(), String> {
 }
 
 /// Confere também os dados vindos do socket ou de uma fila restaurada.
+///
+/// # Errors
+///
+/// Falha se os anexos excederem os limites ou se houver nome, codificação ou tipo de
+/// conteúdo inválido.
 pub fn validar_anexos(anexos: &[Anexo]) -> Result<(), String> {
     if anexos.len() > MAX_ANEXOS {
         return Err("Máximo de 16 anexos.".into());
@@ -124,6 +134,10 @@ pub fn resumo(texto: &str, anexos: &[Anexo]) -> String {
 }
 
 /// Restrições dos formatos de entrada dos CLIs. O modelo pode impor outros limites.
+///
+/// # Errors
+///
+/// Falha se o pedido enviar PDF ao Codex ou áudio ao Claude.
 pub fn validar_agente(agente: Option<crate::Agente>, anexos: &[Anexo]) -> Result<(), String> {
     for a in anexos {
         if agente == Some(crate::Agente::Codex) && a.mime == "application/pdf" {

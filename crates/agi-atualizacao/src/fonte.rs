@@ -59,6 +59,10 @@ impl PoliticaUrl {
     }
 
     /// Valida a URL contra a política configurada.
+    ///
+    /// # Errors
+    ///
+    /// Falha se a URL for inválida ou violar a política de acesso da fonte.
     pub fn validar(&self, texto: &str) -> Result<Url, ErroAtualizacao> {
         let url =
             Url::parse(texto).map_err(|e| ErroAtualizacao::UrlInvalida(format!("{texto}: {e}")))?;
@@ -98,9 +102,18 @@ fn eh_loopback(host: &str) -> bool {
 /// Origem abstrata de metadados e download de releases (GitHub real, servidor local ou pasta).
 pub trait FonteReleases: fmt::Debug + Send + Sync {
     /// Lista os releases disponíveis na origem.
+    ///
+    /// # Errors
+    ///
+    /// Falha se a fonte não puder obter ou interpretar a lista de versões.
     fn listar_releases(&self) -> Result<Vec<ReleaseBruto>, ErroAtualizacao>;
 
     /// Baixa o arquivo de `url` para `destino` impondo o limite máximo de bytes.
+    ///
+    /// # Errors
+    ///
+    /// Falha se a URL for recusada, o limite de bytes for excedido ou a transferência ou
+    /// gravação falhar.
     fn baixar_arquivo(
         &self,
         url: &str,
@@ -109,6 +122,10 @@ pub trait FonteReleases: fmt::Debug + Send + Sync {
     ) -> Result<(), ErroAtualizacao>;
 
     /// Informa o percentual quando a fonte conhece o tamanho do pacote.
+    ///
+    /// # Errors
+    ///
+    /// Propaga os erros de download, inclusive violações do limite de bytes.
     fn baixar_com_progresso(
         &self,
         url: &str,
@@ -124,6 +141,11 @@ pub trait FonteReleases: fmt::Debug + Send + Sync {
 }
 
 /// Seleciona o release mais recente compatível com `canal` e compara com `versao_atual`.
+///
+/// # Errors
+///
+/// Falha se a versão atual for inválida ou a política rejeitar a URL do pacote ou do
+/// checksum de uma versão candidata.
 pub fn selecionar_release(
     versao_atual: &str,
     canal: Canal,
@@ -213,6 +235,11 @@ pub struct FonteGitHubCurl {
 
 impl FonteGitHubCurl {
     /// Cria uma fonte apontando para o repositório GitHub ou para `url_base` opcional.
+    ///
+    /// # Errors
+    ///
+    /// Falha se o repositório não seguir o formato `dono/nome` ou a URL base for inválida ou
+    /// proibida.
     pub fn new(
         repositorio: impl Into<String>,
         url_base: Option<String>,

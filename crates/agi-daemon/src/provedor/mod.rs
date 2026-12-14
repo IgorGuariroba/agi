@@ -140,6 +140,10 @@ pub trait Provedor: fmt::Debug + Send + Sync {
 
     /// Inicia um **Turno** no diretório do **Projeto** e devolve o par
     /// controle + fluxo de eventos.
+    ///
+    /// # Errors
+    ///
+    /// Falha se o provedor não conseguir iniciar o turno solicitado.
     fn iniciar_turno(&self, pedido: PedidoTurno) -> Result<Turno, ErroProvedor>;
 }
 
@@ -184,6 +188,11 @@ impl Turno {
     }
 
     /// Envia a decisão de uma **Aprovação pendente** ao **Provedor**.
+    ///
+    /// # Errors
+    ///
+    /// Falha se o turno tiver sido interrompido ou encerrado ou se o provedor rejeitar a
+    /// decisão.
     pub async fn decidir(
         &self,
         aprovacao: &AprovacaoId,
@@ -193,6 +202,10 @@ impl Turno {
     }
 
     /// Solicita a interrupção do **Turno** em andamento.
+    ///
+    /// # Errors
+    ///
+    /// Falha se o turno já tiver terminado ou se o provedor não conseguir interrompê-lo.
     pub async fn interromper(&self) -> Result<(), ErroProvedor> {
         self.controle.interromper().await
     }
@@ -210,6 +223,11 @@ pub struct ControleTurno {
 
 impl ControleTurno {
     /// Envia a decisão de uma **Aprovação pendente** ao **Provedor**.
+    ///
+    /// # Errors
+    ///
+    /// Falha se o turno tiver sido interrompido ou encerrado ou se o provedor rejeitar a
+    /// decisão.
     pub async fn decidir(
         &self,
         aprovacao: &AprovacaoId,
@@ -234,6 +252,10 @@ impl ControleTurno {
     }
 
     /// Solicita a interrupção do **Turno** em andamento (idempotente enquanto ativo).
+    ///
+    /// # Errors
+    ///
+    /// Falha se o turno já tiver terminado ou se o provedor não conseguir interrompê-lo.
     pub async fn interromper(&self) -> Result<(), ErroProvedor> {
         let (tx, rx) = oneshot::channel();
         *self.interrompido.lock().await = true;

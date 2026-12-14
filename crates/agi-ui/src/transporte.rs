@@ -32,6 +32,10 @@ pub enum MensagemTransporte {
 /// Contrato abstrato de comunicação com o daemon, permitindo testes sem socket.
 pub trait TransporteDaemon: fmt::Debug {
     /// Envia um [`Comando`] ao daemon.
+    ///
+    /// # Errors
+    ///
+    /// Falha se o transporte não puder aceitar o comando para envio ao daemon.
     fn enviar(&mut self, comando: Comando) -> Result<(), String>;
 
     /// Drena a próxima mensagem pendente vinda do daemon ou supervisor.

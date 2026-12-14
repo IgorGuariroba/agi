@@ -366,11 +366,22 @@ impl Turnos {
 
     /// Inicia um **Turno** na **Thread** com o texto do usuário, usando o id
     /// de sessão salvo (para `--resume`) se existir.
+    ///
+    /// # Errors
+    ///
+    /// Falha se a thread estiver ocupada ou se o diário ou o provedor impedir o início do
+    /// turno.
     pub async fn enviar_pedido(&self, thread: ThreadId, texto: String) -> Result<(), ErroTurno> {
         self.enviar_pedido_configurado(thread, texto, None, None)
             .await
     }
 
+    /// Envia o pedido com as opções de modelo e esforço do turno.
+    ///
+    /// # Errors
+    ///
+    /// Falha se a thread estiver ocupada ou se o diário ou o provedor impedir o início do
+    /// turno.
     pub async fn enviar_pedido_configurado(
         &self,
         thread: ThreadId,
@@ -399,6 +410,12 @@ impl Turnos {
         alvo
     }
 
+    /// Envia o pedido ao projeto e ao agente indicados pelo destino.
+    ///
+    /// # Errors
+    ///
+    /// Falha se a pasta estiver indisponível, a thread estiver ocupada ou o diário ou provedor
+    /// impedir o início do turno.
     pub async fn enviar_no_projeto(
         &self,
         thread: ThreadId,
@@ -627,6 +644,11 @@ impl Turnos {
     /// 0009) e devolve as **Threads** retomadas. Chamar na partida, antes de
     /// aceitar pedidos. Falhas são por **Thread**: uma retomada que falha
     /// encerra só aquele Turno.
+    ///
+    /// # Errors
+    ///
+    /// Falha ao ler o histórico. Erros de retomada individuais são registrados e as demais
+    /// threads continuam a ser processadas.
     pub async fn retomar_abertos(&self) -> Result<Vec<ThreadId>, ErroTurno> {
         let historico = self.publicador.historico().await?;
         let mut retomadas = Vec::new();
@@ -747,6 +769,11 @@ impl Turnos {
 
     /// Persiste a decisão no diário primeiro (ADR 0010) e, somente na primeira
     /// decisão registrada, encaminha ao **Provedor** ativo.
+    ///
+    /// # Errors
+    ///
+    /// Falha se não houver turno para a aprovação ou se não for possível registrar ou enviar a
+    /// decisão.
     pub async fn decidir(
         &self,
         comando: ComandoId,
@@ -775,6 +802,10 @@ impl Turnos {
     }
 
     /// Solicita a interrupção do **Turno** ativo na **Thread**.
+    ///
+    /// # Errors
+    ///
+    /// Falha se não houver turno ativo ou se o provedor não conseguir interrompê-lo.
     pub async fn interromper(&self, thread: &ThreadId) -> Result<(), ErroTurno> {
         let controle = {
             let mut g = travar(&self.estado);

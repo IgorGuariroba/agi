@@ -113,11 +113,19 @@ impl Drop for ControladorAtualizacaoUi {
 
 impl ControladorAtualizacaoUi {
     /// Cria o controlador usando o ambiente padrão (`Atualizador::padrao`).
+    ///
+    /// # Errors
+    ///
+    /// Falha ao criar o atualizador padrão ou consultar o estado inicial da instalação.
     pub fn padrao() -> Result<Self, ErroAtualizacao> {
         Self::new(Atualizador::padrao)
     }
 
     /// Cria o controlador com uma fábrica customizada de [`Atualizador`] (ideal para testes).
+    ///
+    /// # Errors
+    ///
+    /// Propaga os erros da fábrica e da consulta inicial ao estado da instalação.
     pub fn new(
         fabrica: impl Fn() -> Result<Atualizador, ErroAtualizacao> + Send + Sync + 'static,
     ) -> Result<Self, ErroAtualizacao> {
@@ -172,6 +180,10 @@ impl ControladorAtualizacaoUi {
     }
 
     /// Dispara consulta de releases em segundo plano no canal selecionado.
+    ///
+    /// # Errors
+    ///
+    /// Retorna `AtualizacaoEmAndamento` se outra tarefa estiver ativa.
     pub fn solicitar_verificacao(&self) -> Result<(), ErroAtualizacao> {
         self.iniciar_tarefa(|ctx| {
             ctx.atualizar_estado(|e| e.fase = FaseUiAtualizacao::Verificando);
@@ -193,6 +205,10 @@ impl ControladorAtualizacaoUi {
     }
 
     /// Altera o canal (`estavel` ou `alfa`) e imediatamente verifica atualizações nele.
+    ///
+    /// # Errors
+    ///
+    /// Retorna `AtualizacaoEmAndamento` se outra tarefa estiver ativa.
     pub fn solicitar_troca_canal(&self, canal: Canal) -> Result<(), ErroAtualizacao> {
         self.iniciar_tarefa(move |ctx| {
             ctx.atualizar_estado(|e| {
@@ -217,6 +233,10 @@ impl ControladorAtualizacaoUi {
     }
 
     /// Inicia "Atualizar e reiniciar": falha com erro se houver Turno ou aprovação pendente.
+    ///
+    /// # Errors
+    ///
+    /// Retorna `AtualizacaoEmAndamento` se outra tarefa estiver ativa.
     pub fn solicitar_atualizar_e_reiniciar(&self) -> Result<(), ErroAtualizacao> {
         self.iniciar_tarefa(|ctx| {
             let at = (ctx.fabrica)()?;
@@ -232,6 +252,10 @@ impl ControladorAtualizacaoUi {
 
     /// Inicia "Atualizar quando terminar": prepara em staging, aguarda Turnos/aprovações
     /// encerrarem no socket do daemon e aplica automaticamente UI + daemon.
+    ///
+    /// # Errors
+    ///
+    /// Retorna `AtualizacaoEmAndamento` se outra tarefa estiver ativa.
     pub fn solicitar_atualizar_quando_terminar(&self) -> Result<(), ErroAtualizacao> {
         let cancel_flag = Arc::new(AtomicBool::new(false));
         {
@@ -302,6 +326,11 @@ impl ControladorAtualizacaoUi {
     }
 
     /// Cancela eventual espera em "Atualizar quando terminar" e remove o staging pendente.
+    ///
+    /// # Errors
+    ///
+    /// Falha ao criar o atualizador, cancelar a pendência ou consultar o estado após o
+    /// cancelamento.
     pub fn cancelar_agendamento(&self) -> Result<bool, ErroAtualizacao> {
         if let Ok(g) = self.cancelar_espera.lock()
             && let Some(flag) = g.as_ref()
@@ -324,6 +353,10 @@ impl ControladorAtualizacaoUi {
     /// Inicia uma nova instância do `agi-ui` recém-instalado e devolve seu PID,
     /// permitindo que o `eframe`/`egui` feche sua janela Wayland/`wgpu`
     /// limpamente (ex.: `ViewportCommand::Close`) em seguida.
+    ///
+    /// # Errors
+    ///
+    /// Falha se não for possível criar o atualizador ou iniciar o novo processo da interface.
     pub fn iniciar_nova_ui(&self, args: &[OsString]) -> Result<u32, ErroAtualizacao> {
         let at = (self.fabrica)()?;
         iniciar_binario_desacoplado(&at.caminhos().bin_ui(), args)
@@ -490,6 +523,10 @@ fn aplicar_desfecho_no_estado(
 }
 
 /// Inicia `binario` em um processo independente e devolve seu PID.
+///
+/// # Errors
+///
+/// Falha se o sistema não conseguir iniciar o executável solicitado.
 pub fn iniciar_binario_desacoplado(
     binario: &Path,
     args: &[OsString],

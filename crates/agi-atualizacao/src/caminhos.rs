@@ -30,6 +30,11 @@ pub struct CaminhosInstalacao {
 
 impl CaminhosInstalacao {
     /// Constrói os caminhos seguindo o padrão XDG e overrides opcionais de ambiente.
+    ///
+    /// # Errors
+    ///
+    /// Falha se faltar um caminho absoluto para configuração, dados, estado ou binários e não
+    /// houver um `HOME` absoluto para derivá-lo.
     pub fn do_ambiente() -> Result<Self, ErroAtualizacao> {
         Self::de_variaveis(VariaveisAmbiente {
             home: env::var_os("HOME"),

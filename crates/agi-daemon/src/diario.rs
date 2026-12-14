@@ -386,6 +386,10 @@ impl From<ErroDecisao> for ErroDiario {
 
 impl Diario {
     /// Acrescenta uma tentativa validada e devolve sua ordem persistida.
+    ///
+    /// # Errors
+    ///
+    /// Falha se a edição for inválida ou não puder ser gravada no banco.
     pub fn registrar_edicao_harness(
         &mut self,
         registro: &EdicaoHarness,
@@ -404,6 +408,10 @@ impl Diario {
     /// Lê uma página do histórico em ordem persistida, depois da sequência
     /// `depois_de`. O `bool` diz se há mais. Sem `split`, só `evolve`: as
     /// observações `held-out` não podem orientar edições (ADR 0011).
+    ///
+    /// # Errors
+    ///
+    /// Falha se os filtros forem inválidos ou se a consulta ao banco falhar.
     pub fn edicoes_harness(
         &self,
         problema_id: Option<&str>,
@@ -446,6 +454,10 @@ impl Diario {
     }
 
     /// Diário num SQLite só em memória (testes; nada sobrevive ao processo).
+    ///
+    /// # Errors
+    ///
+    /// Falha se o SQLite não conseguir criar ou inicializar o banco em memória.
     pub fn em_memoria() -> Result<Self, ErroDiario> {
         let banco = Connection::open_in_memory()?;
         Self::carregar(banco, None)
@@ -455,6 +467,10 @@ impl Diario {
     /// sequência e estado das aprovações. Falha com [`ErroDiario::EmUso`] se
     /// outra instância já o tem aberto, e com [`ErroDiario::Corrompido`] se
     /// um evento gravado for ilegível ou estiver fora de sequência.
+    ///
+    /// # Errors
+    ///
+    /// Falha ao abrir ou migrar o banco ou ao reconstruir o estado a partir dos eventos.
     pub fn abrir(caminho: &Path) -> Result<Self, ErroDiario> {
         Self::abrir_com(caminho, None)
     }
@@ -475,6 +491,10 @@ impl Diario {
     /// antigo toma esse flock antes de gravar e, sem ele, encerra sem gravar.
     /// Exige também a guarda de instância, que quem chama mantém até
     /// encerrar.
+    ///
+    /// # Errors
+    ///
+    /// Falha ao abrir o banco, importar o diário legado ou reconstruir o estado dos eventos.
     pub fn abrir_importando(
         caminho: &Path,
         legado: &Path,
@@ -585,6 +605,10 @@ impl Diario {
     }
 
     /// Anexa um evento com a próxima sequência (a primeira é 1).
+    ///
+    /// # Errors
+    ///
+    /// Falha se o evento violar as regras de aprovação ou não puder ser gravado no diário.
     pub fn anexar(
         &mut self,
         thread: ThreadId,
@@ -681,6 +705,10 @@ impl Diario {
     /// memória ([`Diario::ultima`]). Uma linha que o `INSERT` persistiu mas
     /// que a gravação devolveu como [`ErroDiario::Indeterminado`] fica de fora
     /// até a reabertura reconciliar pelo banco.
+    ///
+    /// # Errors
+    ///
+    /// Falha se não for possível ler ou decodificar os eventos após a sequência indicada.
     pub fn desde(&self, seq: Sequencia) -> Result<Vec<Evento>, ErroDiario> {
         #[cfg(test)]
         if self.falhar_leitura {
@@ -692,6 +720,11 @@ impl Diario {
 
     /// Registra a decisão de uma aprovação. Só a primeira vale (ADR 0010):
     /// as seguintes, com qualquer comando ou decisão, são [`Resultado::Repetida`].
+    ///
+    /// # Errors
+    ///
+    /// Falha se a aprovação for desconhecida ou estiver cancelada ou se a gravação da decisão
+    /// falhar.
     pub fn decidir(
         &mut self,
         comando: ComandoId,
@@ -746,6 +779,10 @@ impl Diario {
     /// anterior desse mesmo Provedor. Serve só para o `--resume`; o histórico
     /// continua nos eventos. Recusado com [`ErroDiario::Indeterminado`]
     /// enquanto o diário estiver travado por uma gravação indeterminada.
+    ///
+    /// # Errors
+    ///
+    /// Falha se o banco não puder salvar a sessão do provedor para a thread.
     pub fn guardar_sessao_cli(
         &mut self,
         thread: &ThreadId,
@@ -763,6 +800,10 @@ impl Diario {
 
     /// Guarda **Modelo** e **Esforço** do **Turno** que vai começar na Thread,
     /// substituindo os do anterior. Só a retomada os lê.
+    ///
+    /// # Errors
+    ///
+    /// Falha se o banco não puder gravar as opções do turno.
     pub fn guardar_opcoes_turno(
         &mut self,
         thread: &ThreadId,
@@ -779,6 +820,10 @@ impl Diario {
     }
 
     /// Opções do último Turno da Thread; padrão se nenhuma foi guardada.
+    ///
+    /// # Errors
+    ///
+    /// Falha ao consultar as opções no banco. Uma thread sem opções usa os valores padrão.
     pub fn opcoes_turno(&self, thread: &ThreadId) -> Result<OpcoesTurno, ErroDiario> {
         let linha: Option<(Option<String>, Option<String>)> = self
             .banco
@@ -797,6 +842,10 @@ impl Diario {
     }
 
     /// Id de sessão do CLI do Provedor guardado para a Thread, se houver.
+    ///
+    /// # Errors
+    ///
+    /// Falha ao consultar a sessão no banco. A ausência de sessão produz `Ok(None)`.
     pub fn sessao_cli(
         &self,
         thread: &ThreadId,
