@@ -113,7 +113,7 @@ pub fn rotulo(r: &egui::Response, nome: &str) {
 
 pub fn coluna(ui: &mut Ui, conteudo: impl FnOnce(&mut Ui)) {
     let mut area = ui.available_rect_before_wrap();
-    let margem = ((area.width() - 960.) / 2.).max(0.);
+    let margem = ((area.width() - 1152.) / 2.).max(0.);
     area.min.x += margem;
     area.max.x -= margem;
     ui.scope_builder(egui::UiBuilder::new().max_rect(area), conteudo);
@@ -140,7 +140,7 @@ pub fn resposta(ui: &mut Ui, texto: &str) {
     {
         let (antes, bloco) = restante.split_at(inicio);
         if !antes.trim().is_empty() {
-            ui.label(antes.trim_end());
+            super::midia::texto(ui, antes.trim_end());
         }
         let Some((linguagem, corpo)) = bloco[3..].split_once('\n') else {
             ui.label(bloco);
@@ -170,6 +170,6 @@ pub fn resposta(ui: &mut Ui, texto: &str) {
         restante = depois.trim_start_matches('\n');
     }
     if !restante.is_empty() {
-        ui.label(restante);
+        super::midia::texto(ui, restante);
     }
 }

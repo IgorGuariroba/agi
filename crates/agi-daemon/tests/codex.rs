@@ -196,6 +196,11 @@ while True:
 async fn testar_decisao(tipo: &str, decisao: Decisao, esperado: &str) {
     let dir = DirTemp::novo();
     let respostas = dir.caminho("respostas.jsonl");
+    let metodo = if tipo == "requestUserInput" {
+        "item/tool/requestUserInput".to_owned()
+    } else {
+        format!("item/{tipo}/requestApproval")
+    };
     let script = app_server_falso(
         &dir,
         "codex-approval",
@@ -208,7 +213,7 @@ while True:
     if msg.get("method") == "thread/start": emit({{"id":msg["id"],"result":{{"thread":{{"id":"thread-a"}}}}}})
     elif msg.get("method") == "turn/start":
         emit({{"id":msg["id"],"result":{{"turn":{{"id":"t-a"}}}}}})
-        emit({{"id":"request-1","method":"item/{tipo}/requestApproval","params":{{"threadId":"thread-a","turnId":"t-a","itemId":"cmd-1","command":["echo","hi"],"cwd":"/tmp"}}}})
+        emit({{"id":"request-1","method":"{metodo}","params":{{"questions":[{{"id":"cor","question":"Cor?"}},{{"id":"ritmo","question":"Ritmo?"}}],"threadId":"thread-a","turnId":"t-a","itemId":"cmd-1","command":["echo","hi"],"cwd":"/tmp"}}}})
         answer = read()
         with open({respostas:?}, "w") as f: f.write(json.dumps(answer)+"\n")
         emit({{"method":"turn/completed","params":{{"threadId":"thread-a","turn":{{"id":"t-a","status":"completed"}}}}}})
@@ -249,7 +254,30 @@ while True:
     );
     let respostas = jsonl(&respostas);
     assert_eq!(respostas[0]["id"], "request-1");
-    assert_eq!(respostas[0]["result"]["decision"], esperado);
+    if tipo == "requestUserInput" {
+        assert_eq!(
+            respostas[0]["result"],
+            serde_json::json!({"answers":{"cor":{"answers":["Azul"]},"ritmo":{"answers":["Moderado"]}}})
+        );
+    } else {
+        assert_eq!(respostas[0]["result"]["decision"], esperado);
+    }
+}
+
+#[tokio::test]
+async fn responde_perguntas_por_id() {
+    testar_decisao(
+        "requestUserInput",
+        Decisao::Responder(
+            [
+                ("cor".into(), "Azul".into()),
+                ("ritmo".into(), "Moderado".into()),
+            ]
+            .into(),
+        ),
+        "",
+    )
+    .await;
 }
 
 #[tokio::test]

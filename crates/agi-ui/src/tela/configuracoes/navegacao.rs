@@ -54,6 +54,8 @@ const GRUPOS: &[(&str, &[(Icone, &str)])] = &[
 const BUSCA: &[(&str, &str)] = &[
     ("Modelo padrão", "Threads"),
     ("Modelo alternativo", "Threads"),
+    ("Modelo de geração de texto", "Threads"),
+    ("Sugerir próximo prompt", "Threads"),
     ("Permissões", "Threads"),
     ("Adicionar projeto começa em", "Threads"),
     ("Notificações de threads", "Geral"),

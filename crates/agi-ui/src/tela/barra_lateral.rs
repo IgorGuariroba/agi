@@ -115,6 +115,7 @@ struct ResumoCartao {
     situacao: SituacaoThread,
     limitada: bool,
     pendentes: usize,
+    pergunta: bool,
     agente: Option<Agente>,
     ultima_atividade_unix_s: u64,
     turno_iniciado_unix_s: Option<u64>,
@@ -1365,6 +1366,9 @@ fn montar_resumo(estado: &EstadoApp, t: &EstadoThread, agora_s: u64) -> ResumoCa
                     .is_none_or(|(ate, _)| *ate > agora_s)
         }),
         pendentes: t.total_aprovacoes_pendentes(),
+        pergunta: t
+            .aprovacao_pendente_ativa()
+            .is_some_and(|a| a.ferramenta == "requestUserInput"),
         agente: t.agente,
         ultima_atividade_unix_s: t.ultima_atividade_unix_s,
         turno_iniciado_unix_s: t.turno_iniciado_unix_s,
@@ -1531,7 +1535,9 @@ fn desenhar_status_cartao(ui: &mut egui::Ui, cartao: &ResumoCartao, agora_s: u64
             desenhar_anel_trabalhando(ui, ui.visuals().hyperlink_color, agora_s);
         }
         SituacaoThread::AguardandoAprovacao => {
-            let texto = if cartao.pendentes > 1 {
+            let texto = if cartao.pergunta {
+                "Resposta".into()
+            } else if cartao.pendentes > 1 {
                 format!("Aprovação ({})", cartao.pendentes)
             } else {
                 "Aprovação".into()

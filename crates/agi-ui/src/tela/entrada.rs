@@ -234,6 +234,13 @@ impl Entrada {
         Tarefa::receber(&mut self.seletor, app, anexar);
         Tarefa::receber(&mut self.transcricao, app, |app, id, texto| {
             if let Some(t) = app.threads.get_mut(id) {
+                if let Some(a) = t
+                    .aprovacao_pendente_ativa()
+                    .filter(|a| a.ferramenta == "requestUserInput")
+                    && super::perguntas::ditado(ctx, a, &texto)
+                {
+                    return;
+                }
                 if !t.rascunho.is_empty() && !t.rascunho.ends_with(char::is_whitespace) {
                     t.rascunho.push(' ');
                 }
@@ -328,8 +335,10 @@ pub fn listar(ui: &mut egui::Ui, app: &mut EstadoApp) {
                 for (i, p) in t.anexos.iter().enumerate() {
                     egui::Frame::group(ui.style()).show(ui, |ui| {
                         let nome = p.file_name().unwrap_or_default().to_string_lossy();
-                        ui.label(nome.as_ref())
-                            .on_hover_text(p.display().to_string());
+                        if !super::midia::miniatura(ui, p, 62.) {
+                            ui.label(nome.as_ref())
+                                .on_hover_text(p.display().to_string());
+                        }
                         if Icone::Limpar
                             .botao(ui, &format!("Remover {nome}"))
                             .clicked()

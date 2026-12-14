@@ -364,6 +364,42 @@ impl Painel {
                 },
             );
         });
+        grupo(ui, "Geração de texto", |ui| {
+            let mut modelo = padroes.gerador.clone();
+            if linha(
+                ui,
+                "Modelo de geração de texto",
+                "Modelo usado para sugerir a próxima mensagem.",
+                ajustes.gerador.is_some(),
+                |ui| seletor.configurar(ui, "Modelo de geração de texto", &mut modelo),
+            ) {
+                ajustes.gerador = None;
+            } else if modelo != padroes.gerador {
+                ajustes.gerador = Some(modelo);
+            }
+            ui.separator();
+            let mut ativar = padroes.sugerir;
+            if linha(
+                ui,
+                "Sugerir próximo prompt",
+                "Mostra uma sugestão no editor vazio. Tab aceita sem enviar. Cada sugestão envia parte do último pedido e da resposta ao modelo escolhido em uma requisição extra.",
+                ajustes.sugerir.is_some(),
+                |ui| {
+                    ui.toggle_value(
+                        &mut ativar,
+                        if padroes.sugerir {
+                            "Ativado"
+                        } else {
+                            "Desativado"
+                        },
+                    );
+                },
+            ) {
+                ajustes.sugerir = None;
+            } else if ativar != padroes.sugerir {
+                ajustes.sugerir = Some(ativar);
+            }
+        });
         if ajustes != antes {
             app.preferencias.salvar(ajustes);
             app.atualizar_nova_thread();

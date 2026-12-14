@@ -28,6 +28,8 @@ pub(crate) struct Ajustes {
     pub escopo: Escopo,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub atalhos: BTreeMap<AcaoAtalho, String>,
+    pub gerador: Option<Escolha>,
+    pub sugerir: Option<bool>,
     pub principal: Option<Escolha>,
     pub alternativo: Option<Escolha>,
     pub permissao: Option<Permissao>,
@@ -36,6 +38,8 @@ pub(crate) struct Ajustes {
 
 #[derive(Clone, Debug)]
 pub(crate) struct Padroes {
+    pub gerador: Escolha,
+    pub sugerir: bool,
     pub principal: Escolha,
     pub alternativo: Escolha,
     pub permissao: Permissao,
@@ -46,6 +50,12 @@ pub(crate) struct Padroes {
 impl Default for Padroes {
     fn default() -> Self {
         Self {
+            gerador: Escolha {
+                agente: Agente::Codex,
+                modelo: "gpt-6-luna".into(),
+                esforco: Esforco::Low,
+            },
+            sugerir: false,
             principal: Escolha {
                 agente: Agente::Claude,
                 modelo: "haiku".into(),
@@ -113,6 +123,12 @@ impl Preferencias {
                     || (ambiente && e.ambiente != escopo.ambiente)
                 {
                     continue;
+                }
+                if let Some(v) = &regra.gerador {
+                    padroes.gerador.clone_from(v);
+                }
+                if let Some(v) = regra.sugerir {
+                    padroes.sugerir = v;
                 }
                 padroes.atalhos.extend(regra.atalhos.clone());
                 if let Some(v) = &regra.principal {
@@ -214,7 +230,9 @@ impl Preferencias {
     pub fn salvar(&mut self, ajustes: Ajustes) {
         let mut regras = self.regras.clone();
         regras.retain(|r| r.escopo != ajustes.escopo);
-        if ajustes.principal.is_some()
+        if ajustes.gerador.is_some()
+            || ajustes.sugerir.is_some()
+            || ajustes.principal.is_some()
             || ajustes.alternativo.is_some()
             || ajustes.permissao.is_some()
             || ajustes.pasta.is_some()

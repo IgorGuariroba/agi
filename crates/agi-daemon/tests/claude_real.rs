@@ -69,7 +69,7 @@ async fn dirigir(turno: &mut Turno, decisao: Decisao) -> (Vec<EventoProvedor>, V
         } = &ev
         {
             ferramentas.push(ferramenta.clone());
-            decidir(turno, aprovacao, decisao).await;
+            decidir(turno, aprovacao, decisao.clone()).await;
         }
         eventos.push(ev);
     }

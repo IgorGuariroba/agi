@@ -154,7 +154,8 @@ pub enum EstadoTurno {
 pub struct TurnoUi {
     destino: Option<agi_protocolo::Destino>,
     esforco: Option<agi_protocolo::Esforco>,
-    inicio_unix_s: Option<u64>,
+    pub(crate) inicio_unix_s: Option<u64>,
+    pub(crate) duracao_s: Option<u64>,
     pub(crate) renovacao: Option<(u64, String)>,
     pub modelo: Option<String>,
     pub uso: Option<(u64, u64)>,
@@ -164,6 +165,7 @@ pub struct TurnoUi {
     pub agente: Option<agi_protocolo::Agente>,
     pub numero: u64,
     pub pedido: Option<String>,
+    pub(crate) anexos: Vec<agi_protocolo::Anexo>,
     pub resposta: String,
     pub aprovacoes: Vec<AprovacaoUi>,
     pub estado: EstadoTurno,
@@ -351,16 +353,27 @@ pub struct EstadoThread {
 
 impl EstadoThread {
     /// Associa o envio em voo ao **Turno** que será criado em seguida.
-    fn atribuir_envio(&mut self) {
+    fn atribuir_envio(&mut self) -> Vec<agi_protocolo::Anexo> {
         const RECENTES: usize = 16;
+        let mut enviados = Vec::new();
         self.retomar_em = None;
         if let Some(comando) = self.envio.take() {
+            if let Comando::EnviarMultimodal { anexos, .. } = &comando {
+                enviados.clone_from(anexos);
+            }
             self.envios_atribuidos
                 .push_back((comando, self.turnos.len()));
             if self.envios_atribuidos.len() > RECENTES {
                 self.envios_atribuidos.pop_front();
             }
         }
+        enviados
+    }
+
+    fn duracao_local(&self) -> Option<u64> {
+        let inicio = self.turno_iniciado_unix_s?;
+        self.turno_local()
+            .then(|| agora_unix_s().saturating_sub(inicio))
     }
 
     pub(crate) fn turno_local(&self) -> bool {
@@ -1280,7 +1293,7 @@ impl EstadoApp {
             self.associar_thread_projeto(id, projeto);
         }
         if let Some(t) = self.threads.get_mut(id) {
-            t.atribuir_envio();
+            let anexos = t.atribuir_envio();
             let local = t.pedidos_aguardando_inicio.pop_front();
             let agente = dados.as_ref().and_then(|(d, _)| d.agente);
             if dados.is_some() {
@@ -1293,9 +1306,11 @@ impl EstadoApp {
             }
             t.turno_iniciado_unix_s = Some(agora_unix_s());
             t.turnos.push(TurnoUi {
+                anexos,
                 esforco,
                 destino: dados.as_ref().map(|(d, _)| d.clone()),
                 inicio_unix_s,
+                duracao_s: None,
                 renovacao: None,
                 modelo,
                 uso: None,
@@ -1328,7 +1343,7 @@ impl EstadoApp {
         let decisao_enviada = self
             .decisoes_em_voo
             .get(&aprovacao.0)
-            .map(|(_, cmd, dec)| (cmd.clone(), *dec));
+            .map(|(_, cmd, dec)| (cmd.clone(), dec.clone()));
         if let Some(t) = self.threads.get_mut(thread_id) {
             let turno = turno_ativo_ou_novo(t);
             turno.aprovacoes.push(AprovacaoUi {
@@ -1443,7 +1458,9 @@ impl EstadoApp {
             }
             CorpoEvento::TurnoConcluido => {
                 if let Some(t) = self.threads.get_mut(&thread_id) {
+                    let duracao = t.duracao_local();
                     let turno = turno_ativo_ou_novo(t);
+                    turno.duracao_s = duracao;
                     turno.estado = EstadoTurno::Concluido;
                     t.turno_iniciado_unix_s = None;
                 }
@@ -1547,6 +1564,7 @@ impl EstadoApp {
             // O Turno que começou era de outro cliente ou de uma retomada.
             if let Some(turno) = t.turnos.get_mut(turno) {
                 turno.pedido = None;
+                turno.anexos.clear();
             }
             c
         } else {
@@ -1694,12 +1712,12 @@ impl EstadoApp {
             && let Some(aprov) = buscar_aprovacao_mut(t, aprovacao)
         {
             aprov.estado = EstadoAprovacao::Pendente {
-                decisao_enviada: Some((comando.clone(), decisao)),
+                decisao_enviada: Some((comando.clone(), decisao.clone())),
             };
         }
         self.decisoes_em_voo.insert(
             aprovacao.0.clone(),
-            (aprovacao.clone(), comando.clone(), decisao),
+            (aprovacao.clone(), comando.clone(), decisao.clone()),
         );
         Some(Comando::Decidir {
             comando,
@@ -1717,7 +1735,7 @@ impl EstadoApp {
             .map(|(aprovacao, comando, decisao)| Comando::Decidir {
                 comando: comando.clone(),
                 aprovacao: aprovacao.clone(),
-                decisao: *decisao,
+                decisao: decisao.clone(),
             })
             .collect()
     }
@@ -1815,13 +1833,15 @@ fn turno_ativo_ou_novo(thread: &mut EstadoThread) -> &mut TurnoUi {
         .last()
         .is_some_and(|t| matches!(t.estado, EstadoTurno::EmAndamento { .. }));
     if precisa_novo {
-        thread.atribuir_envio();
+        let anexos = thread.atribuir_envio();
         let pedido = thread.pedidos_aguardando_inicio.pop_front();
         let numero = thread.turnos.len() as u64 + 1;
         thread.turnos.push(TurnoUi {
+            anexos,
             destino: None,
             esforco: None,
             inicio_unix_s: None,
+            duracao_s: None,
             renovacao: None,
             modelo: None,
             uso: None,

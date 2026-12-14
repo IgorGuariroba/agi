@@ -429,11 +429,12 @@ pub enum Comando {
     },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Decisao {
     Aprovar,
     Recusar,
+    Responder(std::collections::BTreeMap<String, String>),
 }
 
 /// daemon → UI. Sempre persistido antes de publicado.

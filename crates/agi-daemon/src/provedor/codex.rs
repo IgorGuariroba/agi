@@ -92,6 +92,7 @@ impl Provedor for Codex {
 }
 
 struct Pendente {
+    pergunta: bool,
     rpc: Value,
     estado: Estado,
 }
@@ -377,14 +378,26 @@ impl Ator {
                 == self.turno.as_deref()
     }
     async fn server_request(&mut self, id: Value, method: &str, params: Value) {
-        if self.interrompido || !self.do_turno(&params) || !rpc::eh_pedido_aprovacao(method) {
+        let pergunta = method == "item/tool/requestUserInput"
+            && params["questions"].as_array().is_some_and(|qs| {
+                !qs.is_empty()
+                    && qs.iter().all(|q| {
+                        q["id"].is_string() && q["question"].is_string() && q["isSecret"] != true
+                    })
+            });
+        if self.interrompido
+            || !self.do_turno(&params)
+            || !(pergunta || rpc::eh_pedido_aprovacao(method))
+        {
             let _ = self
                 .write(rpc::erro(id, -32601, "pedido não suportado"))
                 .await;
             return;
         }
         let approval = gerar_aprovacao_id(ID);
-        let (tool, input) = if method == "item/commandExecution/requestApproval" {
+        let (tool, input) = if pergunta {
+            ("requestUserInput", params)
+        } else if method == "item/commandExecution/requestApproval" {
             ("commandExecution", params)
         } else {
             ("fileChange", params)
@@ -392,6 +405,7 @@ impl Ator {
         self.pendentes.insert(
             approval.clone(),
             Pendente {
+                pergunta,
                 rpc: id,
                 estado: Estado::Pendente,
             },
@@ -423,10 +437,18 @@ impl Ator {
             return Err(ErroProvedor::AprovacaoCancelada);
         }
         let rpc = p.rpc.clone();
-        let accept = decision == Decisao::Aprovar;
-        self.write(rpc::resposta_aprovacao(rpc, accept))
-            .await
-            .map_err(ErroProvedor::Escrita)?;
+        let mensagem = if p.pergunta {
+            let mut answers = serde_json::Map::new();
+            if let Decisao::Responder(respostas) = decision {
+                for (id, texto) in respostas {
+                    answers.insert(id, json!({"answers":[texto]}));
+                }
+            }
+            rpc::resposta(rpc, json!({"answers":answers}))
+        } else {
+            rpc::resposta_aprovacao(rpc, decision == Decisao::Aprovar)
+        };
+        self.write(mensagem).await.map_err(ErroProvedor::Escrita)?;
         if let Some(p) = self.pendentes.get_mut(id) {
             p.estado = Estado::Decidida;
         }

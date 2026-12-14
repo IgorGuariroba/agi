@@ -1,6 +1,6 @@
 //! Ferramentas laterais. Uma aba por ferramenta, com estado independente.
 mod arquivos;
-mod navegador;
+pub(super) mod navegador;
 pub(super) mod terminais;
 mod terminal;
 use super::{AppUi, Icone, TransporteDaemon, visual};
@@ -288,6 +288,16 @@ impl<T: TransporteDaemon> AppUi<T> {
                 }
                 super::desenhar_fila(ui, t);
             });
+        if let Some(a) = t
+            .aprovacao_pendente_ativa()
+            .filter(|a| a.ferramenta == "requestUserInput")
+        {
+            let id = a.id.clone();
+            if let Some(d) = super::perguntas::formulario(ui, a, conectado, |_, _| {}) {
+                self.enviar_decisao(&id, d);
+            }
+            return;
+        }
         ui.add(
             egui::TextEdit::multiline(&mut t.rascunho)
                 .desired_width(f32::INFINITY)

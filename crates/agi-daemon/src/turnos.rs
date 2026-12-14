@@ -763,7 +763,10 @@ impl Turnos {
             };
         };
         let envio = controle.reservar_decisao().await?;
-        let resultado = self.publicador.decidir(comando, aprovacao, decisao).await?;
+        let resultado = self
+            .publicador
+            .decidir(comando, aprovacao, decisao.clone())
+            .await?;
         if matches!(resultado, Resultado::Registrada(_)) {
             travar(&self.estado).aprovacoes.remove(aprovacao);
             envio.enviar(aprovacao, decisao).await?;

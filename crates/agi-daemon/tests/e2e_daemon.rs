@@ -581,7 +581,7 @@ fn verificar_efeito_decisao(
     req_id: &str,
     arquivo: &str,
     conteudo: &str,
-    decisao_vencedora: Decisao,
+    decisao_vencedora: &Decisao,
 ) {
     let reg = ler_linhas_json(respostas);
     assert_eq!(reg.len(), 1, "CLI não pode receber duas decisões: {reg:?}");
@@ -589,6 +589,7 @@ fn verificar_efeito_decisao(
     let resp_cli = &reg[0]["response"]["response"];
     let alvo = amb.projeto().join(arquivo);
     match decisao_vencedora {
+        Decisao::Responder(_) => panic!("esperava decisão de permissão"),
         Decisao::Aprovar => {
             assert_eq!(resp_cli["behavior"], "allow");
             assert_eq!(
@@ -664,7 +665,7 @@ async fn duas_conexoes_concorrentes_decidindo_mesma_aprovacao_registram_uma_unic
             aprovacao,
             comando,
             decisao,
-        } if aprovacao == &apr => match (comando.0.as_str(), *decisao) {
+        } if aprovacao == &apr => match (comando.0.as_str(), decisao.clone()) {
             ("cmd-a", Decisao::Aprovar) => Decisao::Aprovar,
             ("cmd-b", Decisao::Recusar) => Decisao::Recusar,
             outro => panic!("decisão vencedora inesperada: {outro:?}"),
@@ -694,7 +695,7 @@ async fn duas_conexoes_concorrentes_decidindo_mesma_aprovacao_registram_uma_unic
         "req-corrida-1",
         "aprovado.txt",
         "ganhou",
-        decisao_vencedora,
+        &decisao_vencedora,
     );
     let eventos_db = amb.ler_eventos_sqlite();
     assert_eq!(eventos_db.len(), 5);
@@ -783,7 +784,7 @@ async fn aprovar_em_uma_conexao_cria_arquivo_e_segunda_conexao_recusando_depois_
         "req-aprovar-1",
         "criado_e2e.txt",
         "ok aprovado",
-        Decisao::Aprovar,
+        &Decisao::Aprovar,
     );
     let eventos_db = amb.ler_eventos_sqlite();
     assert_eq!(eventos_db.len(), 5);
@@ -880,7 +881,7 @@ emit({"type": "assistant", "message": {"content": [{"type": "text", "text": "Pos
         "req-recusa-1",
         "segredo.txt",
         "proibido",
-        Decisao::Recusar,
+        &Decisao::Recusar,
     );
     assert!(
         std::fs::read_dir(amb.projeto())

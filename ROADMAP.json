@@ -61,7 +61,8 @@
         { "id": "M2.12", "titulo": "Painel de superfícies com abas ao lado da conversa", "status": "em_andamento" },
         { "id": "M2.13", "titulo": "Compositor de chat com seletor de modelo e esforço", "status": "em_andamento" },
         { "id": "M2.14", "titulo": "Configurações de novas Threads por Projeto e ambiente, com modelo alternativo por limite de uso", "status": "em_andamento" },
-        { "id": "M2.15", "titulo": "Configurações gerais do dispositivo e navegação por categorias", "status": "em_andamento" }
+        { "id": "M2.15", "titulo": "Configurações gerais do dispositivo e navegação por categorias", "status": "em_andamento" },
+        { "id": "M2.16", "titulo": "Threads com perguntas interativas, mídia e artefatos", "status": "em_andamento" }
       ]
     },
     {

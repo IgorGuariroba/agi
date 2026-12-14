@@ -99,7 +99,7 @@ impl Navegador {
             self.canal = None;
         }
     }
-    pub(super) fn desenhar(&mut self, ui: &mut Ui) {
+    fn receber(&mut self, ui: &mut Ui) {
         if let Some(res) = self.canal.as_ref().and_then(|(_, rx)| rx.try_recv().ok()) {
             self.ocupado = false;
             self.erro = None;
@@ -115,6 +115,9 @@ impl Navegador {
                 Err(e) => self.erro = Some(e),
             }
         }
+    }
+    pub(super) fn desenhar(&mut self, ui: &mut Ui) {
+        self.receber(ui);
         let mut acao = None;
         ui.add_enabled_ui(!self.ocupado, |ui| {
             ui.horizontal(|ui| {
@@ -180,4 +183,99 @@ impl Navegador {
             ui.weak(e);
         }
     }
+}
+
+pub(in crate::tela) fn artefato(ui: &mut Ui, p: &std::path::Path) {
+    type Sessao = std::sync::Arc<std::sync::Mutex<Navegador>>;
+    let id = ui.make_persistent_id(("artefato", p));
+    let mut sessao = ui.data(|d| d.get_temp::<Sessao>(id));
+    let nome = p.file_name().unwrap_or_default().to_string_lossy();
+    if ui
+        .button(format!(
+            "{} · {nome}",
+            if sessao.is_some() {
+                "Fechar prévia"
+            } else {
+                "Visualizar HTML"
+            }
+        ))
+        .clicked()
+    {
+        if sessao.is_some() {
+            ui.data_mut(|d| d.remove::<Sessao>(id));
+            return;
+        }
+        let Some(html) = crate::tela::midia::ler(p).and_then(|b| String::from_utf8(b).ok()) else {
+            ui.weak("Artefato indisponível");
+            return;
+        };
+        let mut navegador = Navegador::default();
+        let imagens = imagens_locais(p, &html);
+        navegador.enviar(ui, json!({"html":html,"imagens":imagens}));
+        let novo = std::sync::Arc::new(std::sync::Mutex::new(navegador));
+        ui.data_mut(|d| d.insert_temp(id, novo.clone()));
+        sessao = Some(novo);
+    }
+    if let Some(s) = sessao
+        && let Ok(mut n) = s.lock()
+    {
+        n.receber(ui);
+        if let Some(img) = &n.imagem {
+            let escala = (ui.available_width() / 800.).min(1.);
+            let r = ui.add(
+                egui::Image::new(img)
+                    .fit_to_exact_size(img.size_vec2() * escala)
+                    .sense(egui::Sense::click()),
+            );
+            if !n.ocupado
+                && r.clicked()
+                && let Some(pos) = r.interact_pointer_pos()
+            {
+                let ponto = (pos - r.rect.min) / escala;
+                n.enviar(ui, json!({"x":ponto.x,"y":ponto.y}));
+            }
+        }
+        if n.ocupado {
+            ui.weak("Carregando…");
+        }
+        if let Some(erro) = &n.erro {
+            ui.weak(erro);
+        }
+    }
+}
+
+fn imagens_locais(arquivo: &std::path::Path, html: &str) -> serde_json::Map<String, Value> {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    let mut mapa = serde_json::Map::new();
+    let Some(pasta) = arquivo.parent().and_then(|p| p.canonicalize().ok()) else {
+        return mapa;
+    };
+    let mut total = 0;
+    for trecho in html.split("src=").skip(1).take(16) {
+        let Some(aspas) = trecho.chars().next().filter(|c| matches!(c, '\'' | '"')) else {
+            continue;
+        };
+        let Some((nome, _)) = trecho[1..].split_once(aspas) else {
+            continue;
+        };
+        let Ok(p) = pasta.join(nome).canonicalize() else {
+            continue;
+        };
+        if p.parent() != Some(&pasta) || p.extension().is_none_or(|e| e != "png") {
+            continue;
+        }
+        if let Some(b) = crate::tela::midia::ler(&p)
+            && b.starts_with(b"\x89PNG\r\n\x1a\n")
+        {
+            total += b.len();
+            if total > agi_protocolo::anexo::MAX_TOTAL {
+                break;
+            }
+            mapa.insert(
+                format!("/{}", nome.trim_start_matches('/')),
+                Value::String(STANDARD.encode(b)),
+            );
+        }
+    }
+    mapa
 }

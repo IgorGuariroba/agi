@@ -6,9 +6,12 @@ mod barra_lateral;
 mod configuracoes;
 mod entrada;
 mod lucide;
+mod midia;
 mod modelos;
 mod paleta;
+mod perguntas;
 mod projetos;
+mod sugestoes;
 mod superficies;
 use lucide::Icone;
 pub mod visual;
@@ -38,6 +41,7 @@ pub struct AppUi<T: TransporteDaemon> {
     atalhos: MapaAtalhos,
     globais: MapaAtalhos,
     paleta: Option<String>,
+    sugestoes: sugestoes::Sugestoes,
     seletor: modelos::Seletor,
     configuracoes: configuracoes::Painel,
     entrada: entrada::Entrada,
@@ -91,6 +95,7 @@ impl<T: TransporteDaemon> AppUi<T> {
             globais: atalhos.clone(),
             paleta: None,
             atalhos,
+            sugestoes: sugestoes::Sugestoes::default(),
             seletor,
             entrada: entrada::Entrada::default(),
             projetos: projetos::Projetos::default(),
@@ -218,6 +223,7 @@ impl<T: TransporteDaemon> AppUi<T> {
     fn receber_evento(&mut self, evento: agi_protocolo::Evento, foco: Option<bool>) {
         use agi_protocolo::CorpoEvento;
         let thread = evento.thread.clone();
+        let concluido = matches!(evento.corpo, CorpoEvento::TurnoConcluido);
         let mensagem = match &evento.corpo {
             CorpoEvento::TurnoConcluido => Some("Thread concluída"),
             CorpoEvento::TurnoFalhou { .. } => Some("Falha na thread"),
@@ -233,6 +239,9 @@ impl<T: TransporteDaemon> AppUi<T> {
                     && let Some(t) = self.estado.threads.get(&thread)
                     && t.turno_local()
                 {
+                    if concluido {
+                        self.sugestoes.iniciar(t, &self.estado);
+                    }
                     if !foco && self.configuracoes.arquivo.is_some() {
                         self.estado.dispositivo.notificar(mensagem);
                     } else if foco
@@ -708,6 +717,7 @@ impl<T: TransporteDaemon> AppUi<T> {
             .estado
             .thread_ativa()
             .and_then(EstadoThread::aprovacao_pendente_ativa)
+            .filter(|a| a.ferramenta != "requestUserInput")
             .map(|a| a.id.clone())
         else {
             return;
@@ -836,6 +846,7 @@ impl<T: TransporteDaemon> AppUi<T> {
     }
 
     fn campo_pedido(&mut self, ui: &mut egui::Ui, salt_thread: &str, foco: egui::Id) -> bool {
+        let sugestao = self.sugestoes.atual(ui, &self.estado);
         let rascunho = match self
             .estado
             .thread_ativa
@@ -846,6 +857,21 @@ impl<T: TransporteDaemon> AppUi<T> {
             None => &mut self.estado.rascunho_inicial,
         };
 
+        if let Some(texto) = sugestao
+            && rascunho.is_empty()
+            && ui.memory(|m| m.has_focus(foco))
+            && !egui::Popup::is_any_open(ui.ctx())
+            && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Tab))
+        {
+            texto.clone_into(rascunho);
+            let mut estado = egui::TextEdit::load_state(ui.ctx(), foco).unwrap_or_default();
+            estado
+                .cursor
+                .set_char_range(Some(egui::text::CCursorRange::one(
+                    egui::text::CCursor::new(texto.chars().count()),
+                )));
+            estado.store(ui.ctx(), foco);
+        }
         let resp_pedido = egui::ScrollArea::vertical()
             .id_salt(("rascunho", salt_thread))
             .max_height(115.)
@@ -859,7 +885,13 @@ impl<T: TransporteDaemon> AppUi<T> {
                             egui::Key::Enter,
                         ))
                         .margin(egui::Margin::symmetric(4, 0))
-                        .hint_text("Pergunte qualquer coisa…")
+                        .hint_text(sugestao.map_or_else(
+                            || {
+                                "Pergunte qualquer coisa. @ arquivos, $ skills, / comandos"
+                                    .to_owned()
+                            },
+                            |s| format!("{s}   [Tab]"),
+                        ))
                         .font(egui::FontId::monospace(14.))
                         .desired_rows(3)
                         .desired_width(f32::INFINITY),
@@ -873,7 +905,53 @@ impl<T: TransporteDaemon> AppUi<T> {
         }
         rascunho.trim().is_empty()
     }
+    fn desenhar_perguntas(&mut self, ui: &mut egui::Ui) -> bool {
+        use perguntas::Controle;
+        let Some(a) = self
+            .estado
+            .thread_ativa()
+            .and_then(EstadoThread::aprovacao_pendente_ativa)
+            .filter(|a| a.ferramenta == "requestUserInput")
+            .cloned()
+        else {
+            return false;
+        };
+        let mut envio = None;
+        let mut parar = false;
+        let conectado = self.estado.conectado();
+        visual::coluna(ui, |ui| {
+            entrada::listar(ui, &mut self.estado);
+            envio = perguntas::formulario(ui, &a, conectado, |ui, controle| match controle {
+                Controle::Anexar => self.entrada.clipe(ui, &mut self.estado),
+                Controle::Parar => {
+                    parar = botao_turno(
+                        ui,
+                        Icone::Parar,
+                        "Interromper",
+                        conectado,
+                        egui::Color32::from_rgb(207, 124, 159),
+                    )
+                    .clicked();
+                }
+                Controle::Modelo => {
+                    self.entrada.controles(ui, &mut self.estado);
+                    if ui.available_width() > 155. {
+                        self.seletor.mostrar(ui, &mut self.estado);
+                    }
+                }
+            });
+        });
+        if parar {
+            self.interromper_turno_ativo();
+        } else if let Some(d) = envio {
+            self.enviar_decisao(&a.id, d);
+        }
+        true
+    }
     fn desenhar_compositor(&mut self, ui: &mut egui::Ui) {
+        if self.desenhar_perguntas(ui) {
+            return;
+        }
         let conectado = self.estado.conectado();
         let thread = self.estado.thread_ativa();
         let turno_ativo = thread.is_some_and(EstadoThread::turno_em_andamento);
@@ -887,11 +965,7 @@ impl<T: TransporteDaemon> AppUi<T> {
         let mut clicou_enviar = false;
         let mut clicou_interromper = false;
 
-        let mut area = ui.available_rect_before_wrap();
-        let margem = ((area.width() - 1152.) / 2.).max(0.);
-        area.min.x += margem;
-        area.max.x -= margem;
-        ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
+        visual::coluna(ui, |ui| {
             let foco = ui.make_persistent_id(("foco_pedido", &salt_thread));
             let ativo = ui.memory(|m| m.has_focus(foco));
             let enviar_por_enter = ativo
@@ -977,6 +1051,13 @@ impl<T: TransporteDaemon> AppUi<T> {
     }
 
     fn rodape_compositor(&mut self, ui: &mut egui::Ui) {
+        if self
+            .estado
+            .thread_ativa()
+            .is_some_and(|t| !t.turnos.is_empty())
+        {
+            return;
+        }
         ui.allocate_ui_with_layout(
             egui::vec2(ui.available_width(), 24.),
             egui::Layout::left_to_right(egui::Align::Center),
@@ -1025,12 +1106,12 @@ impl<T: TransporteDaemon> AppUi<T> {
     fn desenhar_painel_central(&mut self, ctx: &egui::Context) {
         if self.estado.thread_ativa().is_some() {
             egui::TopBottomPanel::bottom("compositor_thread")
-                .min_height(178.)
+                .min_height(142.)
                 .show_separator_line(false)
                 .frame(
                     egui::Frame::NONE
                         .fill(ctx.style().visuals.panel_fill)
-                        .inner_margin(16),
+                        .inner_margin(egui::Margin::symmetric(16, 12)),
                 )
                 .show(ctx, |ui| self.desenhar_compositor(ui));
         }
@@ -1050,7 +1131,7 @@ impl<T: TransporteDaemon> AppUi<T> {
             };
             visual::coluna(ui,|ui|{
             egui::ScrollArea::vertical()
-                .id_salt("historico_thread")
+                .id_salt(("historico_thread", &thread.id.0))
                 .auto_shrink([false, false])
                 .stick_to_bottom(true)
                 .show(ui, |ui| {
@@ -1151,6 +1232,32 @@ impl<T: TransporteDaemon + 'static> eframe::App for AppUi<T> {
     }
 }
 
+fn cabecalho_turno(ui: &mut egui::Ui, turno: &TurnoUi) {
+    use crate::estado::{agora_unix_s, formatar_duracao};
+    match turno.estado {
+        EstadoTurno::EmAndamento {
+            interrupcao_solicitada: false,
+        } => {
+            let rotulo = turno.inicio_unix_s.map_or_else(
+                || "Trabalhando".to_owned(),
+                |t| format!("Trabalhando há {}", formatar_duracao(t, agora_unix_s())),
+            );
+            ui.weak(rotulo);
+            ui.separator();
+        }
+        EstadoTurno::Concluido if turno.duracao_s.is_some_and(|s| s >= 5) => {
+            ui.weak(format!(
+                "Trabalhou por {}",
+                formatar_duracao(0, turno.duracao_s.unwrap_or_default())
+            ));
+            ui.separator();
+        }
+        EstadoTurno::Concluido if turno.modelo.is_some() => {}
+        _ => {
+            ui.label(rotulo_estado_turno(&turno.estado));
+        }
+    }
+}
 fn desenhar_turno(
     ui: &mut egui::Ui,
     turno: &TurnoUi,
@@ -1159,19 +1266,47 @@ fn desenhar_turno(
 ) {
     ui.push_id(turno.numero, |ui| {
         ui.vertical(|ui| {
+            ui.style_mut()
+                .text_styles
+                .insert(egui::TextStyle::Body, egui::FontId::monospace(14.));
             ui.add_space(if turno.numero == 1 { 26. } else { 14. });
             if let Some(pedido) = &turno.pedido {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-                    ui.set_max_width(ui.available_width() * 0.80);
-                    egui::Frame::NONE
-                        .fill(ui.visuals().faint_bg_color)
-                        .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
-                        .corner_radius(7)
-                        .inner_margin(12)
-                        .show(ui, |ui| {
-                            ui.add(egui::Label::new(pedido).wrap().halign(egui::Align::Min));
-                        });
-                });
+                midia::enviados(ui, &turno.anexos);
+                let pedido = midia::sem_resumo(pedido, &turno.anexos);
+                if !pedido.is_empty() || turno.anexos.iter().any(|a| a.mime.starts_with("audio/")) {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+                        let largura = ui.available_width() * 0.80;
+                        let texto = ui.painter().layout(
+                            pedido.to_owned(),
+                            egui::FontId::monospace(14.),
+                            ui.visuals().text_color(),
+                            (largura - 28.).max(1.),
+                        );
+                        let minimo = if turno.anexos.is_empty() { 0. } else { 260. };
+                        ui.set_max_width(largura.min((texto.size().x + 28.).max(minimo)));
+                        egui::Frame::NONE
+                            .fill(ui.visuals().faint_bg_color)
+                            .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
+                            .corner_radius(7)
+                            .inner_margin(12)
+                            .show(ui, |ui| {
+                                ui.vertical(|ui| {
+                                    for a in &turno.anexos {
+                                        if a.mime.starts_with("audio/") {
+                                            midia::audio(ui, a);
+                                        }
+                                    }
+                                    if !pedido.is_empty() {
+                                        ui.add(
+                                            egui::Label::new(pedido)
+                                                .wrap()
+                                                .halign(egui::Align::Min),
+                                        );
+                                    }
+                                });
+                            });
+                    });
+                }
                 ui.add_space(36.);
             }
             if let Some(motivo) = turno.limite() {
@@ -1180,9 +1315,7 @@ fn desenhar_turno(
                 }
                 return;
             }
-            if turno.modelo.is_none() || !matches!(turno.estado, EstadoTurno::Concluido) {
-                ui.label(rotulo_estado_turno(&turno.estado));
-            }
+            cabecalho_turno(ui, turno);
 
             if !turno.diff.is_empty() {
                 ui.collapsing("Diff do Turno", |ui| {
@@ -1191,13 +1324,28 @@ fn desenhar_turno(
                     });
                 });
             }
+            for a in &turno.aprovacoes {
+                if a.ferramenta == "requestUserInput" {
+                    perguntas::resumo(ui, a);
+                }
+            }
             if !turno.resposta.is_empty() {
                 visual::resposta(ui, &turno.resposta);
-            } else if matches!(turno.estado, EstadoTurno::EmAndamento { .. }) {
-                ui.weak("Aguardando resposta do Agente...");
+                if matches!(turno.estado, EstadoTurno::Concluido)
+                    && Icone::Copiar.botao(ui, "Copiar resposta").clicked()
+                {
+                    ui.ctx().copy_text(turno.resposta.clone());
+                }
+            } else if matches!(turno.estado, EstadoTurno::EmAndamento { .. })
+                && turno.aprovacoes.is_empty()
+            {
+                ui.weak("Pensando");
             }
 
             for aprov in &turno.aprovacoes {
+                if aprov.ferramenta == "requestUserInput" {
+                    continue;
+                }
                 ui.add_space(6.0);
                 desenhar_aprovacao(ui, aprov, conectado, decisao_clicada);
             }
@@ -1251,6 +1399,7 @@ fn desenhar_aprovacao(
                     });
                     if let Some((_, dec)) = decisao_enviada {
                         let txt = match dec {
+                            Decisao::Responder(_) => "Enviando respostas…",
                             Decisao::Aprovar => {
                                 "Decisão enviada: aprovar (aguardando confirmação do daemon)"
                             }
@@ -1263,6 +1412,7 @@ fn desenhar_aprovacao(
                 }
                 EstadoAprovacao::Decidida { decisao, .. } => {
                     let rotulo = match decisao {
+                        Decisao::Responder(_) => "Respondida",
                         Decisao::Aprovar => "Aprovada",
                         Decisao::Recusar => "Recusada",
                     };

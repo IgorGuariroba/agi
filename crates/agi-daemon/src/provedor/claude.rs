@@ -676,7 +676,7 @@ impl AtorClaude {
                 "behavior": "allow",
                 "updatedInput": item.entrada
             }),
-            Decisao::Recusar => json!({
+            Decisao::Recusar | Decisao::Responder(_) => json!({
                 "behavior": "deny",
                 "message": "Recusado pelo usuário."
             }),

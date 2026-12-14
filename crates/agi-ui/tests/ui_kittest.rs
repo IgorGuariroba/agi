@@ -1886,3 +1886,40 @@ fn troca_de_projeto_muda_atalhos_sem_afetar_as_outras_threads() {
     h.run();
     assert_eq!(h.state().estado().threads.len(), 3);
 }
+
+#[test]
+fn pergunta_avanca_volta_e_envia_uma_unica_resposta_por_id() {
+    let mut h = criar_harness();
+    let tx = h.state_mut().transporte_mut();
+    tx.empurrar_evento(ev(1, "luna", CorpoEvento::TurnoIniciado));
+    tx.empurrar_evento(ev(2,"luna",CorpoEvento::AprovacaoPendente{
+        aprovacao:AprovacaoId("perguntas".into()),
+        ferramenta:"requestUserInput".into(),
+        entrada:serde_json::json!({"questions":[
+            {"id":"cor","question":"Qual cor?","options":[{"label":"Azul"},{"label":"Verde"}]},
+            {"id":"ritmo","question":"Qual ritmo?","options":[{"label":"Calmo"},{"label":"Moderado"}]}
+        ]})
+    }));
+    h.run();
+    assert!(h.query_by_label("Aprovar").is_none());
+    h.get_by_label_contains("Verde").click();
+    h.run();
+    h.get_by_label("Anterior").click();
+    h.run();
+    h.get_by_label("Próxima pergunta").click();
+    h.run();
+    assert_eq!(h.state().transporte().comandos_enviados(), &[]);
+    h.get_by_label_contains("Moderado").click();
+    h.run();
+    let [
+        Comando::Decidir {
+            decisao: Decisao::Responder(r),
+            ..
+        },
+    ] = h.state().transporte().comandos_enviados()
+    else {
+        panic!("esperava uma resposta")
+    };
+    assert_eq!(r["cor"], "Verde");
+    assert_eq!(r["ritmo"], "Moderado");
+}
