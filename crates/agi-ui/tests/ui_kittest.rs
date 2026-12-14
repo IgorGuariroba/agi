@@ -28,6 +28,14 @@ fn pendente(id: &str, ferramenta: &str, arquivo: &str) -> CorpoEvento {
     }
 }
 
+/// Preferências já salvas: pula a configuração inicial de Agentes.
+fn ja_usou_o_app(pasta: &std::path::Path) {
+    let arquivo = pasta.join("dispositivo.json");
+    if !arquivo.exists() {
+        assert!(std::fs::write(arquivo, "{}").is_ok(), "preferências");
+    }
+}
+
 fn criar_harness() -> Harness<'static, AppUi<TransporteMemoria>> {
     let app = AppUi::new(TransporteMemoria::new(true), MapaAtalhos::default(), None);
     criar_harness_com_app(app)
@@ -810,6 +818,7 @@ fn atalhos_persistem_ao_reabrir_e_restaurar_padroes() {
     let arquivo = pasta.join("atalhos.json");
     let abrir = || {
         let mapa = MapaAtalhos::carregar_arquivo(&arquivo).expect("configuração válida");
+        ja_usou_o_app(&pasta);
         let app = AppUi::new(TransporteMemoria::new(true), mapa, Some(arquivo.clone()));
         criar_harness_com_app(app)
     };
@@ -1861,6 +1870,7 @@ fn luna_para_haiku_mostra_transferencia_e_um_unico_aviso_de_limite() {
 fn configuracoes_de_threads_salvam_modelo_e_esforco_e_restauram_padrao() {
     let dir = tempfile::tempdir().unwrap();
     let abrir = || {
+        ja_usou_o_app(dir.path());
         let app = AppUi::new(
             TransporteMemoria::new(true),
             MapaAtalhos::default(),
@@ -1979,6 +1989,7 @@ fn atalhos_de_paineis_e_modelos_respeitam_o_foco() {
 #[test]
 fn troca_de_projeto_muda_atalhos_sem_afetar_as_outras_threads() {
     let dir = tempfile::tempdir().unwrap();
+    ja_usou_o_app(dir.path());
     let mut app = AppUi::new(
         TransporteMemoria::new(true),
         MapaAtalhos::default(),
@@ -2164,6 +2175,7 @@ fn primeiro_pedido_no_worktree_mantem_thread_e_oculta_seletores() {
 #[test]
 fn novas_conversas_iniciam_com_acesso_total() {
     let config = tempfile::tempdir().expect("configuração");
+    ja_usou_o_app(config.path());
     let app = AppUi::new(
         TransporteMemoria::new(true),
         MapaAtalhos::default(),

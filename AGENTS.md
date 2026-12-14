@@ -23,3 +23,7 @@ Consulte o [glossário](GLOSSARY.md), as [decisões de arquitetura](docs/adr/) d
 2. Rode `cargo fmt --all --check`, `cargo fmt --manifest-path fuzz/Cargo.toml --check`, `cargo clippy --locked --workspace --all-targets --all-features -- -D warnings` e `cargo test --locked --workspace`.
 3. Para concorrência, rode `bash scripts/testar_concorrencia.sh`. Para o protocolo, rode `bash scripts/testar_fuzz.sh`. Para a UI ou o diário, rode `python3 scripts/verificar_desempenho.py HEAD`. O teste de alocações roda na suíte normal.
 4. Antes do push, confira `git diff --check` e use `bash scripts/verificar_ci.sh`. Informe falhas e verificações que não puderam ser executadas.
+
+## Paridade com o T3 Code
+
+Para continuar a missão de paridade, siga [docs/paridade/retomar.md](docs/paridade/retomar.md). O estado e as decisões do usuário estão em [docs/paridade/estado.md](docs/paridade/estado.md).

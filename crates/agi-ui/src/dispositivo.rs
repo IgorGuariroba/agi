@@ -68,6 +68,8 @@ pub(crate) struct Dispositivo {
     pub previa: bool,
     pub escala: u16,
     pub manual: Vec<String>,
+    /// Falso só no primeiro uso, até sair da configuração inicial de Agentes.
+    pub inicio_concluido: bool,
 }
 impl Default for Dispositivo {
     fn default() -> Self {
@@ -82,6 +84,7 @@ impl Default for Dispositivo {
             previa: true,
             escala: 100,
             manual: Vec::new(),
+            inicio_concluido: true,
         }
     }
 }

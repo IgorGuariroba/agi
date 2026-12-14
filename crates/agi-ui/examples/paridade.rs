@@ -211,7 +211,13 @@ fn montar(
     construtor: HarnessBuilder<Captura>,
 ) -> Harness<'static, Captura> {
     let captura = Captura {
-        app: AppUi::new(TransporteMemoria::new(true), MapaAtalhos::default(), None),
+        // Preferências na home isolada: sem arquivo, é o primeiro uso do app.
+        app: AppUi::new(
+            TransporteMemoria::new(true),
+            MapaAtalhos::default(),
+            agi_ui::caminhos::caminho_atalhos(env::var_os("XDG_CONFIG_HOME"), env::var_os("HOME"))
+                .ok(),
+        ),
         fontes: false,
     };
     construtor
@@ -479,19 +485,18 @@ mod testes {
         executar_roteiro(&mut h, &[]).unwrap();
         assert_eq!(tema_desenhado(&h), Tema::Escuro);
         let nos = nos(&h);
+        // Primeiro uso: a configuração inicial de Agentes na coluna de 720 px centrada.
         let direita = nos.iter().map(|n| n.x + n.largura).fold(0., f64::max);
-        let base = nos.iter().map(|n| n.y + n.altura).fold(0., f64::max);
-        assert!(
-            direita > 1000. && direita <= 1280.5,
-            "borda direita {direita}"
-        );
-        assert!((base - 900.).abs() < 0.5, "borda inferior {base}");
-        let pedido = nos
+        assert!((direita - 1000.).abs() < 0.5, "borda direita {direita}");
+        let titulo = nos
             .iter()
-            .find(|n| n.nome == "Pedido")
-            .expect("compositor presente");
-        assert_eq!(pedido.papel, "MultilineTextInput");
-        assert!(nos.iter().any(|n| n.nome == "Em que vamos trabalhar?"));
+            .find(|n| n.papel == "Heading")
+            .expect("título presente");
+        assert!((titulo.x - 280.).abs() < 0.5, "título em {}", titulo.x);
+        assert!(
+            nos.iter()
+                .any(|n| n.nome == "Iniciar sem Agente" && n.papel == "Button")
+        );
         for no in &nos {
             assert!(no.x >= 0. && no.y >= 0., "{no:?}");
             assert!(
@@ -508,7 +513,7 @@ mod testes {
         }
         let mut h = harness_sem_gpu(1440., 900.);
         assert!(h.query_by_label("Atualizador indisponível.").is_none());
-        executar_roteiro(&mut h, &args(&["Atualizações"])).unwrap();
+        executar_roteiro(&mut h, &args(&["Iniciar sem Agente", "Atualizações"])).unwrap();
         assert!(h.query_by_label("Atualizador indisponível.").is_some());
         let texto = nos(&h)
             .into_iter()

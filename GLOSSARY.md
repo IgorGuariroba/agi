@@ -24,6 +24,10 @@ _Evitar_: agente, provedor
 Nível de raciocínio aplicado a um **Modelo** em um **Turno**. Os níveis disponíveis dependem do **Agente** e do **Modelo**; alguns não têm **Esforço**.
 _Evitar_: reasoning, thinking
 
+**Configuração inicial**:
+Tela mostrada no primeiro uso do app, para preparar os **Agentes** antes de abrir um **Projeto**. Sai por "Iniciar sem Agente" e não volta depois.
+_Evitar_: onboarding, boas-vindas
+
 **Projeto**:
 Pasta local, normalmente um repositório, onde um **Agente** trabalha.
 _Evitar_: workspace, repositório

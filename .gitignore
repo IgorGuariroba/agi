@@ -9,7 +9,8 @@ fuzz/corpus/
 
 # Skills instaladas (reinstaláveis a partir de skills-lock.json)
 .agents/
-.claude/skills/
+.claude/skills/*
+!.claude/skills/paridade/
 .claude/settings.local.json
 
 # Cache do Python

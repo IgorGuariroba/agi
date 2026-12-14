@@ -12,6 +12,7 @@ mod novo_projeto;
 mod paleta;
 mod perguntas;
 mod pesquisa;
+mod primeira;
 mod projetos;
 mod sugestoes;
 mod superficies;
@@ -66,6 +67,7 @@ pub struct AppUi<T: TransporteDaemon> {
     atualizacoes: Painel,
     filas: Option<crate::filas::ArquivoFilas>,
     barra_persistencia: Option<crate::barra_estado::ArquivoBarra>,
+    primeira: primeira::PrimeiraTela,
 }
 
 impl<T: TransporteDaemon> AppUi<T> {
@@ -80,9 +82,11 @@ impl<T: TransporteDaemon> AppUi<T> {
             .as_ref()
             .map(|p| p.with_file_name("dispositivo.json"))
         {
+            let primeiro_uso = !p.exists();
             match crate::dispositivo::Dispositivo::carregar(&p) {
                 Ok(d) => {
                     estado.dispositivo = d;
+                    estado.dispositivo.inicio_concluido = !primeiro_uso;
                     configuracoes.arquivo = Some(p);
                 }
                 Err(e) => estado
@@ -125,6 +129,7 @@ impl<T: TransporteDaemon> AppUi<T> {
             atualizacoes: Painel::default(),
             filas: None,
             barra_persistencia: None,
+            primeira: primeira::PrimeiraTela::default(),
         }
     }
 
@@ -312,6 +317,12 @@ impl<T: TransporteDaemon> AppUi<T> {
             ctx.set_zoom_factor(escala);
         }
         self.drenar(Some(ctx.input(|i| i.focused)));
+        if !self.estado.dispositivo.inicio_concluido {
+            if let Some(primeira::Acao::IniciarSemAgente) = self.primeira.desenhar(ctx) {
+                self.concluir_inicio();
+            }
+            return;
+        }
         self.entrada.atualizar(ctx, &mut self.estado);
         self.atualizar_atalhos();
         if !self.configuracoes.aberto
@@ -402,6 +413,19 @@ impl<T: TransporteDaemon> AppUi<T> {
         self.selecionar_destino(ctx);
         self.confirmar_criacao(ctx);
     }
+    /// Sai da primeira tela e guarda a escolha para os próximos inícios.
+    fn concluir_inicio(&mut self) {
+        self.estado.dispositivo.inicio_concluido = true;
+        if let Some(arquivo) = &self.configuracoes.arquivo
+            && let Err(e) = self.estado.dispositivo.salvar(arquivo)
+        {
+            self.estado.registrar_aviso(format!(
+                "Não foi possível salvar as preferências do dispositivo. A configuração inicial volta no próximo início: {e}"
+            ));
+        }
+        self.foco_pendente = Some(FocoPendente::Compositor);
+    }
+
     fn desenhar_gaveta(&mut self, ctx: &egui::Context) {
         if self.gaveta_aberta {
             egui::TopBottomPanel::bottom("gaveta_terminal")
