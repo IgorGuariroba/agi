@@ -15,3 +15,8 @@ fuzz/corpus/
 # Cache do Python
 __pycache__/
 *.pyc
+
+# Artefatos locais do makepkg
+/packaging/aur/agi-bin/src/
+/packaging/aur/agi-bin/pkg/
+/packaging/aur/agi-bin/*.tar.*

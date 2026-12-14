@@ -20,6 +20,40 @@ Aguarde o término dos Turnos antes de reiniciar o serviço com
 `systemctl --user restart agi-daemon.service`. A variável define o Agente padrão.
 Cada Provedor mantém sua própria sessão por Thread.
 
+## Instalar agi-bin no Arch Linux ou Omarchy (x86_64)
+
+Se usava o instalador por usuário, antes de instalar o pacote aguarde o fim
+dos Turnos e das Aprovações pendentes, feche a UI e execute
+`bash packaging/install.sh --uninstall` com as mesmas variáveis de instalação.
+Isso preserva o histórico e evita que a unidade local mascare a do pacote.
+
+Nas [releases do GitHub](https://github.com/IgorGuariroba/agi/releases) que
+incluem o pacote Arch, baixe o arquivo `agi-bin-*.pkg.tar.zst` e o respectivo
+`.sha256` em um diretório vazio. Nesse diretório, execute os comandos abaixo.
+
+```bash
+sha256sum -c agi-bin-*.pkg.tar.zst.sha256 &&
+    sudo pacman -U ./agi-bin-*.pkg.tar.zst
+systemctl --user daemon-reload
+systemctl --user enable --now agi-daemon.service
+agi versao
+```
+
+Para atualizar, repita a verificação e o `pacman -U` com o pacote novo.
+Depois de concluir os Turnos e resolver as Aprovações, feche a UI, execute
+`systemctl --user restart agi-daemon.service` e reabra o AGI. O pacote bloqueia
+`agi atualizar` e a UI consulta uma lista vazia de releases. O pacman não faz
+o backup nem o rollback do diário descritos na [ADR 0013](docs/adr/0013-instalacao-e-atualizacao-segura.md).
+
+O GitHub Actions usa o tarball da própria tag e inclui o pacote no atestado
+de origem. A [receita para o AUR](packaging/aur/agi-bin/PKGBUILD) também
+permite instalar a beta 4 com `(cd packaging/aur/agi-bin && makepkg -si)`
+após instalar o grupo `base-devel`.
+
+Para manter a receita, atualize `pkgver` e `sha256sums`, redefina `pkgrel=1`
+a cada nova versão e gere `.SRCINFO` com `makepkg --printsrcinfo > .SRCINFO`.
+Valide com `bash scripts/testar_aur.sh` na raiz do repositório.
+
 ## Instalar a beta 1 no Omarchy
 
 Baixe o instalador e o checksum da [beta para Linux x86_64](https://github.com/IgorGuariroba/agi/releases/tag/v0.1.0-beta.1).
@@ -151,3 +185,8 @@ O AGI guarda cópias dos anexos enquanto os pedidos estão na fila ou aguardam
 confirmação. O arquivo local de fila tem permissões 0600 e não é criptografado.
 O evento de início no histórico contém os nomes dos anexos. A resposta do
 modelo pode reproduzir conteúdo e o provedor pode manter seu próprio histórico.
+
+## Licença
+
+O AGI é distribuído sob a [licença MIT](LICENSE). Os componentes de terceiros
+mantêm suas respectivas licenças.
