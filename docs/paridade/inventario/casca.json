@@ -12,7 +12,7 @@
       "controles": [
         {
           "regua": "Set up your agents. Install, sign in, paste a code.",
-          "agi": "Configure seus Agentes. Instale, entre, cole um código.",
+          "agi": "Configure os Agentes. Instale, entre, cole código.",
           "texto": [
             "largura"
           ]
@@ -262,7 +262,9 @@
       "target/paridade/explorar/casca/evidencias/02-1440-claro/regua.png",
       "target/paridade/explorar/casca/evidencias/02-1440-claro/dom.json",
       "target/paridade/explorar/casca/evidencias/02.json"
-    ]
+    ],
+    "implementacao": "candidato",
+    "fatia": "P.3"
   },
   {
     "id": "casca.2",
@@ -277,7 +279,7 @@
       "controles": [
         {
           "regua": "Set up your agents. Install, sign in, paste a code.",
-          "agi": "Configure seus Agentes. Instale, entre, cole um código.",
+          "agi": "Configure os Agentes. Instale, entre, cole código.",
           "texto": [
             "largura"
           ]
@@ -399,7 +401,9 @@
       "target/paridade/explorar/casca/evidencias/02-1440-claro/regua.png",
       "target/paridade/explorar/casca/evidencias/02-1440-claro/dom.json",
       "target/paridade/explorar/casca/evidencias/02.json"
-    ]
+    ],
+    "implementacao": "candidato",
+    "fatia": "P.3"
   },
   {
     "id": "casca.3",
@@ -499,7 +503,9 @@
       "target/paridade/explorar/casca/evidencias/02-1440-claro/regua.png",
       "target/paridade/explorar/casca/evidencias/02-1440-claro/dom.json",
       "target/paridade/explorar/casca/evidencias/02.json"
-    ]
+    ],
+    "implementacao": "candidato",
+    "fatia": "P.3"
   },
   {
     "id": "casca.4",
@@ -668,7 +674,9 @@
       "target/paridade/explorar/casca/evidencias/02-1440-claro/regua.png",
       "target/paridade/explorar/casca/evidencias/02-1440-claro/dom.json",
       "target/paridade/explorar/casca/evidencias/02.json"
-    ]
+    ],
+    "implementacao": "candidato",
+    "fatia": "P.3"
   },
   {
     "id": "casca.5",
@@ -805,7 +813,9 @@
       "target/paridade/explorar/casca/evidencias/02-1440-claro/regua.png",
       "target/paridade/explorar/casca/evidencias/02-1440-claro/dom.json",
       "target/paridade/explorar/casca/evidencias/02.json"
-    ]
+    ],
+    "implementacao": "candidato",
+    "fatia": "P.3"
   },
   {
     "id": "casca.6",
@@ -942,7 +952,9 @@
       "target/paridade/explorar/casca/evidencias/02-1440-claro/regua.png",
       "target/paridade/explorar/casca/evidencias/02-1440-claro/dom.json",
       "target/paridade/explorar/casca/evidencias/02.json"
-    ]
+    ],
+    "implementacao": "candidato",
+    "fatia": "P.3"
   },
   {
     "id": "casca.7",
@@ -1073,7 +1085,9 @@
       "target/paridade/explorar/casca/evidencias/02-1440-claro/regua.png",
       "target/paridade/explorar/casca/evidencias/02-1440-claro/dom.json",
       "target/paridade/explorar/casca/evidencias/02.json"
-    ]
+    ],
+    "implementacao": "candidato",
+    "fatia": "P.3"
   },
   {
     "id": "casca.8",
@@ -1177,7 +1191,9 @@
       "target/paridade/explorar/casca/evidencias/02-1440-claro/regua.png",
       "target/paridade/explorar/casca/evidencias/02-1440-claro/dom.json",
       "target/paridade/explorar/casca/evidencias/02.json"
-    ]
+    ],
+    "implementacao": "candidato",
+    "fatia": "P.3"
   },
   {
     "id": "casca.9",
@@ -1285,7 +1301,9 @@
       "target/paridade/explorar/casca/evidencias/02-1440-claro/regua.png",
       "target/paridade/explorar/casca/evidencias/02-1440-claro/dom.json",
       "target/paridade/explorar/casca/evidencias/02.json"
-    ]
+    ],
+    "implementacao": "candidato",
+    "fatia": "P.3"
   },
   {
     "id": "casca.10",
@@ -1382,7 +1400,9 @@
       "target/paridade/explorar/casca/evidencias/02-1440-claro/regua.png",
       "target/paridade/explorar/casca/evidencias/02-1440-claro/dom.json",
       "target/paridade/explorar/casca/evidencias/02.json"
-    ]
+    ],
+    "implementacao": "candidato",
+    "fatia": "P.3"
   },
   {
     "id": "casca.11",
@@ -1521,7 +1541,8 @@
       "target/paridade/explorar/casca/evidencias/02-1440-claro/regua.png",
       "target/paridade/explorar/casca/evidencias/02-1440-claro/dom.json",
       "target/paridade/explorar/casca/evidencias/02.json"
-    ]
+    ],
+    "dispensa": "Usuário, 2026-12-14: \"Omitir e dispensar\". O aviso seria falso no AGI, que não coleta telemetria."
   },
   {
     "id": "casca.12",
@@ -1573,6 +1594,8 @@
       "target/paridade/explorar/casca/evidencias/02.json",
       "target/paridade/explorar/casca/evidencias/02-enter-expansor/regua.png",
       "target/paridade/explorar/casca/evidencias/02-foco-escuro-0/aria.json"
-    ]
+    ],
+    "implementacao": "candidato",
+    "fatia": "P.3"
   }
 ]

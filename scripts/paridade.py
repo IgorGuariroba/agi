@@ -34,11 +34,17 @@ CHROME = Path.home() / ".t3/tools/chrome-headless-shell/linux64"
 EIXOS = ("x", "y", "largura", "altura")
 
 
+def papel(nome):
+    """Papel normalizado: os títulos h1–h6 do DOM equivalem a Heading no AccessKit."""
+    nome = nome.lower()
+    return "heading" if re.fullmatch(r"h[1-6]", nome) else nome
+
+
 def comparar_no(regua, agi, texto):
     if not agi:
         return ["controle ausente no AGI"]
     erros = []
-    if regua["papel"].lower() != agi["papel"].lower():
+    if papel(regua["papel"]) != papel(agi["papel"]):
         erros.append(f"papel: {regua['papel']} ≠ {agi['papel']}")
     for eixo in EIXOS:
         margem = abs(regua[eixo]) * 0.05 if eixo in texto else 2

@@ -1,0 +1,194 @@
+//! Primeira tela: configuração inicial de Agentes (paridade casca.1–12, tema escuro).
+
+use std::path::Path;
+
+use agi_ui::atalhos::MapaAtalhos;
+use agi_ui::tela::AppUi;
+use agi_ui::transporte::TransporteMemoria;
+use eframe::egui;
+use egui_kittest::Harness;
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
+
+fn app(config: Option<&Path>) -> AppUi<TransporteMemoria> {
+    AppUi::new(
+        TransporteMemoria::new(true),
+        MapaAtalhos::default(),
+        config.map(|c| c.join("atalhos.json")),
+    )
+}
+
+fn harness(app: AppUi<TransporteMemoria>) -> Harness<'static, AppUi<TransporteMemoria>> {
+    Harness::builder()
+        .with_max_steps(8)
+        .with_size(egui::vec2(1440., 900.))
+        .with_pixels_per_point(1.)
+        .build_state(|ctx, app| app.desenhar(ctx), app)
+}
+
+fn perto(obtido: f32, esperado: f32, tolerancia: f32, o_que: &str) {
+    assert!(
+        (obtido - esperado).abs() <= tolerancia,
+        "{o_que}: obtido {obtido}, esperado {esperado} ± {tolerancia}"
+    );
+}
+
+#[test]
+fn primeiro_uso_mostra_a_configuracao_de_agentes_sem_a_barra_lateral() {
+    let pasta = tempfile::tempdir().unwrap();
+    let mut h = harness(app(Some(pasta.path())));
+    h.run();
+    for nome in [
+        "Configure os Agentes. Instale, entre, cole código.",
+        "Configurar todos",
+        "Agentes",
+        "Claude",
+        "Codex",
+        "Antigravity",
+        "Configurar Claude",
+        "Configurar Codex",
+        "Configurar Antigravity",
+        "Adicionar mais Agentes",
+        "Projetos · depois do primeiro Agente pronto",
+        "Iniciar sem Agente",
+        "Iniciar",
+    ] {
+        assert!(h.query_by_label(nome).is_some(), "falta {nome:?}");
+    }
+    assert_eq!(h.query_all_by_label("Não configurado").count(), 3);
+    assert!(
+        h.query_by_label("Configurações").is_none(),
+        "a barra lateral não aparece"
+    );
+    assert!(h.get_by_label("Iniciar").accesskit_node().is_disabled());
+}
+
+#[test]
+fn sem_arquivo_de_preferencias_o_app_abre_direto_na_conversa() {
+    let mut h = harness(app(None));
+    h.run();
+    assert!(h.query_by_label("Iniciar sem Agente").is_none());
+}
+
+#[test]
+fn iniciar_sem_agente_abre_o_app_e_persiste_apos_reinicio() {
+    let pasta = tempfile::tempdir().unwrap();
+    let mut h = harness(app(Some(pasta.path())));
+    h.run();
+    h.get_by_label("Iniciar sem Agente").click();
+    h.run();
+    assert!(h.query_by_label("Iniciar sem Agente").is_none());
+    assert!(h.query_by_label("Configurações").is_some());
+    drop(h);
+
+    let mut h = harness(app(Some(pasta.path())));
+    h.run();
+    assert!(h.query_by_label("Iniciar sem Agente").is_none());
+}
+
+#[test]
+fn quem_ja_usava_o_app_nao_ve_a_primeira_tela() {
+    let pasta = tempfile::tempdir().unwrap();
+    std::fs::write(pasta.path().join("dispositivo.json"), r#"{"escala":100}"#).unwrap();
+    let mut h = harness(app(Some(pasta.path())));
+    h.run();
+    assert!(h.query_by_label("Iniciar sem Agente").is_none());
+}
+
+#[test]
+fn adicionar_mais_agentes_alterna_a_lista_pelo_teclado() {
+    let pasta = tempfile::tempdir().unwrap();
+    let mut h = harness(app(Some(pasta.path())));
+    h.run();
+    assert!(h.query_by_label("Ativar: fx").is_none());
+    h.get_by_label("Adicionar mais Agentes").focus();
+    h.run();
+    h.key_press(egui::Key::Enter);
+    h.run();
+    for nome in [
+        "Ativar: fx",
+        "Ativar: Grok Build",
+        "Ativar: Kiro",
+        "Ativar: Muse Code",
+        "Ativar: OpenCode",
+        "Ativar: Pi",
+        "Mais Agentes no Registro ACP",
+        "Explorar",
+    ] {
+        assert!(h.query_by_label(nome).is_some(), "falta {nome:?}");
+    }
+    h.key_press(egui::Key::Escape);
+    h.run();
+    assert!(h.query_by_label("Ativar: fx").is_some(), "Esc não recolhe");
+    h.get_by_label("Adicionar mais Agentes").focus();
+    h.run();
+    h.key_press(egui::Key::Enter);
+    h.run();
+    assert!(h.query_by_label("Ativar: fx").is_none());
+}
+
+#[test]
+fn tab_percorre_os_controles_na_ordem_da_regua() {
+    let pasta = tempfile::tempdir().unwrap();
+    let mut h = harness(app(Some(pasta.path())));
+    h.run();
+    for nome in [
+        "Configurar todos",
+        "Configurar Claude",
+        "Configurar Codex",
+        "Configurar Antigravity",
+        "Adicionar mais Agentes",
+        "Iniciar sem Agente",
+    ] {
+        h.key_press(egui::Key::Tab);
+        h.run();
+        assert!(
+            h.get_by_label(nome).is_focused(),
+            "foco esperado em {nome:?}"
+        );
+    }
+}
+
+#[test]
+fn geometria_em_1440_segue_a_regua() {
+    let pasta = tempfile::tempdir().unwrap();
+    let mut h = harness(app(Some(pasta.path())));
+    h.run();
+    let r = |nome: &str| h.get_by_label(nome).rect();
+    let titulo = r("Configure os Agentes. Instale, entre, cole código.");
+    perto(titulo.min.x, 360., 2., "título x");
+    perto(titulo.center().y, 96., 2., "título centro y");
+    let todos = r("Configurar todos");
+    perto(todos.max.x, 1080., 2., "Configurar todos direita");
+    perto(todos.min.y, 82., 2., "Configurar todos y");
+    perto(todos.height(), 28., 2., "Configurar todos altura");
+    perto(r("Agentes").min.x, 360., 2., "rótulo Agentes x");
+    for (nome, topo) in [("Configurar Claude", 181.2), ("Configurar Codex", 228.8)] {
+        let b = r(nome);
+        perto(b.max.x, 1080., 2., nome);
+        perto(b.min.y, topo, 2., nome);
+        perto(b.height(), 24., 2., nome);
+    }
+    perto(r("Claude").min.x, 528., 2., "nome Claude x");
+    let mais = r("Adicionar mais Agentes");
+    perto(mais.min.x, 496., 2., "Adicionar mais x");
+    perto(mais.min.y, 311.5, 2., "Adicionar mais y");
+    perto(mais.width(), 584., 2., "Adicionar mais largura");
+    perto(mais.height(), 40., 2., "Adicionar mais altura");
+    let iniciar = r("Iniciar");
+    perto(iniciar.max.x, 1080., 2., "Iniciar direita");
+    perto(iniciar.min.y, 392.5, 2., "Iniciar y");
+    perto(iniciar.height(), 32., 2., "Iniciar altura");
+    // A largura de "Iniciar" depende do texto; o espaço de 12 px até ele é fixo.
+    perto(
+        r("Iniciar sem Agente").max.x,
+        iniciar.min.x - 12.,
+        2.,
+        "Iniciar sem Agente direita",
+    );
+    perto(
+        r("Iniciar sem Agente").min.y,
+        396.5,
+        2.,
+        "Iniciar sem Agente y",
+    );
+}

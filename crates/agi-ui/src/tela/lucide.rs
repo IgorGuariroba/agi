@@ -36,7 +36,7 @@ icones! {
     Busca => "search", Limpar => "x", Subir => "arrow-up", Descer => "arrow-down",
     Voltar => "arrow-left", Avancar => "arrow-right",
     Check => "check", Relogio => "clock", Reabrir => "rotate-ccw",
-    SetaBaixo => "chevron-down", SetaDireita => "chevron-right",
+    SetaBaixo => "chevron-down", SetaCima => "chevron-up", SetaDireita => "chevron-right",
     PullRequest => "git-pull-request", CirculoPonto => "circle-dot", Uso => "chart-no-axes-column",
     Copiar => "copy", Parar => "square", Excluir => "trash-2", Git => "git-branch",
     Computador => "monitor", PastaGit => "folder-git-2", Github => "github",
@@ -47,6 +47,10 @@ icones! {
 }
 
 impl Icone {
+    pub(super) fn fonte_publica(self) -> egui::ImageSource<'static> {
+        self.fonte()
+    }
+
     pub(super) fn imagem(self, tamanho: f32) -> egui::Image<'static> {
         egui::Image::new(self.fonte()).fit_to_exact_size(egui::Vec2::splat(tamanho))
     }
