@@ -22,27 +22,33 @@ Cada Provedor mantém sua própria sessão por Thread.
 
 ## Instalar agi-bin no Arch Linux ou Omarchy (x86_64)
 
-A [receita para o AUR](packaging/aur/agi-bin/PKGBUILD) usa os binários da
-beta 4 e verifica o SHA-256 antes de empacotar. Para instalar a partir deste
-repositório, tenha o grupo `base-devel` instalado e rode como usuário comum.
-
-```bash
-(cd packaging/aur/agi-bin && makepkg -si)
-systemctl --user daemon-reload
-systemctl --user enable --now agi-daemon.service
-agi versao
-```
-
 Se usava o instalador por usuário, antes de instalar o pacote aguarde o fim
 dos Turnos e das Aprovações pendentes, feche a UI e execute
 `bash packaging/install.sh --uninstall` com as mesmas variáveis de instalação.
 Isso preserva o histórico e evita que a unidade local mascare a do pacote.
 
-Atualize pela receita mais recente com `makepkg -si` no mesmo diretório.
+Nas [releases do GitHub](https://github.com/IgorGuariroba/agi/releases) que
+incluem o pacote Arch, baixe o arquivo `agi-bin-*.pkg.tar.zst` e o respectivo
+`.sha256` em um diretório vazio. Nesse diretório, execute os comandos abaixo.
+
+```bash
+sha256sum -c agi-bin-*.pkg.tar.zst.sha256 &&
+    sudo pacman -U ./agi-bin-*.pkg.tar.zst
+systemctl --user daemon-reload
+systemctl --user enable --now agi-daemon.service
+agi versao
+```
+
+Para atualizar, repita a verificação e o `pacman -U` com o pacote novo.
 Depois de concluir os Turnos e resolver as Aprovações, feche a UI, execute
 `systemctl --user restart agi-daemon.service` e reabra o AGI. O pacote bloqueia
 `agi atualizar` e a UI consulta uma lista vazia de releases. O pacman não faz
 o backup nem o rollback do diário descritos na [ADR 0013](docs/adr/0013-instalacao-e-atualizacao-segura.md).
+
+O GitHub Actions usa o tarball da própria tag e inclui o pacote no atestado
+de origem. A [receita para o AUR](packaging/aur/agi-bin/PKGBUILD) também
+permite instalar a beta 4 com `(cd packaging/aur/agi-bin && makepkg -si)`
+após instalar o grupo `base-devel`.
 
 Para manter a receita, atualize `pkgver` e `sha256sums`, redefina `pkgrel=1`
 a cada nova versão e gere `.SRCINFO` com `makepkg --printsrcinfo > .SRCINFO`.
