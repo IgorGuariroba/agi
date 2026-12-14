@@ -1,3 +1,5 @@
+//! Perguntas do Agente: formulário de alternativas, resumo e ditado da resposta.
+
 use super::{AprovacaoUi, Decisao, EstadoAprovacao, Icone, egui};
 use std::collections::BTreeMap;
 

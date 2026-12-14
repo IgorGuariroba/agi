@@ -1,3 +1,5 @@
+//! Sugestões de próximo pedido, previstas por Thread.
+
 use super::{EstadoApp, EstadoThread, ThreadId, egui};
 use crate::preferencias::Escolha;
 use std::{

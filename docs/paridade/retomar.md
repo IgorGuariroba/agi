@@ -14,7 +14,7 @@ Procedimento para qualquer agente, em qualquer sessão nova e com contexto limpo
 Cada etapa é uma tela ou um fluxo pequeno. Feche o ciclo antes de abrir a próxima etapa.
 
 1. **Inventário:** um único subagente (no Claude, `sonnet`) com `docs/paridade/explorador.md`, a área, o escopo e o primeiro id livre. Revise o resultado e commite.
-2. **Implementação:** teste egui_kittest primeiro (no Claude, skill `tdd`), depois o código em `crates/agi-ui/`, seguindo `docs/guias/egui-armadilhas.md`. Os valores vêm das medidas e capturas do inventário.
+2. **Implementação:** teste egui_kittest primeiro (no Claude, skill `tdd`), depois o código em `crates/agi-ui/`, seguindo `docs/guias/egui-armadilhas.md`. Os valores vêm das medidas e capturas do inventário. Para achar o módulo, `scripts/mapa_ui.sh`. A cada ciclo de edição, `scripts/verificar_rapido.sh` (fmt, clippy dos crates alterados, markdownlint e inventário).
 3. **Comparação:** `python3 scripts/paridade.py comparar <id>` fora do sandbox. Abra o `lado-a-lado.png` e zere as divergências que não forem de tradução.
 4. **Juiz:** um subagente novo com o texto do juiz em `docs/paridade/missao.md` (Passo 4), os ids e o commit. A resposta vai sem edição para `docs/paridade/vereditos.jsonl`.
 5. **PR:** `scripts/verificar_ci.sh` verde, PR aberto e acompanhado. O merge espera o "pode mesclar" do usuário. Depois, item do ROADMAP em `feito`.

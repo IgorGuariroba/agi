@@ -1,3 +1,5 @@
+//! Pesquisa no projeto por nome de arquivo ou texto literal.
+
 use super::{AcaoAtalho as A, AppUi, TransporteDaemon, egui, projetos, visual};
 use std::{
     io::{BufRead, BufReader},

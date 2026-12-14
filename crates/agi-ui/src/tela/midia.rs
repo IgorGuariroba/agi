@@ -1,3 +1,5 @@
+//! Anexos de mídia: leitura, miniaturas e anexos já enviados.
+
 use super::egui;
 use agi_protocolo::Anexo;
 use base64::{Engine as _, engine::general_purpose::STANDARD};

@@ -59,7 +59,9 @@
       "properties": {
         "regua": { "$ref": "#/$defs/texto" },
         "agi": { "$ref": "#/$defs/texto" },
-        "texto": { "type": "array", "uniqueItems": true, "items": { "enum": ["x", "y", "largura", "altura"] } }
+        "texto": { "type": "array", "uniqueItems": true, "items": { "enum": ["x", "y", "largura", "altura"] } },
+        "ancora": { "enum": ["esquerda", "direita"] },
+        "indice": { "type": "integer", "minimum": 0 }
       }
     },
     "texto": { "type": "string", "pattern": "\\S" },
