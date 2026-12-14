@@ -1,0 +1,1578 @@
+[
+  {
+    "id": "casca.1",
+    "titulo": "Primeira tela: layout geral da configuração de Agentes",
+    "roteiro": {
+      "fixture": "Raiz nova do explorador (home e pasta de projeto vazias): `t3 serve` isolado, sem Agente configurado e sem login. Pareie pela URL do log, abra a janela em 1440x900 com escala 1 e defina prefers-color-scheme (escuro/claro). A tela inicial é /welcome (main \"Welcome\"). Não clique em nada que saia dela.",
+      "passos": [
+        "Abrir a primeira tela (1440x900, escala 1).",
+        "Medir a janela, a coluna central e as quatro faixas (cabeçalho, Agentes, Projetos, aviso)."
+      ],
+      "esperado": "Fundo preto (#000000) no escuro e #fcfcfc no claro cobrindo 1440x900, sem barra lateral. Coluna de 720px centrada (x=360..1080) com padding 80px 24px 32px. Cabeçalho y=80 (altura 32); linha divisória em y~152; seção Agentes y=153..368; linha divisória em y~368; faixa Projetos y~393..425; aviso colado ao rodapé (y~852). Nenhum scroll.",
+      "controles": [
+        {
+          "regua": "Set up your agents. Install, sign in, paste a code.",
+          "agi": "Configure seus Agentes. Instale, entre, cole um código.",
+          "texto": [
+            "largura"
+          ]
+        },
+        {
+          "regua": "Set up all",
+          "agi": "Configurar todos"
+        },
+        {
+          "regua": "Start without an agent",
+          "agi": "Iniciar sem Agente"
+        },
+        {
+          "regua": "Start",
+          "agi": "Iniciar"
+        }
+      ]
+    },
+    "estados": [
+      "padrão: nenhum Agente configurado, nenhum Projeto",
+      "região principal main com nome acessível \"Welcome\"",
+      "URL /welcome"
+    ],
+    "comportamento": "Tela única de boas-vindas. A ordem vertical é: título com 'Set up all', seção Agents (3 cartões e 'Add more agents'), faixa Projects com 'Start without an agent' e 'Start' (desabilitado), aviso de telemetria no rodapé. Divisórias de 1px (cor branca 8% no escuro).",
+    "medidas": [
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "amostras": [
+          [
+            10,
+            10
+          ],
+          [
+            720,
+            600
+          ],
+          [
+            1006,
+            96
+          ],
+          [
+            1032,
+            193
+          ],
+          [
+            1032,
+            241
+          ],
+          [
+            1030,
+            409
+          ]
+        ],
+        "valores": {
+          "pagina": {
+            "x": 0,
+            "y": 0,
+            "largura": 1440,
+            "altura": 900,
+            "fundo": "#000000",
+            "coluna": "x=360, largura=720 (centrada), padding da área 80px 24px 32px"
+          },
+          "titulo": {
+            "x": 360.0,
+            "y": 80.0,
+            "largura": 524.2,
+            "altura": 32.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "24px",
+            "peso": "600",
+            "altura_linha": "32px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px #141414",
+            "sombra": "nenhuma"
+          },
+          "secao_agents": {
+            "x": 360.0,
+            "y": 169.0,
+            "largura": 43.6,
+            "altura": 40.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "400",
+            "altura_linha": "40px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px #141414",
+            "sombra": "nenhuma"
+          },
+          "rodape_projetos": {
+            "x": 360.0,
+            "y": 398.5,
+            "largura": 240.4,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "400",
+            "altura_linha": "20px",
+            "cor": "#606060",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px #141414",
+            "sombra": "nenhuma"
+          },
+          "aviso": {
+            "x": 360.0,
+            "y": 802.1,
+            "largura": 720.0,
+            "altura": 65.9,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "11px",
+            "peso": "400",
+            "altura_linha": "17.875px",
+            "cor": "#707070",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "48px 0px 0px",
+            "borda": "0px #141414",
+            "sombra": "nenhuma"
+          }
+        }
+      },
+      {
+        "largura": 1440,
+        "tema": "claro",
+        "amostras": [
+          [
+            10,
+            10
+          ],
+          [
+            720,
+            600
+          ],
+          [
+            1006,
+            96
+          ],
+          [
+            1032,
+            193
+          ],
+          [
+            1032,
+            241
+          ],
+          [
+            1030,
+            409
+          ]
+        ],
+        "valores": {
+          "pagina": {
+            "x": 0,
+            "y": 0,
+            "largura": 1440,
+            "altura": 900,
+            "fundo": "#fcfcfc",
+            "coluna": "x=360, largura=720 (centrada), padding da área 80px 24px 32px"
+          },
+          "titulo": {
+            "x": 360.0,
+            "y": 80.0,
+            "largura": 524.2,
+            "altura": 32.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "24px",
+            "peso": "600",
+            "altura_linha": "32px",
+            "cor": "#18181b",
+            "fundo": "#fcfcfc",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px #e4e4e7",
+            "sombra": "nenhuma"
+          },
+          "secao_agents": {
+            "x": 360.0,
+            "y": 169.0,
+            "largura": 43.6,
+            "altura": 40.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "400",
+            "altura_linha": "40px",
+            "cor": "#71717b",
+            "fundo": "#fcfcfc",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px #e4e4e7",
+            "sombra": "nenhuma"
+          },
+          "rodape_projetos": {
+            "x": 360.0,
+            "y": 398.5,
+            "largura": 240.4,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "400",
+            "altura_linha": "20px",
+            "cor": "#a9a9af",
+            "fundo": "#fcfcfc",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px #e4e4e7",
+            "sombra": "nenhuma"
+          },
+          "aviso": {
+            "x": 360.0,
+            "y": 802.1,
+            "largura": 720.0,
+            "altura": 65.9,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "11px",
+            "peso": "400",
+            "altura_linha": "17.875px",
+            "cor": "#9b9ba2",
+            "fundo": "#fcfcfc",
+            "raio": "0px",
+            "padding": "48px 0px 0px",
+            "borda": "0px #e4e4e7",
+            "sombra": "nenhuma"
+          }
+        }
+      }
+    ],
+    "textos": [
+      "Set up your agents. Install, sign in, paste a code.",
+      "Agents",
+      "Projects · after your first agent is ready",
+      "T3 Code collects pseudonymous product usage data to improve the app. To opt out, see the privacy policy."
+    ],
+    "atalhos": [],
+    "persistencia": "Sem Agente configurado a tela é sempre /welcome; nenhum dado é gravado só por abrir ou passar o mouse.",
+    "fontes": [
+      "target/paridade/explorar/casca/evidencias/02-1440-escuro/regua.png",
+      "target/paridade/explorar/casca/evidencias/02-1440-escuro/dom.json",
+      "target/paridade/explorar/casca/evidencias/02-1440-escuro/aria.json",
+      "target/paridade/explorar/casca/evidencias/02-1440-claro/regua.png",
+      "target/paridade/explorar/casca/evidencias/02-1440-claro/dom.json",
+      "target/paridade/explorar/casca/evidencias/02.json"
+    ]
+  },
+  {
+    "id": "casca.2",
+    "titulo": "Título e subtítulo da primeira tela",
+    "roteiro": {
+      "fixture": "Raiz nova do explorador (home e pasta de projeto vazias): `t3 serve` isolado, sem Agente configurado e sem login. Pareie pela URL do log, abra a janela em 1440x900 com escala 1 e defina prefers-color-scheme (escuro/claro). A tela inicial é /welcome (main \"Welcome\"). Não clique em nada que saia dela.",
+      "passos": [
+        "Abrir a primeira tela (1440x900, escala 1).",
+        "Medir o h1 e o trecho em cinza."
+      ],
+      "esperado": "h1 em y=80, 24px/32px, peso 600, tracking apertado; 'Set up your agents.' em cor de texto (#f5f5f5 escuro) e 'Install, sign in, paste a code.' em cinza (#a1a1a1 escuro) na mesma linha, largura total 524px.",
+      "controles": [
+        {
+          "regua": "Set up your agents. Install, sign in, paste a code.",
+          "agi": "Configure seus Agentes. Instale, entre, cole um código.",
+          "texto": [
+            "largura"
+          ]
+        }
+      ]
+    },
+    "estados": [
+      "padrão"
+    ],
+    "comportamento": "Título nível 1 com duas frases; a segunda frase é um span com cor de texto atenuada.",
+    "medidas": [
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "amostras": [
+          [
+            10,
+            10
+          ],
+          [
+            720,
+            100
+          ]
+        ],
+        "valores": {
+          "titulo": {
+            "x": 360.0,
+            "y": 80.0,
+            "largura": 524.2,
+            "altura": 32.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "24px",
+            "peso": "600",
+            "altura_linha": "32px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px #141414",
+            "sombra": "nenhuma"
+          },
+          "subtitulo": {
+            "x": 577.4,
+            "y": 82.0,
+            "largura": 306.8,
+            "altura": 27.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "24px",
+            "peso": "600",
+            "altura_linha": "32px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px #141414",
+            "sombra": "nenhuma"
+          }
+        }
+      },
+      {
+        "largura": 1440,
+        "tema": "claro",
+        "amostras": [
+          [
+            10,
+            10
+          ],
+          [
+            720,
+            100
+          ]
+        ],
+        "valores": {
+          "titulo": {
+            "x": 360.0,
+            "y": 80.0,
+            "largura": 524.2,
+            "altura": 32.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "24px",
+            "peso": "600",
+            "altura_linha": "32px",
+            "cor": "#18181b",
+            "fundo": "#fcfcfc",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px #e4e4e7",
+            "sombra": "nenhuma"
+          },
+          "subtitulo": {
+            "x": 577.4,
+            "y": 82.0,
+            "largura": 306.8,
+            "altura": 27.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "24px",
+            "peso": "600",
+            "altura_linha": "32px",
+            "cor": "#71717b",
+            "fundo": "#fcfcfc",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px #e4e4e7",
+            "sombra": "nenhuma"
+          }
+        }
+      }
+    ],
+    "textos": [
+      "Set up your agents.",
+      "Install, sign in, paste a code."
+    ],
+    "atalhos": [],
+    "persistencia": "Sem Agente configurado a tela é sempre /welcome; nenhum dado é gravado só por abrir ou passar o mouse.",
+    "fontes": [
+      "target/paridade/explorar/casca/evidencias/02-1440-escuro/regua.png",
+      "target/paridade/explorar/casca/evidencias/02-1440-escuro/dom.json",
+      "target/paridade/explorar/casca/evidencias/02-1440-escuro/aria.json",
+      "target/paridade/explorar/casca/evidencias/02-1440-claro/regua.png",
+      "target/paridade/explorar/casca/evidencias/02-1440-claro/dom.json",
+      "target/paridade/explorar/casca/evidencias/02.json"
+    ]
+  },
+  {
+    "id": "casca.3",
+    "titulo": "Botão 'Set up all' (Configurar todos)",
+    "roteiro": {
+      "fixture": "Raiz nova do explorador (home e pasta de projeto vazias): `t3 serve` isolado, sem Agente configurado e sem login. Pareie pela URL do log, abra a janela em 1440x900 com escala 1 e defina prefers-color-scheme (escuro/claro). A tela inicial é /welcome (main \"Welcome\"). Não clique em nada que saia dela.",
+      "passos": [
+        "Abrir a primeira tela (1440x900, escala 1).",
+        "Medir o botão em x=1002,y=82.",
+        "Passar o mouse e comparar o fundo.",
+        "Tab uma vez e inspecionar o anel."
+      ],
+      "esperado": "Botão 78x28, 14px peso 500, raio 8px, borda 1px, fundo branco 3,5% no escuro (#090909) e #ffffff no claro. Hover: fundo branco 7% (#121212) no escuro e #f8f8f8 no claro; cursor pointer. Foco por Tab: anel interno de 3px na cor primária mais 1px na cor de fundo.",
+      "controles": [
+        {
+          "regua": "Set up all",
+          "agi": "Configurar todos",
+          "texto": [
+            "largura"
+          ]
+        }
+      ]
+    },
+    "estados": [
+      "padrão",
+      "hover",
+      "foco por teclado"
+    ],
+    "comportamento": "Primeiro item na ordem de Tab. Dispara a configuração de todos os Agentes (não exercitado: sai da tela).",
+    "medidas": [
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "amostras": [
+          [
+            1006,
+            96
+          ]
+        ],
+        "valores": {
+          "set_up_all": {
+            "x": 1001.6,
+            "y": 82.0,
+            "largura": 78.4,
+            "altura": 28.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#090909",
+            "raio": "8px",
+            "padding": "0px 9px",
+            "borda": "1px #1c1c1c",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px"
+          }
+        }
+      },
+      {
+        "largura": 1440,
+        "tema": "claro",
+        "amostras": [
+          [
+            1006,
+            96
+          ]
+        ],
+        "valores": {
+          "set_up_all": {
+            "x": 1001.6,
+            "y": 82.0,
+            "largura": 78.4,
+            "altura": 28.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#18181b",
+            "fundo": "#ffffff",
+            "raio": "8px",
+            "padding": "0px 9px",
+            "borda": "1px #d4d4d8",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px"
+          }
+        }
+      }
+    ],
+    "textos": [
+      "Set up all"
+    ],
+    "atalhos": [],
+    "persistencia": "Sem Agente configurado a tela é sempre /welcome; nenhum dado é gravado só por abrir ou passar o mouse.",
+    "fontes": [
+      "target/paridade/explorar/casca/evidencias/02-1440-escuro/regua.png",
+      "target/paridade/explorar/casca/evidencias/02-1440-escuro/dom.json",
+      "target/paridade/explorar/casca/evidencias/02-1440-escuro/aria.json",
+      "target/paridade/explorar/casca/evidencias/02-1440-claro/regua.png",
+      "target/paridade/explorar/casca/evidencias/02-1440-claro/dom.json",
+      "target/paridade/explorar/casca/evidencias/02.json"
+    ]
+  },
+  {
+    "id": "casca.4",
+    "titulo": "Cartão de Agente Claude e botão 'Set up Claude'",
+    "roteiro": {
+      "fixture": "Raiz nova do explorador (home e pasta de projeto vazias): `t3 serve` isolado, sem Agente configurado e sem login. Pareie pela URL do log, abra a janela em 1440x900 com escala 1 e defina prefers-color-scheme (escuro/claro). A tela inicial é /welcome (main \"Welcome\"). Não clique em nada que saia dela.",
+      "passos": [
+        "Abrir a primeira tela (1440x900, escala 1).",
+        "Medir a linha do Claude (y=169..217).",
+        "Passar o mouse no botão azul."
+      ],
+      "esperado": "Linha com ícone 18x18 em x=497, nome 'Claude' (14px/500, #f5f5f5), status 'Not set up' (12px/19,5px, cinza) e botão 'Set up' 51x24 alinhado à direita (x=1029..1080), 12px peso 500, raio 8px. É o botão primário: fundo #346bf1 escuro / #1b4ed8 claro, texto branco. Hover: fundo primário a 90% (#2f60d9 escuro, #3160db claro). Nome acessível do botão: 'Set up Claude'.",
+      "controles": [
+        {
+          "regua": "Claude",
+          "agi": "Claude"
+        },
+        {
+          "regua": "Set up Claude",
+          "agi": "Configurar Claude",
+          "texto": [
+            "largura"
+          ]
+        }
+      ]
+    },
+    "estados": [
+      "padrão",
+      "hover",
+      "foco por teclado"
+    ],
+    "comportamento": "Primeiro cartão tem o único botão destacado em azul; os demais são secundários.",
+    "medidas": [
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "amostras": [
+          [
+            1032,
+            193
+          ]
+        ],
+        "valores": {
+          "claude_nome": {
+            "x": 528.0,
+            "y": 173.0,
+            "largura": 489.3,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px #141414",
+            "sombra": "nenhuma"
+          },
+          "claude_status": {
+            "x": 528.0,
+            "y": 193.0,
+            "largura": 489.3,
+            "altura": 19.5,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "400",
+            "altura_linha": "19.5px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px #141414",
+            "sombra": "nenhuma"
+          },
+          "claude_botao": {
+            "x": 1001.6,
+            "y": 82.0,
+            "largura": 78.4,
+            "altura": 28.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#090909",
+            "raio": "8px",
+            "padding": "0px 9px",
+            "borda": "1px #1c1c1c",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px"
+          }
+        }
+      },
+      {
+        "largura": 1440,
+        "tema": "claro",
+        "amostras": [
+          [
+            1032,
+            193
+          ]
+        ],
+        "valores": {
+          "claude_nome": {
+            "x": 528.0,
+            "y": 173.0,
+            "largura": 489.3,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#18181b",
+            "fundo": "#fcfcfc",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px #e4e4e7",
+            "sombra": "nenhuma"
+          },
+          "claude_status": {
+            "x": 528.0,
+            "y": 193.0,
+            "largura": 489.3,
+            "altura": 19.5,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "400",
+            "altura_linha": "19.5px",
+            "cor": "#71717b",
+            "fundo": "#fcfcfc",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px #e4e4e7",
+            "sombra": "nenhuma"
+          },
+          "claude_botao": {
+            "x": 1001.6,
+            "y": 82.0,
+            "largura": 78.4,
+            "altura": 28.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#18181b",
+            "fundo": "#ffffff",
+            "raio": "8px",
+            "padding": "0px 9px",
+            "borda": "1px #d4d4d8",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px"
+          }
+        }
+      }
+    ],
+    "textos": [
+      "Claude",
+      "Not set up",
+      "Set up"
+    ],
+    "atalhos": [],
+    "persistencia": "Sem Agente configurado a tela é sempre /welcome; nenhum dado é gravado só por abrir ou passar o mouse.",
+    "fontes": [
+      "target/paridade/explorar/casca/evidencias/02-1440-escuro/regua.png",
+      "target/paridade/explorar/casca/evidencias/02-1440-escuro/dom.json",
+      "target/paridade/explorar/casca/evidencias/02-1440-escuro/aria.json",
+      "target/paridade/explorar/casca/evidencias/02-1440-claro/regua.png",
+      "target/paridade/explorar/casca/evidencias/02-1440-claro/dom.json",
+      "target/paridade/explorar/casca/evidencias/02.json"
+    ]
+  },
+  {
+    "id": "casca.5",
+    "titulo": "Cartão de Agente Codex e botão 'Set up Codex'",
+    "roteiro": {
+      "fixture": "Raiz nova do explorador (home e pasta de projeto vazias): `t3 serve` isolado, sem Agente configurado e sem login. Pareie pela URL do log, abra a janela em 1440x900 com escala 1 e defina prefers-color-scheme (escuro/claro). A tela inicial é /welcome (main \"Welcome\"). Não clique em nada que saia dela.",
+      "passos": [
+        "Abrir a primeira tela (1440x900, escala 1).",
+        "Medir a linha do Codex (y=217..264).",
+        "Passar o mouse no botão."
+      ],
+      "esperado": "Mesma estrutura do cartão Claude em y=229 (botão). Botão secundário 51x24, 12px/500, raio 8px, borda 1px branca 11% (escuro), fundo #090909 escuro e #ffffff claro; hover #121212 escuro e #f8f8f8 claro.",
+      "controles": [
+        {
+          "regua": "Codex",
+          "agi": "Codex"
+        },
+        {
+          "regua": "Set up Codex",
+          "agi": "Configurar Codex",
+          "texto": [
+            "largura"
+          ]
+        }
+      ]
+    },
+    "estados": [
+      "padrão",
+      "hover",
+      "foco por teclado"
+    ],
+    "comportamento": "Nome acessível do botão: 'Set up Codex'.",
+    "medidas": [
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "amostras": [
+          [
+            1032,
+            241
+          ]
+        ],
+        "valores": {
+          "codex_nome": {
+            "x": 528.0,
+            "y": 220.5,
+            "largura": 489.3,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px #141414",
+            "sombra": "nenhuma"
+          },
+          "codex_botao": {
+            "x": 1029.3,
+            "y": 181.2,
+            "largura": 50.7,
+            "altura": 24.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#ffffff",
+            "fundo": "#346bf1",
+            "raio": "8px",
+            "padding": "0px 7px",
+            "borda": "1px #346bf1",
+            "sombra": "oklab(0.999994 0.0000455678 0.0000200868 / 0.16) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0.571 -0.021951 -0.20885 / 0.24) 0px 1px 2px 0px"
+          }
+        }
+      },
+      {
+        "largura": 1440,
+        "tema": "claro",
+        "amostras": [
+          [
+            1032,
+            241
+          ]
+        ],
+        "valores": {
+          "codex_nome": {
+            "x": 528.0,
+            "y": 220.5,
+            "largura": 489.3,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#18181b",
+            "fundo": "#fcfcfc",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px #e4e4e7",
+            "sombra": "nenhuma"
+          },
+          "codex_botao": {
+            "x": 1029.3,
+            "y": 181.2,
+            "largura": 50.7,
+            "altura": 24.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#ffffff",
+            "fundo": "#1b4ed8",
+            "raio": "8px",
+            "padding": "0px 7px",
+            "borda": "1px #1b4ed8",
+            "sombra": "oklab(0.999994 0.0000455678 0.0000200868 / 0.16) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0.488 -0.0226826 -0.215811 / 0.24) 0px 1px 2px 0px"
+          }
+        }
+      }
+    ],
+    "textos": [
+      "Codex",
+      "Not set up",
+      "Set up"
+    ],
+    "atalhos": [],
+    "persistencia": "Sem Agente configurado a tela é sempre /welcome; nenhum dado é gravado só por abrir ou passar o mouse.",
+    "fontes": [
+      "target/paridade/explorar/casca/evidencias/02-1440-escuro/regua.png",
+      "target/paridade/explorar/casca/evidencias/02-1440-escuro/dom.json",
+      "target/paridade/explorar/casca/evidencias/02-1440-escuro/aria.json",
+      "target/paridade/explorar/casca/evidencias/02-1440-claro/regua.png",
+      "target/paridade/explorar/casca/evidencias/02-1440-claro/dom.json",
+      "target/paridade/explorar/casca/evidencias/02.json"
+    ]
+  },
+  {
+    "id": "casca.6",
+    "titulo": "Cartão de Agente Antigravity e botão 'Set up Antigravity'",
+    "roteiro": {
+      "fixture": "Raiz nova do explorador (home e pasta de projeto vazias): `t3 serve` isolado, sem Agente configurado e sem login. Pareie pela URL do log, abra a janela em 1440x900 com escala 1 e defina prefers-color-scheme (escuro/claro). A tela inicial é /welcome (main \"Welcome\"). Não clique em nada que saia dela.",
+      "passos": [
+        "Abrir a primeira tela (1440x900, escala 1).",
+        "Medir a linha do Antigravity (y=264..312).",
+        "Passar o mouse no botão."
+      ],
+      "esperado": "Mesma estrutura do cartão Codex, botão em y=276 (51x24), secundário; hover igual ao do Codex.",
+      "controles": [
+        {
+          "regua": "Antigravity",
+          "agi": "Antigravity"
+        },
+        {
+          "regua": "Set up Antigravity",
+          "agi": "Configurar Antigravity",
+          "texto": [
+            "largura"
+          ]
+        }
+      ]
+    },
+    "estados": [
+      "padrão",
+      "hover",
+      "foco por teclado"
+    ],
+    "comportamento": "Nome acessível do botão: 'Set up Antigravity'.",
+    "medidas": [
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "amostras": [
+          [
+            1032,
+            288
+          ]
+        ],
+        "valores": {
+          "antigravity_nome": {
+            "x": 528.0,
+            "y": 268.0,
+            "largura": 489.3,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px #141414",
+            "sombra": "nenhuma"
+          },
+          "antigravity_botao": {
+            "x": 1029.3,
+            "y": 228.8,
+            "largura": 50.7,
+            "altura": 24.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#f5f5f5",
+            "fundo": "#090909",
+            "raio": "8px",
+            "padding": "0px 7px",
+            "borda": "1px #1c1c1c",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px"
+          }
+        }
+      },
+      {
+        "largura": 1440,
+        "tema": "claro",
+        "amostras": [
+          [
+            1032,
+            288
+          ]
+        ],
+        "valores": {
+          "antigravity_nome": {
+            "x": 528.0,
+            "y": 268.0,
+            "largura": 489.3,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#18181b",
+            "fundo": "#fcfcfc",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px #e4e4e7",
+            "sombra": "nenhuma"
+          },
+          "antigravity_botao": {
+            "x": 1029.3,
+            "y": 228.8,
+            "largura": 50.7,
+            "altura": 24.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#18181b",
+            "fundo": "#ffffff",
+            "raio": "8px",
+            "padding": "0px 7px",
+            "borda": "1px #d4d4d8",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px"
+          }
+        }
+      }
+    ],
+    "textos": [
+      "Antigravity",
+      "Not set up",
+      "Set up"
+    ],
+    "atalhos": [],
+    "persistencia": "Sem Agente configurado a tela é sempre /welcome; nenhum dado é gravado só por abrir ou passar o mouse.",
+    "fontes": [
+      "target/paridade/explorar/casca/evidencias/02-1440-escuro/regua.png",
+      "target/paridade/explorar/casca/evidencias/02-1440-escuro/dom.json",
+      "target/paridade/explorar/casca/evidencias/02-1440-escuro/aria.json",
+      "target/paridade/explorar/casca/evidencias/02-1440-claro/regua.png",
+      "target/paridade/explorar/casca/evidencias/02-1440-claro/dom.json",
+      "target/paridade/explorar/casca/evidencias/02.json"
+    ]
+  },
+  {
+    "id": "casca.7",
+    "titulo": "Linha recolhida 'Add more agents' (Adicionar mais Agentes)",
+    "roteiro": {
+      "fixture": "Raiz nova do explorador (home e pasta de projeto vazias): `t3 serve` isolado, sem Agente configurado e sem login. Pareie pela URL do log, abra a janela em 1440x900 com escala 1 e defina prefers-color-scheme (escuro/claro). A tela inicial é /welcome (main \"Welcome\"). Não clique em nada que saia dela.",
+      "passos": [
+        "Abrir a primeira tela (1440x900, escala 1).",
+        "Medir a linha em y=312 (altura 40).",
+        "Passar o mouse e comparar a cor do texto.",
+        "Tab até ela e inspecionar o anel."
+      ],
+      "esperado": "Botão de largura total 584x40 (x=496..1080), raio 6px, sem fundo. Ícone '+' (16px), texto 'Add more agents' 14px cinza, 7 ícones de Agentes de 14px (x=647..793) e seta para baixo em x=1064. Hover: o texto passa à cor de texto principal (grupo) e o fundo continua transparente; cursor pointer. Foco por teclado: anel interno de 2px na cor primária. aria-expanded=false."
+    },
+    "estados": [
+      "recolhido (aria-expanded=false)",
+      "hover",
+      "foco por teclado"
+    ],
+    "comportamento": "É um colapsável: Enter alterna a expansão sem sair da tela (ver casca.12). O rótulo \"Add more agents\" aparece em 3 nós do DOM (botão, texto e contêiner), por isso este item não tem par automático em roteiro.controles.",
+    "medidas": [
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "amostras": [
+          [
+            1060,
+            332
+          ],
+          [
+            500,
+            332
+          ]
+        ],
+        "valores": {
+          "add_more": {
+            "x": 496.0,
+            "y": 311.5,
+            "largura": 584.0,
+            "altura": 40.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "16px",
+            "peso": "400",
+            "altura_linha": "24px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "6px",
+            "padding": "0px",
+            "borda": "0px #141414",
+            "sombra": "nenhuma"
+          },
+          "add_more_texto": {
+            "x": 528.0,
+            "y": 321.5,
+            "largura": 106.6,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "400",
+            "altura_linha": "20px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px #141414",
+            "sombra": "nenhuma"
+          }
+        }
+      },
+      {
+        "largura": 1440,
+        "tema": "claro",
+        "amostras": [
+          [
+            1060,
+            332
+          ],
+          [
+            500,
+            332
+          ]
+        ],
+        "valores": {
+          "add_more": {
+            "x": 496.0,
+            "y": 311.5,
+            "largura": 584.0,
+            "altura": 40.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "16px",
+            "peso": "400",
+            "altura_linha": "24px",
+            "cor": "#262626",
+            "fundo": "#fcfcfc",
+            "raio": "6px",
+            "padding": "0px",
+            "borda": "0px #e4e4e7",
+            "sombra": "nenhuma"
+          },
+          "add_more_texto": {
+            "x": 528.0,
+            "y": 321.5,
+            "largura": 106.6,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "400",
+            "altura_linha": "20px",
+            "cor": "#71717b",
+            "fundo": "#fcfcfc",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px #e4e4e7",
+            "sombra": "nenhuma"
+          }
+        }
+      }
+    ],
+    "textos": [
+      "Add more agents"
+    ],
+    "atalhos": [],
+    "persistencia": "Sem Agente configurado a tela é sempre /welcome; nenhum dado é gravado só por abrir ou passar o mouse.",
+    "fontes": [
+      "target/paridade/explorar/casca/evidencias/02-1440-escuro/regua.png",
+      "target/paridade/explorar/casca/evidencias/02-1440-escuro/dom.json",
+      "target/paridade/explorar/casca/evidencias/02-1440-escuro/aria.json",
+      "target/paridade/explorar/casca/evidencias/02-1440-claro/regua.png",
+      "target/paridade/explorar/casca/evidencias/02-1440-claro/dom.json",
+      "target/paridade/explorar/casca/evidencias/02.json"
+    ]
+  },
+  {
+    "id": "casca.8",
+    "titulo": "Faixa Projetos: texto 'Projects · after your first agent is ready'",
+    "roteiro": {
+      "fixture": "Raiz nova do explorador (home e pasta de projeto vazias): `t3 serve` isolado, sem Agente configurado e sem login. Pareie pela URL do log, abra a janela em 1440x900 com escala 1 e defina prefers-color-scheme (escuro/claro). A tela inicial é /welcome (main \"Welcome\"). Não clique em nada que saia dela.",
+      "passos": [
+        "Abrir a primeira tela (1440x900, escala 1).",
+        "Medir o texto em y=398."
+      ],
+      "esperado": "Texto de 14px/20px em cinza a 60% (x=360, largura 240), alinhado à esquerda da faixa, na mesma linha dos botões à direita.",
+      "controles": [
+        {
+          "regua": "Projects · after your first agent is ready",
+          "agi": "Projetos · depois do primeiro Agente pronto",
+          "texto": [
+            "largura"
+          ]
+        }
+      ]
+    },
+    "estados": [
+      "padrão"
+    ],
+    "comportamento": "Texto estático, não interativo.",
+    "medidas": [
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "amostras": [
+          [
+            10,
+            409
+          ],
+          [
+            720,
+            409
+          ]
+        ],
+        "valores": {
+          "rodape_projetos": {
+            "x": 360.0,
+            "y": 398.5,
+            "largura": 240.4,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "400",
+            "altura_linha": "20px",
+            "cor": "#606060",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px #141414",
+            "sombra": "nenhuma"
+          }
+        }
+      },
+      {
+        "largura": 1440,
+        "tema": "claro",
+        "amostras": [
+          [
+            10,
+            409
+          ],
+          [
+            720,
+            409
+          ]
+        ],
+        "valores": {
+          "rodape_projetos": {
+            "x": 360.0,
+            "y": 398.5,
+            "largura": 240.4,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "400",
+            "altura_linha": "20px",
+            "cor": "#a9a9af",
+            "fundo": "#fcfcfc",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px #e4e4e7",
+            "sombra": "nenhuma"
+          }
+        }
+      }
+    ],
+    "textos": [
+      "Projects · after your first agent is ready"
+    ],
+    "atalhos": [],
+    "persistencia": "Sem Agente configurado a tela é sempre /welcome; nenhum dado é gravado só por abrir ou passar o mouse.",
+    "fontes": [
+      "target/paridade/explorar/casca/evidencias/02-1440-escuro/regua.png",
+      "target/paridade/explorar/casca/evidencias/02-1440-escuro/dom.json",
+      "target/paridade/explorar/casca/evidencias/02-1440-escuro/aria.json",
+      "target/paridade/explorar/casca/evidencias/02-1440-claro/regua.png",
+      "target/paridade/explorar/casca/evidencias/02-1440-claro/dom.json",
+      "target/paridade/explorar/casca/evidencias/02.json"
+    ]
+  },
+  {
+    "id": "casca.9",
+    "titulo": "Botão 'Start without an agent' (Iniciar sem Agente)",
+    "roteiro": {
+      "fixture": "Raiz nova do explorador (home e pasta de projeto vazias): `t3 serve` isolado, sem Agente configurado e sem login. Pareie pela URL do log, abra a janela em 1440x900 com escala 1 e defina prefers-color-scheme (escuro/claro). A tela inicial é /welcome (main \"Welcome\"). Não clique em nada que saia dela.",
+      "passos": [
+        "Abrir a primeira tela (1440x900, escala 1).",
+        "Medir o botão em x=859,y=396 (156x24).",
+        "Passar o mouse.",
+        "Tab até ele e inspecionar o anel."
+      ],
+      "esperado": "Botão inline 156x24, 16px peso 500, cor cinza (#a1a1a1 escuro), sem fundo nem borda, raio 0. Hover: sem mudança visível no botão. Foco por teclado: outline sólido de 2px na cor primária (#346bf1). Cursor pointer. Clicar leva a outra tela (não exercitado).",
+      "controles": [
+        {
+          "regua": "Start without an agent",
+          "agi": "Iniciar sem Agente",
+          "texto": [
+            "largura"
+          ]
+        }
+      ]
+    },
+    "estados": [
+      "padrão",
+      "hover (sem mudança)",
+      "foco por teclado"
+    ],
+    "comportamento": "Sexto na ordem de Tab (o botão 'Start' desabilitado é pulado).",
+    "medidas": [
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "amostras": [
+          [
+            700,
+            409
+          ],
+          [
+            1000,
+            409
+          ]
+        ],
+        "valores": {
+          "start_sem_agente": {
+            "x": 858.8,
+            "y": 396.5,
+            "largura": 155.7,
+            "altura": 24.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "16px",
+            "peso": "500",
+            "altura_linha": "24px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px #141414",
+            "sombra": "nenhuma"
+          }
+        }
+      },
+      {
+        "largura": 1440,
+        "tema": "claro",
+        "amostras": [
+          [
+            700,
+            409
+          ],
+          [
+            1000,
+            409
+          ]
+        ],
+        "valores": {
+          "start_sem_agente": {
+            "x": 858.8,
+            "y": 396.5,
+            "largura": 155.7,
+            "altura": 24.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "16px",
+            "peso": "500",
+            "altura_linha": "24px",
+            "cor": "#71717b",
+            "fundo": "#fcfcfc",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px #e4e4e7",
+            "sombra": "nenhuma"
+          }
+        }
+      }
+    ],
+    "textos": [
+      "Start without an agent"
+    ],
+    "atalhos": [],
+    "persistencia": "Sem Agente configurado a tela é sempre /welcome; nenhum dado é gravado só por abrir ou passar o mouse.",
+    "fontes": [
+      "target/paridade/explorar/casca/evidencias/02-1440-escuro/regua.png",
+      "target/paridade/explorar/casca/evidencias/02-1440-escuro/dom.json",
+      "target/paridade/explorar/casca/evidencias/02-1440-escuro/aria.json",
+      "target/paridade/explorar/casca/evidencias/02-1440-claro/regua.png",
+      "target/paridade/explorar/casca/evidencias/02-1440-claro/dom.json",
+      "target/paridade/explorar/casca/evidencias/02.json"
+    ]
+  },
+  {
+    "id": "casca.10",
+    "titulo": "Botão 'Start' (Iniciar) desabilitado",
+    "roteiro": {
+      "fixture": "Raiz nova do explorador (home e pasta de projeto vazias): `t3 serve` isolado, sem Agente configurado e sem login. Pareie pela URL do log, abra a janela em 1440x900 com escala 1 e defina prefers-color-scheme (escuro/claro). A tela inicial é /welcome (main \"Welcome\"). Não clique em nada que saia dela.",
+      "passos": [
+        "Abrir a primeira tela (1440x900, escala 1).",
+        "Medir o botão em x=1026,y=393 (54x32).",
+        "Tentar Tab e hover."
+      ],
+      "esperado": "Botão primário 54x32, 14px/500, texto branco, raio 8px, fundo primário com opacidade reduzida (disabled): pixel #21449a no escuro e #6b8ce4 no claro. disabled=true: fora da ordem de Tab, sem mudança no hover.",
+      "controles": [
+        {
+          "regua": "Start",
+          "agi": "Iniciar",
+          "texto": [
+            "largura"
+          ]
+        }
+      ]
+    },
+    "estados": [
+      "desabilitado (enquanto nenhum Agente está pronto)"
+    ],
+    "comportamento": "Fica habilitado só depois de um Agente pronto (não exercitado: exige login).",
+    "medidas": [
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "amostras": [
+          [
+            1030,
+            409
+          ]
+        ],
+        "valores": {
+          "start": {
+            "x": 1026.4,
+            "y": 392.5,
+            "largura": 53.6,
+            "altura": 32.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#ffffff",
+            "fundo": "#346bf1",
+            "raio": "8px",
+            "padding": "0px 11px",
+            "borda": "1px #346bf1",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px"
+          }
+        }
+      },
+      {
+        "largura": 1440,
+        "tema": "claro",
+        "amostras": [
+          [
+            1030,
+            409
+          ]
+        ],
+        "valores": {
+          "start": {
+            "x": 1026.4,
+            "y": 392.5,
+            "largura": 53.6,
+            "altura": 32.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#ffffff",
+            "fundo": "#1b4ed8",
+            "raio": "8px",
+            "padding": "0px 11px",
+            "borda": "1px #1b4ed8",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px"
+          }
+        }
+      }
+    ],
+    "textos": [
+      "Start"
+    ],
+    "atalhos": [],
+    "persistencia": "Sem Agente configurado a tela é sempre /welcome; nenhum dado é gravado só por abrir ou passar o mouse.",
+    "fontes": [
+      "target/paridade/explorar/casca/evidencias/02-1440-escuro/regua.png",
+      "target/paridade/explorar/casca/evidencias/02-1440-escuro/dom.json",
+      "target/paridade/explorar/casca/evidencias/02-1440-escuro/aria.json",
+      "target/paridade/explorar/casca/evidencias/02-1440-claro/regua.png",
+      "target/paridade/explorar/casca/evidencias/02-1440-claro/dom.json",
+      "target/paridade/explorar/casca/evidencias/02.json"
+    ]
+  },
+  {
+    "id": "casca.11",
+    "titulo": "Aviso de telemetria e link 'privacy policy'",
+    "roteiro": {
+      "fixture": "Raiz nova do explorador (home e pasta de projeto vazias): `t3 serve` isolado, sem Agente configurado e sem login. Pareie pela URL do log, abra a janela em 1440x900 com escala 1 e defina prefers-color-scheme (escuro/claro). A tela inicial é /welcome (main \"Welcome\"). Não clique em nada que saia dela.",
+      "passos": [
+        "Abrir a primeira tela (1440x900, escala 1).",
+        "Medir o parágrafo em y=802 e o link em y=852.",
+        "Tab até o link."
+      ],
+      "esperado": "Parágrafo de 11px/17,9px, cinza a 70%, colado ao rodapé (padding-top 48px, y=802..868), largura 720. O link 'privacy policy' (x=810,y=852, 65x12) é sublinhado e aponta para https://t3.codes/privacy-policy; foco por teclado: outline automático de 1px na cor primária a 50%. Ícone/cor do link igual ao texto.",
+      "controles": [
+        {
+          "regua": "privacy policy",
+          "agi": "política de privacidade",
+          "texto": [
+            "largura"
+          ]
+        }
+      ]
+    },
+    "estados": [
+      "padrão",
+      "foco por teclado"
+    ],
+    "comportamento": "Último item focável da tela; depois dele o Tab vai para o corpo da página (sai do ciclo dos controles).",
+    "medidas": [
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "amostras": [
+          [
+            10,
+            860
+          ],
+          [
+            720,
+            880
+          ]
+        ],
+        "valores": {
+          "aviso": {
+            "x": 360.0,
+            "y": 802.1,
+            "largura": 720.0,
+            "altura": 65.9,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "11px",
+            "peso": "400",
+            "altura_linha": "17.875px",
+            "cor": "#707070",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "48px 0px 0px",
+            "borda": "0px #141414",
+            "sombra": "nenhuma"
+          },
+          "link": {
+            "x": 810.5,
+            "y": 852.1,
+            "largura": 65.2,
+            "altura": 12.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "11px",
+            "peso": "400",
+            "altura_linha": "17.875px",
+            "cor": "#707070",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px #141414",
+            "sombra": "nenhuma"
+          }
+        }
+      },
+      {
+        "largura": 1440,
+        "tema": "claro",
+        "amostras": [
+          [
+            10,
+            860
+          ],
+          [
+            720,
+            880
+          ]
+        ],
+        "valores": {
+          "aviso": {
+            "x": 360.0,
+            "y": 802.1,
+            "largura": 720.0,
+            "altura": 65.9,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "11px",
+            "peso": "400",
+            "altura_linha": "17.875px",
+            "cor": "#9b9ba2",
+            "fundo": "#fcfcfc",
+            "raio": "0px",
+            "padding": "48px 0px 0px",
+            "borda": "0px #e4e4e7",
+            "sombra": "nenhuma"
+          },
+          "link": {
+            "x": 810.5,
+            "y": 852.1,
+            "largura": 65.2,
+            "altura": 12.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "11px",
+            "peso": "400",
+            "altura_linha": "17.875px",
+            "cor": "#9b9ba2",
+            "fundo": "#fcfcfc",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px #e4e4e7",
+            "sombra": "nenhuma"
+          }
+        }
+      }
+    ],
+    "textos": [
+      "T3 Code collects pseudonymous product usage data to improve the app. To opt out, see the privacy policy.",
+      "privacy policy"
+    ],
+    "atalhos": [],
+    "persistencia": "Sem Agente configurado a tela é sempre /welcome; nenhum dado é gravado só por abrir ou passar o mouse.",
+    "fontes": [
+      "target/paridade/explorar/casca/evidencias/02-1440-escuro/regua.png",
+      "target/paridade/explorar/casca/evidencias/02-1440-escuro/dom.json",
+      "target/paridade/explorar/casca/evidencias/02-1440-escuro/aria.json",
+      "target/paridade/explorar/casca/evidencias/02-1440-claro/regua.png",
+      "target/paridade/explorar/casca/evidencias/02-1440-claro/dom.json",
+      "target/paridade/explorar/casca/evidencias/02.json"
+    ]
+  },
+  {
+    "id": "casca.12",
+    "titulo": "Teclado: ordem de Tab, foco, Enter e Esc sem sair da tela",
+    "roteiro": {
+      "fixture": "Raiz nova do explorador (home e pasta de projeto vazias): `t3 serve` isolado, sem Agente configurado e sem login. Pareie pela URL do log, abra a janela em 1440x900 com escala 1 e defina prefers-color-scheme (escuro/claro). A tela inicial é /welcome (main \"Welcome\"). Não clique em nada que saia dela.",
+      "passos": [
+        "Abrir a primeira tela (1440x900, escala 1).",
+        "Pressionar Tab 8 vezes registrando o foco.",
+        "Pressionar Esc sem foco.",
+        "Focar 'Add more agents', Enter, Esc, Enter."
+      ],
+      "esperado": "Ordem de Tab: Set up all, Set up Claude, Set up Codex, Set up Antigravity, Add more agents, Start without an agent, privacy policy, corpo da página. Esc não muda nada e a URL continua /welcome. Enter em 'Add more agents' expande a lista (aria-expanded=true) com: fx, Grok Build, Kiro, Muse Code, OpenCode, Pi, cada um com botão 'Turn on', e 'More agents in the ACP Registry' com 'Browse'; Esc depois do Enter não recolhe; Enter de novo recolhe. Enter nos demais botões saem da tela e não foram exercitados.",
+      "controles": [
+        {
+          "regua": "Set up all",
+          "agi": "Configurar todos",
+          "texto": [
+            "largura"
+          ]
+        }
+      ]
+    },
+    "estados": [
+      "foco em cada controle",
+      "expandido",
+      "recolhido"
+    ],
+    "comportamento": "Anéis de foco: botões 'Set up' e 'Set up all' com anel interno de 3px; 'Add more agents' com anel interno de 2px; 'Start without an agent' com outline sólido de 2px; link com outline automático. Cor do anel: primária (#346bf1 escuro, #1b4ed8 claro).",
+    "medidas": [],
+    "textos": [
+      "Turn on",
+      "More agents in the ACP Registry",
+      "Browse"
+    ],
+    "atalhos": [
+      "Tab",
+      "Shift+Tab",
+      "Enter",
+      "Esc"
+    ],
+    "persistencia": "Sem Agente configurado a tela é sempre /welcome; nenhum dado é gravado só por abrir ou passar o mouse.",
+    "fontes": [
+      "target/paridade/explorar/casca/evidencias/02-1440-escuro/regua.png",
+      "target/paridade/explorar/casca/evidencias/02-1440-escuro/dom.json",
+      "target/paridade/explorar/casca/evidencias/02-1440-escuro/aria.json",
+      "target/paridade/explorar/casca/evidencias/02-1440-claro/regua.png",
+      "target/paridade/explorar/casca/evidencias/02-1440-claro/dom.json",
+      "target/paridade/explorar/casca/evidencias/02.json",
+      "target/paridade/explorar/casca/evidencias/02-enter-expansor/regua.png",
+      "target/paridade/explorar/casca/evidencias/02-foco-escuro-0/aria.json"
+    ]
+  }
+]
