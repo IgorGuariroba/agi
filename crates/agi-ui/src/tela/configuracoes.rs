@@ -408,16 +408,7 @@ impl Painel {
     }
 
     fn permissoes(&mut self, ui: &mut Ui, ajustes: &mut Ajustes, atual: Permissao) {
-        let nomes = [
-            (Permissao::Padrao, "Padrão"),
-            (Permissao::Leitura, "Somente leitura"),
-            (Permissao::Edicao, "Editar projeto"),
-            (Permissao::Total, "Acesso total"),
-        ];
-        let nome = nomes
-            .iter()
-            .find(|(p, _)| *p == atual)
-            .map_or("Padrão", |(_, n)| *n);
+        let nome = super::modelos::nome_permissao(atual);
         if linha(
             ui,
             "Permissões",
@@ -428,7 +419,8 @@ impl Painel {
                     .selected_text(nome)
                     .width(158.)
                     .show_ui(ui, |ui| {
-                        for (p, n) in nomes {
+                        for p in super::modelos::MODOS {
+                            let n = super::modelos::nome_permissao(p);
                             if ui.selectable_label(atual == p, n).clicked() {
                                 self.confirmar_total = p == Permissao::Total;
                                 if !self.confirmar_total {

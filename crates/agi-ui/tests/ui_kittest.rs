@@ -1649,15 +1649,18 @@ fn permissao_do_compositor_exige_confirmacao_e_acompanha_apenas_a_conversa() {
     let mut h = criar_harness();
     h.get_by_label("Permissões da conversa").click();
     h.run();
+    assert!(h.query_all_by_label("Supervisionado").next().is_some());
+    assert!(h.query_by_label("Auto").is_some());
     h.get_by_label("Acesso total").click();
     h.run();
     h.get_by_label("Cancelar").click();
     h.run();
-    h.get_by_label("Editar projeto").click();
+    h.get_by_label("Aceitar edições automaticamente").click();
     h.run();
     h.key_press(egui::Key::Escape);
     h.run();
     let cmd = enviar_um_pedido(&mut h);
+    assert!(h.query_by_label("Permissões da conversa").is_none());
     assert!(
         matches!(cmd,Comando::EnviarNoProjeto{destino,..} if destino.permissao==Permissao::Edicao)
     );
@@ -1823,7 +1826,10 @@ fn atalhos_de_paineis_e_modelos_respeitam_o_foco() {
     assert_eq!(h.state().estado().modelo, "sonnet");
     h.key_press_modifiers(shift, Key::A);
     h.run();
-    assert!(h.query_by_label("Editar projeto").is_some());
+    assert!(
+        h.query_by_label("Aceitar edições automaticamente")
+            .is_some()
+    );
     h.key_press(Key::Escape);
     h.run();
     h.key_press_modifiers(cmd, Key::D);
@@ -1922,4 +1928,120 @@ fn pergunta_avanca_volta_e_envia_uma_unica_resposta_por_id() {
     };
     assert_eq!(r["cor"], "Verde");
     assert_eq!(r["ritmo"], "Moderado");
+}
+
+#[test]
+fn primeiro_pedido_no_worktree_mantem_thread_e_oculta_seletores() {
+    let dir = tempfile::tempdir().expect("pasta");
+    let raiz = dir.path().join("repo");
+    std::fs::create_dir(&raiz).expect("projeto");
+    for args in [
+        vec!["init", "-q", "-b", "principal"],
+        vec![
+            "-c",
+            "user.name=Teste",
+            "-c",
+            "user.email=a@example.org",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "inicio",
+        ],
+        vec!["branch", "alternativa"],
+    ] {
+        assert!(
+            std::process::Command::new("git")
+                .current_dir(&raiz)
+                .args(args)
+                .status()
+                .expect("git")
+                .success()
+        );
+    }
+    let mut h = criar_harness();
+    h.state_mut().abrir_checkout_inicial(&raiz);
+    let id = h
+        .state()
+        .estado()
+        .thread_ativa
+        .clone()
+        .expect("checkout inicial");
+    for _ in 0..100 {
+        h.step();
+        if h.query_by_label("principal").is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    h.run();
+    h.get_by_label("Checkout atual").click();
+    h.run();
+    h.get_by_label("Novo worktree").click();
+    h.run();
+    h.get_by_label("principal").click();
+    h.run();
+    h.get_by_label("alternativa local").click();
+    h.run();
+    h.get_by_role_and_label(Role::MultilineTextInput, "Pedido")
+        .click();
+    h.run();
+    h.get_by_role_and_label(Role::MultilineTextInput, "Pedido")
+        .type_text("teste");
+    h.run();
+    h.get_by_label("Enviar").click();
+    for _ in 0..100 {
+        h.step();
+        if !h.state().transporte().comandos_enviados().is_empty() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    h.run();
+    assert!(
+        matches!(h.state().transporte().comandos_enviados(),[Comando::EnviarNoProjeto{thread,destino,..}] if thread==&id && destino.pasta.as_ref().is_some_and(|p|p!=&raiz && p.join(".git").is_file()))
+    );
+    for nome in [
+        "Novo worktree",
+        "Checkout atual",
+        "alternativa",
+        "Permissões da conversa",
+    ] {
+        assert!(h.query_by_label(nome).is_none(), "{nome}");
+    }
+}
+
+#[test]
+fn novas_conversas_iniciam_com_acesso_total() {
+    let config = tempfile::tempdir().expect("configuração");
+    let app = AppUi::new(
+        TransporteMemoria::new(true),
+        MapaAtalhos::default(),
+        Some(config.path().join("atalhos.json")),
+    );
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1120., 720.))
+        .build_state(|ctx, app| app.desenhar(ctx), app);
+    h.run();
+    assert!(
+        matches!(enviar_um_pedido(&mut h),Comando::EnviarNoProjeto{destino,..} if destino.permissao==agi_protocolo::Permissao::Total)
+    );
+    h.state_mut().estado_mut().criar_thread_local(None);
+    assert_eq!(
+        h.state().estado().thread_ativa().expect("nova").permissao,
+        agi_protocolo::Permissao::Total
+    );
+}
+
+#[test]
+fn conversa_sem_repositorio_oferece_escolha_de_pasta_no_rodape() {
+    let mut h = criar_harness();
+    h.get_by_label("Checkout atual").click();
+    h.run();
+    assert!(h.query_by_label("Caminho do projeto").is_some());
+    h.key_press(egui::Key::Escape);
+    h.run();
+    h.get_by_label("Escolher branch").click();
+    h.run();
+    assert!(h.query_by_label("Usar nesta conversa").is_some());
 }

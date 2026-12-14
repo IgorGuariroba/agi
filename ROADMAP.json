@@ -1,7 +1,7 @@
 {
   "$schema": "./docs/roadmap.schema.json",
   "projeto": "agi",
-  "atualizado_em": "2026-12-13",
+  "atualizado_em": "2026-12-14",
   "legenda": {
     "feito": "Concluído e mergeado na master",
     "em_andamento": "Alguém está trabalhando nisso agora",
@@ -62,7 +62,8 @@
         { "id": "M2.13", "titulo": "Compositor de chat com seletor de modelo e esforço", "status": "em_andamento" },
         { "id": "M2.14", "titulo": "Configurações de novas Threads por Projeto e ambiente, com modelo alternativo por limite de uso", "status": "em_andamento" },
         { "id": "M2.15", "titulo": "Configurações gerais do dispositivo e navegação por categorias", "status": "em_andamento" },
-        { "id": "M2.16", "titulo": "Threads com perguntas interativas, mídia e artefatos", "status": "em_andamento" }
+        { "id": "M2.16", "titulo": "Threads com perguntas interativas, mídia e artefatos", "status": "em_andamento" },
+        { "id": "M2.18", "titulo": "Checkout, worktree, branch e permissões no primeiro pedido", "status": "em_andamento" }
       ]
     },
     {

@@ -344,6 +344,7 @@ pub enum Permissao {
     Edicao,
     #[default]
     Padrao,
+    Auto,
     Total,
 }
 impl Permissao {

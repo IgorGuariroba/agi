@@ -7,7 +7,18 @@ use egui::{
 };
 use std::path::{Path, PathBuf};
 
+mod claude;
 mod painel;
+
+pub(super) const MODOS: [Permissao; 4] = [
+    Permissao::Padrao,
+    Permissao::Edicao,
+    Permissao::Auto,
+    Permissao::Total,
+];
+pub(super) fn nome_permissao(p: Permissao) -> &'static str {
+    painel::modo(p).0
+}
 use painel::{botao_modelo, conteudo};
 
 #[derive(Clone, Debug)]
@@ -92,6 +103,7 @@ enum PainelAcesso {
 #[derive(Debug, Default)]
 pub(super) struct Seletor {
     modelos: Vec<Modelo>,
+    consulta_claude: Option<std::sync::mpsc::Receiver<claude::Catalogo>>,
     prefs: Preferencias,
     arquivo: Option<PathBuf>,
     filtro: Option<Agente>,
@@ -320,12 +332,27 @@ impl Seletor {
         egui::Popup::open_id(ctx, id);
     }
     pub(super) fn rodape(&mut self, ui: &mut Ui, app: &mut EstadoApp) {
-        let (r, _) = ui.allocate_exact_size(vec2(143., 24.), Sense::hover());
-        if painel::controle_permissao(ui, r, *permissao(app), "Permissões da conversa").clicked() {
+        let largura = if *permissao(app) == Permissao::Edicao && ui.available_width() > 370. {
+            276.
+        } else {
+            166.
+        };
+        let (r, _) = ui.allocate_exact_size(vec2(largura, 24.), Sense::hover());
+        let controle = painel::controle_permissao(ui, r, *permissao(app), "Permissões da conversa");
+        if controle.clicked() {
             self.reiniciar();
             self.acesso = PainelAcesso::Modos;
-            egui::Popup::open_id(ui.ctx(), egui::Id::new("menu_modelos"));
         }
+        egui::Popup::menu(&controle)
+            .align(egui::RectAlign::TOP_END)
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .width(280.)
+            .show(|ui| {
+                painel::opcoes_permissao(ui, self, app);
+                if self.acesso == PainelAcesso::Fechado {
+                    ui.close();
+                }
+            });
     }
     pub(super) fn mostrar(&mut self, ui: &mut Ui, app: &mut EstadoApp) {
         let botao = botao_modelo(ui, self.atual(app), app);

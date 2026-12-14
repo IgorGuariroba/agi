@@ -203,12 +203,17 @@ impl Ator {
         }
         let (approval, sandbox) = match self.pedido.permissao {
             Permissao::Leitura => ("never", "read-only"),
-            Permissao::Edicao => ("on-request", "workspace-write"),
+            Permissao::Edicao | Permissao::Auto => ("on-request", "workspace-write"),
             Permissao::Padrao => ("untrusted", "read-only"),
             Permissao::Total => ("never", "danger-full-access"),
         };
         let mut params =
             json!({"cwd":self.pedido.projeto,"approvalPolicy":approval,"sandbox":sandbox});
+        params["approvalsReviewer"] = json!(if self.pedido.permissao == Permissao::Auto {
+            "auto_review"
+        } else {
+            "user"
+        });
         let method = if let Some(sessao) = &self.pedido.sessao {
             params["threadId"] = json!(sessao.0);
             "thread/resume"

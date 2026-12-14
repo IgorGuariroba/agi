@@ -565,18 +565,27 @@ fn rodape_uso(ui: &mut Ui, s: &mut Seletor, app: &EstadoApp, r: Rect) {
         );
     }
 }
-fn modo(p: Permissao) -> (&'static str, &'static str, Icone) {
+pub(super) fn modo(p: Permissao) -> (&'static str, &'static str, Icone) {
     match p {
-        Permissao::Padrao => ("Padrão", "Usa as aprovações normais do agente.", Icone::Bot),
+        Permissao::Padrao => (
+            "Supervisionado",
+            "Você revisa as ações que exigem aprovação.",
+            Icone::Arquivos,
+        ),
         Permissao::Leitura => (
             "Somente leitura",
             "Codex somente leitura ou Claude em modo de plano.",
             Icone::Arquivos,
         ),
         Permissao::Edicao => (
-            "Editar projeto",
+            "Aceitar edições automaticamente",
             "Permite editar os arquivos do projeto.",
             Icone::Nova,
+        ),
+        Permissao::Auto => (
+            "Auto",
+            "O agente avalia automaticamente os pedidos de aprovação.",
+            Icone::Bot,
         ),
         Permissao::Total => (
             "Acesso total",
@@ -587,7 +596,12 @@ fn modo(p: Permissao) -> (&'static str, &'static str, Icone) {
 }
 pub(super) fn controle_permissao(ui: &mut Ui, r: Rect, p: Permissao, rotulo: &str) -> Response {
     let (nome, _, icone_modo) = modo(p);
-    let resposta = botao(ui, r, rotulo);
+    let nome = if p == Permissao::Edicao && r.width() < 270. {
+        "Aceitar edições"
+    } else {
+        nome
+    };
+    let resposta = botao(ui, r, rotulo).on_hover_text(modo(p).0);
     let c = if p == Permissao::Total {
         ui.visuals().warn_fg_color
     } else {
@@ -633,61 +647,59 @@ fn painel_permissao(ui: &mut Ui, s: &mut Seletor, app: &mut EstadoApp, r: Rect) 
         .inner_margin(10)
         .show(&mut painel, |ui| {
             ui.set_width(area.width() - 24.);
-            ui.weak("Permissões");
-            let atual = permissao(app);
-            let mut ver = if s.acesso == PainelAcesso::Confirmar {
-                Permissao::Total
-            } else {
-                *atual
-            };
-            ui.horizontal(|ui| {
-                let w = (ui.available_width() - 3. * ui.spacing().item_spacing.x) / 4.;
-                for p in [
-                    Permissao::Leitura,
-                    Permissao::Edicao,
-                    Permissao::Padrao,
-                    Permissao::Total,
-                ] {
-                    let (nome, _, icone) = modo(p);
-                    let b = ui.add_sized(
-                        [w, 27.],
-                        egui::Button::image(icone.imagem(15.).tint(ui.visuals().text_color()))
-                            .selected(*atual == p),
-                    );
-                    visual::rotulo(&b, nome);
-                    if b.hovered() {
-                        ver = p;
-                    }
-                    if b.clicked() {
-                        if p == Permissao::Total {
-                            s.acesso = PainelAcesso::Confirmar;
-                        } else {
-                            *atual = p;
-                            s.acesso = PainelAcesso::Fechado;
-                        }
-                    }
+            opcoes_permissao(ui, s, app);
+        });
+}
+pub(super) fn opcoes_permissao(ui: &mut Ui, s: &mut Seletor, app: &mut EstadoApp) {
+    ui.weak("Permissões");
+    let atual = permissao(app);
+    let mut ver = if s.acesso == PainelAcesso::Confirmar {
+        Permissao::Total
+    } else {
+        *atual
+    };
+    ui.horizontal(|ui| {
+        let w = (ui.available_width() - 3. * ui.spacing().item_spacing.x) / 4.;
+        for p in super::MODOS {
+            let (nome, _, icone) = modo(p);
+            let b = ui.add_sized(
+                [w, 27.],
+                egui::Button::image(icone.imagem(15.).tint(ui.visuals().text_color()))
+                    .selected(*atual == p),
+            );
+            visual::rotulo(&b, nome);
+            if b.hovered() {
+                ver = p;
+            }
+            if b.clicked() {
+                if p == Permissao::Total {
+                    s.acesso = PainelAcesso::Confirmar;
+                } else {
+                    *atual = p;
+                    s.acesso = PainelAcesso::Fechado;
                 }
-            });
-            if s.acesso == PainelAcesso::Confirmar {
-                ui.colored_label(
-                    ui.visuals().warn_fg_color,
-                    "Comandos e edições sem aprovação nesta conversa.",
-                );
-                ui.horizontal(|ui| {
-                    if ui.button("Confirmar acesso total").clicked() {
-                        *atual = Permissao::Total;
-                        s.acesso = PainelAcesso::Fechado;
-                    }
-                    if ui.button("Cancelar").clicked() {
-                        s.acesso = PainelAcesso::Modos;
-                    }
-                });
-            } else {
-                let (nome, descricao, _) = modo(ver);
-                ui.label(nome);
-                ui.weak(descricao);
+            }
+        }
+    });
+    if s.acesso == PainelAcesso::Confirmar {
+        ui.colored_label(
+            ui.visuals().warn_fg_color,
+            "Comandos e edições sem aprovação nesta conversa.",
+        );
+        ui.horizontal(|ui| {
+            if ui.button("Confirmar acesso total").clicked() {
+                *atual = Permissao::Total;
+                s.acesso = PainelAcesso::Fechado;
+            }
+            if ui.button("Cancelar").clicked() {
+                s.acesso = PainelAcesso::Modos;
             }
         });
+    } else {
+        let (nome, descricao, _) = modo(ver);
+        ui.label(nome);
+        ui.weak(descricao);
+    }
 }
 
 fn desenhar_modelo(ui: &Ui, rect: Rect, m: &Modelo, ativo: bool, habilitado: bool) {

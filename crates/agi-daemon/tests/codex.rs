@@ -135,6 +135,7 @@ with open({log:?}, "w") as f:
     assert!(mensagens.iter().any(|m| m["method"] == "thread/start"
         && m["params"]["sandbox"] == "workspace-write"
         && m["params"]["approvalPolicy"] == "on-request"
+        && m["params"]["approvalsReviewer"] == "user"
         && m["params"]["cwd"] == projeto.to_string_lossy().as_ref()));
     assert!(mensagens.iter().any(|m| m["method"] == "turn/start"
         && m["params"]["model"] == "modelo-teste"
@@ -145,6 +146,16 @@ with open({log:?}, "w") as f:
             == serde_json::json!({"type":"image","url":"data:image/png;base64,iVBORw0KGgo="})
         && m["params"]["input"][2]
             == serde_json::json!({"type":"audio","url":"data:audio/wav;base64,UklGRjEyMzRXQVZF"})));
+    let mut auto = provedor
+        .iniciar_turno(PedidoTurno {
+            permissao: agi_protocolo::Permissao::Auto,
+            ..pedido(projeto, "auto", None)
+        })
+        .expect("auto");
+    todos(&mut auto).await;
+    assert!(jsonl(&log).iter().any(|m| m["method"] == "thread/start"
+        && m["params"]["sandbox"] == "workspace-write"
+        && m["params"]["approvalsReviewer"] == "auto_review"));
 }
 
 #[tokio::test]

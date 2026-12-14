@@ -68,6 +68,13 @@ fn construir_app(ctx: &egui::Context) -> AppUi<TransportePadrao> {
         app.configurar_barra(base.join("agi/barra_lateral.json"));
         app.configurar_filas(base.join("agi/filas.json"));
     }
+    app.consultar_modelos_claude(ctx);
+    if let Some(pasta) = env::var_os("AGI_PROJETO")
+        .map(std::path::PathBuf::from)
+        .or_else(|| env::current_dir().ok())
+    {
+        app.abrir_checkout_inicial(&pasta);
+    }
     app.configurar_atualizacoes(ctx);
     if let Some(aviso) = aviso_atalhos {
         app.estado_mut().registrar_aviso(aviso);

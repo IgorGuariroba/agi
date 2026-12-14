@@ -98,6 +98,7 @@ impl Claude {
                 agi_protocolo::Permissao::Leitura => "plan",
                 agi_protocolo::Permissao::Edicao => "acceptEdits",
                 agi_protocolo::Permissao::Padrao => "manual",
+                agi_protocolo::Permissao::Auto => "auto",
                 agi_protocolo::Permissao::Total => "bypassPermissions",
             },
             "--permission-prompt-tool",

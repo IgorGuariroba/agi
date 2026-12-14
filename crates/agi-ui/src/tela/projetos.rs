@@ -1,6 +1,8 @@
-use super::Icone;
+use super::{Icone, ThreadId};
+mod inicio;
 use crate::estado::EstadoApp;
 use eframe::egui;
+pub(super) use inicio::primeiro;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
@@ -26,9 +28,9 @@ fn git_separa_mudancas_da_copia_isolada() -> Result<(), Box<dyn std::error::Erro
     std::fs::write(raiz.join("novo"), "texto")?;
     assert!(git(&raiz, &["status", "--short"])?.contains("novo"));
     let copia = raiz.join("copia");
-    isolar(&raiz, &copia)?;
+    isolar(&raiz, &copia, "HEAD")?;
     assert!(!git(&copia, &["status", "--short"])?.contains("novo"));
-    assert!(isolar(&raiz, &copia).is_err());
+    assert!(isolar(&raiz, &copia, "HEAD").is_err());
     std::fs::remove_dir_all(raiz)?;
     Ok(())
 }
@@ -64,7 +66,7 @@ pub(super) fn git(pasta: &Path, args: &[&str]) -> Result<String, String> {
     }
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
-fn isolar(pasta: &Path, copia: &Path) -> Result<(), String> {
+fn isolar(pasta: &Path, copia: &Path, base: &str) -> Result<(), String> {
     if !copia.is_absolute() || copia.exists() {
         return Err("Informe uma nova pasta com caminho absoluto.".into());
     }
@@ -76,7 +78,7 @@ fn isolar(pasta: &Path, copia: &Path) -> Result<(), String> {
             "--detach",
             "--",
             copia.to_str().ok_or("Caminho inválido")?,
-            "HEAD",
+            base,
         ],
     )?;
     Ok(())
@@ -109,6 +111,7 @@ pub(super) fn pasta_ativa(app: &EstadoApp) -> Option<&Path> {
 #[derive(Debug, Default)]
 pub(super) struct Projetos {
     pub aberto: bool,
+    inicio: inicio::Inicio,
     aplicativo: Aplicativo,
     copia: String,
     origem: Option<PathBuf>,
@@ -147,7 +150,7 @@ impl Projetos {
                 let copia = PathBuf::from(&self.copia);
                 let origem = pasta.to_path_buf();
                 self.criando = Some(executar(ctx, move || {
-                    isolar(&origem, &copia)?;
+                    isolar(&origem, &copia, "HEAD")?;
                     Ok(copia)
                 }));
             }
@@ -431,8 +434,8 @@ impl Projetos {
             Err(e) => self.mensagem = Some(format!("{programa}: {e}")),
         }
     }
-    pub(super) fn branch(&self) -> &str {
-        &self.resultado.branch
+    pub(super) fn tem_checkout(&self) -> bool {
+        !self.resultado.branch.is_empty()
     }
     fn seletor_branch(&mut self, ui: &mut egui::Ui) {
         let resumo = &self.resultado;
@@ -446,56 +449,69 @@ impl Projetos {
             &resumo.branch
         };
         let r = linha(ui, Icone::Git, nome, "⌄");
-        egui::Popup::menu(&r).width(250.).show(|ui| {
-            ui.horizontal(|ui| {
-                Icone::Busca.mostrar(ui);
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.busca)
-                        .hint_text("Pesquisar refs…")
-                        .desired_width(172.),
-                );
-                if Icone::Atualizar.botao(ui, "Atualizar Git").clicked() {
-                    self.origem = None;
-                }
-            });
-            ui.separator();
-            egui::ScrollArea::vertical()
-                .max_height(192.)
-                .show(ui, |ui| {
-                    let filtro = self.busca.to_lowercase();
-                    for (ref_git, remota) in &resumo.refs {
-                        if !ref_git.to_lowercase().contains(&filtro) {
-                            continue;
-                        }
-                        let atual = !remota && ref_git == &resumo.branch;
-                        let tipo = if atual {
-                            "atual"
-                        } else if *remota {
-                            "remoto"
-                        } else {
-                            "local"
-                        };
-                        let r = ui
-                            .add(
-                                egui::Button::new(ref_git)
-                                    .selected(atual)
-                                    .frame_when_inactive(atual)
-                                    .shortcut_text(tipo)
-                                    .truncate()
-                                    .min_size(egui::vec2(232., 26.)),
-                            )
-                            .on_hover_text(ref_git);
-                        if r.clicked() && !atual {
-                            let opcao = if *remota { "--track " } else { "" };
-                            self.acao = Some(Acao::Script(format!(
-                                "git switch {opcao}-- '{}'",
-                                ref_git.replace('\'', "'\"'\"'")
-                            )));
-                            ui.close();
-                        }
+        self.menu_refs(&r, None);
+    }
+    fn menu_refs(&mut self, r: &egui::Response, thread: Option<&ThreadId>) {
+        let resumo = &self.resultado;
+        egui::Popup::menu(r)
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .width(250.)
+            .show(|ui| {
+                ui.horizontal(|ui| {
+                    Icone::Busca.mostrar(ui);
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.busca)
+                            .hint_text("Pesquisar refs…")
+                            .desired_width(172.),
+                    );
+                    if Icone::Atualizar.botao(ui, "Atualizar Git").clicked() {
+                        self.origem = None;
                     }
                 });
-        });
+                ui.separator();
+                egui::ScrollArea::vertical()
+                    .max_height(192.)
+                    .show(ui, |ui| {
+                        let filtro = self.busca.to_lowercase();
+                        for (ref_git, remota) in &resumo.refs {
+                            if !ref_git.to_lowercase().contains(&filtro) {
+                                continue;
+                            }
+                            let atual = !remota && ref_git == &resumo.branch;
+                            let tipo = if atual {
+                                "atual"
+                            } else if *remota {
+                                "remoto"
+                            } else {
+                                "local"
+                            };
+                            let r = ui
+                                .add(
+                                    egui::Button::new(ref_git)
+                                        .selected(atual)
+                                        .frame_when_inactive(atual)
+                                        .shortcut_text(tipo)
+                                        .truncate()
+                                        .min_size(egui::vec2(232., 26.)),
+                                )
+                                .on_hover_text(ref_git);
+                            if r.clicked()
+                                && let Some(id) = thread
+                            {
+                                self.inicio.escolhas.entry(id.clone()).or_default().base =
+                                    (!atual).then(|| (ref_git.clone(), *remota));
+                                ui.close();
+                            } else if r.clicked() && !atual {
+                                let opcao = if *remota { "--track " } else { "" };
+                                self.acao = Some(Acao::Script(format!(
+                                    "git switch {opcao}-- '{}'",
+                                    ref_git.replace('\'', "'\"'\"'")
+                                )));
+                                ui.close();
+                            }
+                        }
+                    });
+            });
     }
     fn controles_git(&mut self, ui: &mut egui::Ui, pasta: Option<&Path>) {
         self.seletor_branch(ui);

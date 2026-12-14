@@ -66,7 +66,7 @@ impl Default for Padroes {
                 modelo: "gpt-6-luna".into(),
                 esforco: Esforco::Medium,
             },
-            permissao: Permissao::Padrao,
+            permissao: Permissao::Total,
             pasta: String::new(),
             atalhos: BTreeMap::new(),
         }

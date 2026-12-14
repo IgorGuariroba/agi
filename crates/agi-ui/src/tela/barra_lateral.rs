@@ -897,7 +897,20 @@ impl BarraLateral {
         estado: &mut EstadoApp,
         acoes: &mut Vec<AcaoBarra>,
     ) -> bool {
-        let mut abriu = false;
+        let Some(pasta) = self.escolher_pasta(ui, estado, "Abrir em nova Thread") else {
+            return false;
+        };
+        estado.abrir_projeto(pasta);
+        acoes.push(AcaoBarra::ProjetoAberto);
+        true
+    }
+    pub(super) fn escolher_pasta(
+        &mut self,
+        ui: &mut egui::Ui,
+        estado: &mut EstadoApp,
+        rotulo: &str,
+    ) -> Option<PathBuf> {
+        let mut escolha = None;
         let inicio = estado.padroes(None).pasta;
         let inicio = if inicio.is_empty() { "~/" } else { &inicio };
         let home = std::env::var("HOME").unwrap_or_default();
@@ -916,24 +929,22 @@ impl BarraLateral {
                 );
                 visual::rotulo(&campo, "Caminho do projeto");
                 let enter = campo.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                if ui.button("Abrir em nova Thread").clicked() || enter {
+                if ui.button(rotulo).clicked() || enter {
                     let caminho = self.caminho_novo_projeto.trim();
                     let pasta = caminho
                         .strip_prefix("~/")
                         .map_or_else(|| base.join(caminho), |p| PathBuf::from(&home).join(p));
                     match std::fs::canonicalize(pasta) {
                         Ok(pasta) if pasta.is_dir() => {
-                            estado.abrir_projeto(pasta);
+                            escolha = Some(pasta);
                             self.caminho_novo_projeto.clear();
                             self.mostrar_adicionar_projeto = false;
-                            acoes.push(AcaoBarra::ProjetoAberto);
-                            abriu = true;
                         }
                         _ => estado.registrar_aviso("Escolha uma pasta existente."),
                     }
                 }
             });
-        abriu
+        escolha
     }
 
     fn desenhar_popover_filtros(

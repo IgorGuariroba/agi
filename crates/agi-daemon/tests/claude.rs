@@ -257,7 +257,7 @@ print(json.dumps({{"type": "result", "subtype": "success", "is_error": False}}),
     // Sem escolha no pedido, vale o Modelo configurado no Provedor.
     let mut turno = provedor
         .iniciar_turno(PedidoTurno {
-            permissao: agi_protocolo::Permissao::Padrao,
+            permissao: agi_protocolo::Permissao::Auto,
             anexos: Vec::new(),
             projeto: dir.caminho("."),
             texto: "padrão".into(),
@@ -273,6 +273,7 @@ print(json.dumps({{"type": "result", "subtype": "success", "is_error": False}}),
         argv.windows(2).any(|w| w == ["--model", "haiku"]),
         "{argv:?}"
     );
+    assert!(argv.windows(2).any(|w| w == ["--permission-mode", "auto"]));
     assert!(!argv.contains(&"--effort".to_owned()), "{argv:?}");
 }
 

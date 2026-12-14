@@ -829,8 +829,11 @@ impl EstadoApp {
             }
         };
         self.ordem_threads.push(id.clone());
-        self.threads
-            .insert(id.clone(), EstadoThread::nova(id.clone(), projeto_id));
+        let mut nova = EstadoThread::nova(id.clone(), projeto_id);
+        if !self.preferencias.ambiente.is_empty() {
+            nova.permissao = self.padroes(Some(&nova.projeto)).permissao;
+        }
+        self.threads.insert(id.clone(), nova);
         id
     }
 

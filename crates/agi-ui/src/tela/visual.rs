@@ -119,11 +119,15 @@ pub fn coluna(ui: &mut Ui, conteudo: impl FnOnce(&mut Ui)) {
     ui.scope_builder(egui::UiBuilder::new().max_rect(area), conteudo);
 }
 
-pub fn inicio(ui: &mut Ui) {
+pub fn inicio(ui: &mut Ui, pasta: Option<&std::path::Path>) {
     ui.add_space((ui.available_height() * 0.42 - 42.).max(0.));
     ui.vertical_centered(|ui| {
         ui.label(egui::RichText::new("Em que vamos trabalhar?").size(26.));
-        ui.weak("Abra um projeto ou comece sem projeto");
+        if let Some(pasta) = pasta {
+            ui.weak(pasta.display().to_string());
+        } else {
+            ui.weak("Abra um projeto ou comece sem projeto");
+        }
     });
 }
 pub fn lateral(ctx: &egui::Context) -> egui::Frame {
