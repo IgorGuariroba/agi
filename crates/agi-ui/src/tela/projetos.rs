@@ -1,3 +1,5 @@
+//! Projetos: pasta ativa, cópia isolada com git e scripts do projeto.
+
 use super::{Icone, ThreadId};
 mod inicio;
 use crate::estado::EstadoApp;

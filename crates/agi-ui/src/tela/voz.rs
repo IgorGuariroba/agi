@@ -1,3 +1,5 @@
+//! Leitura em voz alta das respostas e controle de velocidade.
+
 use super::{Icone, ThreadId, egui};
 use crate::dispositivo::LeituraVoz;
 use std::io::{self, BufRead, Write};

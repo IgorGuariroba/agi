@@ -1,3 +1,5 @@
+//! Tema, fontes e peças visuais comuns às telas.
+
 use super::Icone;
 use eframe::egui;
 use egui::{Color32, FontId, Stroke, TextStyle, Ui};

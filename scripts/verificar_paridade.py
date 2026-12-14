@@ -37,6 +37,36 @@ def inventario():
     return itens
 
 
+def doms(item):
+    """DOMs capturados citados nas fontes; evidências ausentes (outro checkout, CI) ficam de fora."""
+    for fonte in item["fontes"]:
+        caminho = Path(fonte)
+        if caminho.is_dir():
+            caminho = caminho / "dom.json"
+        if caminho.name == "dom.json" and caminho.is_file():
+            yield json.loads(caminho.read_text())
+
+
+def conferir_medidas(itens):
+    """Cada medida com posição precisa existir num elemento do DOM citado (±1 px)."""
+    eixos = ("x", "y", "largura", "altura")
+    for chave, item in itens.items():
+        elementos = [e for dom in doms(item) for e in dom]
+        if not elementos:
+            continue
+        for medida in item["medidas"]:
+            for nome, valor in medida["valores"].items():
+                if not isinstance(valor, dict) or not all(
+                        isinstance(valor.get(e), (int, float)) for e in ("x", "y")):
+                    continue
+                if not any(all(abs(e[k] - valor[k]) <= 1 for k in eixos if k in valor)
+                           and valor.get("nome") in (None, (e.get("nome") or "").strip())
+                           for e in elementos):
+                    raise ValueError(
+                        f"{chave}: medida {nome!r} ({medida['largura']} {medida['tema']}) "
+                        "não corresponde a nenhum elemento do DOM nas fontes")
+
+
 def data(registro):
     momento = datetime.fromisoformat(registro["data"])
     if momento.tzinfo is None or momento > datetime.now(timezone.utc):
@@ -139,6 +169,7 @@ def validar_final(itens, ultimos, auditoria):
 
 def verificar(final):
     itens = inventario()
+    conferir_medidas(itens)
     ultimos = vereditos(itens)
     auditoria = auditoria_geral()
     areas = defaultdict(Counter)

@@ -40,16 +40,25 @@ def papel(nome):
     return "heading" if re.fullmatch(r"h[1-6]", nome) else nome
 
 
-def comparar_no(regua, agi, texto):
+def comparar_no(regua, agi, texto, ancora="esquerda", traduzido=False):
+    """Compara posição e tamanho. Com `ancora` "direita", o x vira a borda direita:
+    um botão alinhado à direita com texto traduzido muda de x sem divergir. Os eixos em
+    `texto` têm ±5% com o mesmo texto e ficam para o juiz quando o texto foi traduzido."""
     if not agi:
         return ["controle ausente no AGI"]
     erros = []
     if papel(regua["papel"]) != papel(agi["papel"]):
         erros.append(f"papel: {regua['papel']} ≠ {agi['papel']}")
     for eixo in EIXOS:
-        margem = abs(regua[eixo]) * 0.05 if eixo in texto else 2
-        if abs(regua[eixo] - agi[eixo]) > margem:
-            erros.append(f"{eixo}: {regua[eixo]} ≠ {agi[eixo]}")
+        if traduzido and eixo in texto:
+            continue
+        a, b = regua[eixo], agi[eixo]
+        if eixo == "x" and ancora == "direita":
+            a, b = a + regua["largura"], b + agi["largura"]
+        margem = abs(a) * 0.05 if eixo in texto and not (eixo == "x" and ancora == "direita") else 2
+        if abs(a - b) > margem:
+            rotulo = "borda direita" if eixo == "x" and ancora == "direita" else eixo
+            erros.append(f"{rotulo}: {a} ≠ {b}")
     return erros
 
 
@@ -90,8 +99,21 @@ def aguardar(condicao, descricao, proc=None):
     raise TimeoutError(descricao)
 
 
+def exigir_fora_do_sandbox():
+    """O wrapper da régua precisa de /tmp e FUSE, que o sandbox dos agentes bloqueia."""
+    try:
+        descritor, caminho = tempfile.mkstemp(dir="/tmp", prefix="agi-paridade-")
+    except OSError as erro:
+        raise RuntimeError(
+            "a régua precisa rodar fora do sandbox (o wrapper usa /tmp e FUSE): "
+            "repita o comando com o sandbox desativado") from erro
+    os.close(descritor)
+    os.unlink(caminho)
+
+
 @contextmanager
 def servidor(raiz):
+    exigir_fora_do_sandbox()
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         porta = s.getsockname()[1]
@@ -248,10 +270,15 @@ def desktop(pid):
     print(raiz / "desktop.json")
 
 
-def unico(nos, nome, lado):
+def unico(nos, nome, lado, indice=None):
+    """O nó com o rótulo; `indice` escolhe entre rótulos repetidos, na ordem do documento."""
     encontrados = [no for no in nos if no.get("nome") == nome]
+    if indice is not None:
+        if indice >= len(encontrados):
+            raise ValueError(f"{lado}: índice {indice} fora dos {len(encontrados)} nós {nome!r}")
+        return encontrados[indice]
     if len(encontrados) > 1:
-        raise ValueError(f"{lado}: rótulo ambíguo {nome!r}")
+        raise ValueError(f"{lado}: rótulo ambíguo {nome!r}; use \"indice\" no controle")
     return encontrados[0] if encontrados else None
 
 
@@ -273,12 +300,14 @@ def medir(destino, medida, roteiro):
     agi = json.loads((destino / "agi.json").read_text())
     for controle in roteiro["controles"]:
         nome = controle["regua"]
-        no = unico(dom, nome, "régua")
+        no = unico(dom, nome, "régua", controle.get("indice"))
         if not no:
             erros.append(f"especificação: {nome!r} ausente na régua")
             continue
         outro = unico(agi, controle["agi"], "AGI")
-        for erro in comparar_no(no, outro, controle.get("texto", [])):
+        for erro in comparar_no(no, outro, controle.get("texto", []),
+                                controle.get("ancora", "esquerda"),
+                                controle["regua"] != controle["agi"]):
             erros.append(f"{nome}: {erro}")
     return erros
 

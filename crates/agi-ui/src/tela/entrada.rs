@@ -1,3 +1,5 @@
+//! Entrada do compositor: ditado pelo Superwhisper, escolha de anexos e Thread de destino.
+
 use super::{EstadoApp, Icone, ThreadId, egui};
 use std::{
     path::{Path, PathBuf},

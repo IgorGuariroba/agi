@@ -19,15 +19,33 @@
         },
         {
           "regua": "Set up all",
-          "agi": "Configurar todos"
+          "agi": "Configurar todos",
+          "ancora": "direita",
+          "texto": [
+            "largura"
+          ]
         },
         {
           "regua": "Start without an agent",
-          "agi": "Iniciar sem Agente"
+          "agi": "Iniciar sem Agente",
+          "ancora": "direita",
+          "texto": [
+            "x",
+            "largura"
+          ]
         },
         {
           "regua": "Start",
-          "agi": "Iniciar"
+          "agi": "Iniciar",
+          "ancora": "direita",
+          "texto": [
+            "largura"
+          ]
+        },
+        {
+          "regua": "Add more agents",
+          "agi": "Adicionar mais Agentes",
+          "indice": 1
         }
       ]
     },
@@ -47,24 +65,20 @@
             10
           ],
           [
-            720,
-            600
-          ],
-          [
-            1006,
+            1074,
             96
           ],
           [
-            1032,
+            1074,
             193
           ],
           [
-            1032,
+            1074,
             241
           ],
           [
-            1030,
-            409
+            700,
+            600
           ]
         ],
         "valores": {
@@ -74,71 +88,75 @@
             "largura": 1440,
             "altura": 900,
             "fundo": "#000000",
-            "coluna": "x=360, largura=720 (centrada), padding da área 80px 24px 32px"
+            "coluna": "x=360, largura=720 (centrada), padding da área 80px 24px 32px",
+            "borda": "0px solid color(srgb 1 1 1 / 0.08)",
+            "sombra": "none"
           },
           "titulo": {
-            "x": 360.0,
-            "y": 80.0,
+            "x": 360,
+            "y": 80,
             "largura": 524.2,
-            "altura": 32.0,
+            "altura": 32,
             "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
             "tamanho": "24px",
             "peso": "600",
             "altura_linha": "32px",
             "cor": "#f5f5f5",
-            "fundo": "#000000",
+            "fundo": "#00000000",
             "raio": "0px",
             "padding": "0px",
-            "borda": "0px #141414",
-            "sombra": "nenhuma"
+            "borda": "0px solid color(srgb 1 1 1 / 0.08)",
+            "sombra": "none"
           },
           "secao_agents": {
-            "x": 360.0,
-            "y": 169.0,
+            "x": 360,
+            "y": 169,
             "largura": 43.6,
-            "altura": 40.0,
+            "altura": 40,
             "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
             "tamanho": "14px",
             "peso": "400",
             "altura_linha": "40px",
             "cor": "#a1a1a1",
-            "fundo": "#000000",
+            "fundo": "#00000000",
             "raio": "0px",
             "padding": "0px",
-            "borda": "0px #141414",
-            "sombra": "nenhuma"
+            "borda": "0px solid color(srgb 1 1 1 / 0.08)",
+            "sombra": "none",
+            "nome": "Agents"
           },
           "rodape_projetos": {
-            "x": 360.0,
+            "x": 360,
             "y": 398.5,
             "largura": 240.4,
-            "altura": 20.0,
+            "altura": 20,
             "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
             "tamanho": "14px",
             "peso": "400",
             "altura_linha": "20px",
-            "cor": "#606060",
-            "fundo": "#000000",
+            "cor": "#a1a1a199",
+            "fundo": "#00000000",
             "raio": "0px",
             "padding": "0px",
-            "borda": "0px #141414",
-            "sombra": "nenhuma"
+            "borda": "0px solid color(srgb 1 1 1 / 0.08)",
+            "sombra": "none",
+            "nome": "Projects · after your first agent is ready"
           },
           "aviso": {
-            "x": 360.0,
+            "x": 360,
             "y": 802.1,
-            "largura": 720.0,
+            "largura": 720,
             "altura": 65.9,
             "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
             "tamanho": "11px",
             "peso": "400",
             "altura_linha": "17.875px",
-            "cor": "#707070",
-            "fundo": "#000000",
+            "cor": "#a1a1a1b3",
+            "fundo": "#00000000",
             "raio": "0px",
             "padding": "48px 0px 0px",
-            "borda": "0px #141414",
-            "sombra": "nenhuma"
+            "borda": "0px solid color(srgb 1 1 1 / 0.08)",
+            "sombra": "none"
           }
         }
       },
@@ -151,24 +169,20 @@
             10
           ],
           [
-            720,
-            600
-          ],
-          [
-            1006,
+            1074,
             96
           ],
           [
-            1032,
+            1074,
             193
           ],
           [
-            1032,
+            1074,
             241
           ],
           [
-            1030,
-            409
+            700,
+            600
           ]
         ],
         "valores": {
@@ -178,71 +192,75 @@
             "largura": 1440,
             "altura": 900,
             "fundo": "#fcfcfc",
-            "coluna": "x=360, largura=720 (centrada), padding da área 80px 24px 32px"
+            "coluna": "x=360, largura=720 (centrada), padding da área 80px 24px 32px",
+            "borda": "0px solid color(srgb 0.89436 0.894525 0.906214)",
+            "sombra": "none"
           },
           "titulo": {
-            "x": 360.0,
-            "y": 80.0,
+            "x": 360,
+            "y": 80,
             "largura": 524.2,
-            "altura": 32.0,
+            "altura": 32,
             "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
             "tamanho": "24px",
             "peso": "600",
             "altura_linha": "32px",
             "cor": "#18181b",
-            "fundo": "#fcfcfc",
+            "fundo": "#00000000",
             "raio": "0px",
             "padding": "0px",
-            "borda": "0px #e4e4e7",
-            "sombra": "nenhuma"
+            "borda": "0px solid color(srgb 0.89436 0.894525 0.906214)",
+            "sombra": "none"
           },
           "secao_agents": {
-            "x": 360.0,
-            "y": 169.0,
+            "x": 360,
+            "y": 169,
             "largura": 43.6,
-            "altura": 40.0,
+            "altura": 40,
             "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
             "tamanho": "14px",
             "peso": "400",
             "altura_linha": "40px",
             "cor": "#71717b",
-            "fundo": "#fcfcfc",
+            "fundo": "#00000000",
             "raio": "0px",
             "padding": "0px",
-            "borda": "0px #e4e4e7",
-            "sombra": "nenhuma"
+            "borda": "0px solid color(srgb 0.89436 0.894525 0.906214)",
+            "sombra": "none",
+            "nome": "Agents"
           },
           "rodape_projetos": {
-            "x": 360.0,
+            "x": 360,
             "y": 398.5,
             "largura": 240.4,
-            "altura": 20.0,
+            "altura": 20,
             "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
             "tamanho": "14px",
             "peso": "400",
             "altura_linha": "20px",
-            "cor": "#a9a9af",
-            "fundo": "#fcfcfc",
+            "cor": "#71717b99",
+            "fundo": "#00000000",
             "raio": "0px",
             "padding": "0px",
-            "borda": "0px #e4e4e7",
-            "sombra": "nenhuma"
+            "borda": "0px solid color(srgb 0.89436 0.894525 0.906214)",
+            "sombra": "none",
+            "nome": "Projects · after your first agent is ready"
           },
           "aviso": {
-            "x": 360.0,
+            "x": 360,
             "y": 802.1,
-            "largura": 720.0,
+            "largura": 720,
             "altura": 65.9,
             "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
             "tamanho": "11px",
             "peso": "400",
             "altura_linha": "17.875px",
-            "cor": "#9b9ba2",
-            "fundo": "#fcfcfc",
+            "cor": "#71717bb3",
+            "fundo": "#00000000",
             "raio": "0px",
             "padding": "48px 0px 0px",
-            "borda": "0px #e4e4e7",
-            "sombra": "nenhuma"
+            "borda": "0px solid color(srgb 0.89436 0.894525 0.906214)",
+            "sombra": "none"
           }
         }
       }
@@ -306,36 +324,37 @@
         ],
         "valores": {
           "titulo": {
-            "x": 360.0,
-            "y": 80.0,
+            "x": 360,
+            "y": 80,
             "largura": 524.2,
-            "altura": 32.0,
+            "altura": 32,
             "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
             "tamanho": "24px",
             "peso": "600",
             "altura_linha": "32px",
             "cor": "#f5f5f5",
-            "fundo": "#000000",
+            "fundo": "#00000000",
             "raio": "0px",
             "padding": "0px",
-            "borda": "0px #141414",
-            "sombra": "nenhuma"
+            "borda": "0px solid color(srgb 1 1 1 / 0.08)",
+            "sombra": "none"
           },
           "subtitulo": {
             "x": 577.4,
-            "y": 82.0,
+            "y": 82,
             "largura": 306.8,
-            "altura": 27.0,
+            "altura": 27,
             "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
             "tamanho": "24px",
             "peso": "600",
             "altura_linha": "32px",
             "cor": "#a1a1a1",
-            "fundo": "#000000",
+            "fundo": "#00000000",
             "raio": "0px",
             "padding": "0px",
-            "borda": "0px #141414",
-            "sombra": "nenhuma"
+            "borda": "0px solid color(srgb 1 1 1 / 0.08)",
+            "sombra": "none",
+            "nome": "Install, sign in, paste a code."
           }
         }
       },
@@ -354,36 +373,37 @@
         ],
         "valores": {
           "titulo": {
-            "x": 360.0,
-            "y": 80.0,
+            "x": 360,
+            "y": 80,
             "largura": 524.2,
-            "altura": 32.0,
+            "altura": 32,
             "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
             "tamanho": "24px",
             "peso": "600",
             "altura_linha": "32px",
             "cor": "#18181b",
-            "fundo": "#fcfcfc",
+            "fundo": "#00000000",
             "raio": "0px",
             "padding": "0px",
-            "borda": "0px #e4e4e7",
-            "sombra": "nenhuma"
+            "borda": "0px solid color(srgb 0.89436 0.894525 0.906214)",
+            "sombra": "none"
           },
           "subtitulo": {
             "x": 577.4,
-            "y": 82.0,
+            "y": 82,
             "largura": 306.8,
-            "altura": 27.0,
+            "altura": 27,
             "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
             "tamanho": "24px",
             "peso": "600",
             "altura_linha": "32px",
             "cor": "#71717b",
-            "fundo": "#fcfcfc",
+            "fundo": "#00000000",
             "raio": "0px",
             "padding": "0px",
-            "borda": "0px #e4e4e7",
-            "sombra": "nenhuma"
+            "borda": "0px solid color(srgb 0.89436 0.894525 0.906214)",
+            "sombra": "none",
+            "nome": "Install, sign in, paste a code."
           }
         }
       }
@@ -423,7 +443,8 @@
           "agi": "Configurar todos",
           "texto": [
             "largura"
-          ]
+          ],
+          "ancora": "direita"
         }
       ]
     },
@@ -446,19 +467,20 @@
         "valores": {
           "set_up_all": {
             "x": 1001.6,
-            "y": 82.0,
+            "y": 82,
             "largura": 78.4,
-            "altura": 28.0,
+            "altura": 28,
             "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
             "tamanho": "14px",
             "peso": "500",
             "altura_linha": "20px",
             "cor": "#f5f5f5",
-            "fundo": "#090909",
+            "fundo": "#ffffff09",
             "raio": "8px",
             "padding": "0px 9px",
-            "borda": "1px #1c1c1c",
-            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px"
+            "borda": "1px solid color(srgb 1 1 1 / 0.11)",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px",
+            "nome": "Set up all"
           }
         }
       },
@@ -474,9 +496,9 @@
         "valores": {
           "set_up_all": {
             "x": 1001.6,
-            "y": 82.0,
+            "y": 82,
             "largura": 78.4,
-            "altura": 28.0,
+            "altura": 28,
             "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
             "tamanho": "14px",
             "peso": "500",
@@ -485,8 +507,9 @@
             "fundo": "#ffffff",
             "raio": "8px",
             "padding": "0px 9px",
-            "borda": "1px #d4d4d8",
-            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px"
+            "borda": "1px solid color(srgb 0.830979 0.831128 0.848404)",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px",
+            "nome": "Set up all"
           }
         }
       }
@@ -528,7 +551,8 @@
           "agi": "Configurar Claude",
           "texto": [
             "largura"
-          ]
+          ],
+          "ancora": "direita"
         }
       ]
     },
@@ -550,24 +574,25 @@
         ],
         "valores": {
           "claude_nome": {
-            "x": 528.0,
-            "y": 173.0,
+            "x": 528,
+            "y": 173,
             "largura": 489.3,
-            "altura": 20.0,
+            "altura": 20,
             "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
             "tamanho": "14px",
             "peso": "500",
             "altura_linha": "20px",
             "cor": "#f5f5f5",
-            "fundo": "#000000",
+            "fundo": "#00000000",
             "raio": "0px",
             "padding": "0px",
-            "borda": "0px #141414",
-            "sombra": "nenhuma"
+            "borda": "0px solid color(srgb 1 1 1 / 0.08)",
+            "sombra": "none",
+            "nome": "Claude"
           },
           "claude_status": {
-            "x": 528.0,
-            "y": 193.0,
+            "x": 528,
+            "y": 193,
             "largura": 489.3,
             "altura": 19.5,
             "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
@@ -575,27 +600,29 @@
             "peso": "400",
             "altura_linha": "19.5px",
             "cor": "#a1a1a1",
-            "fundo": "#000000",
+            "fundo": "#00000000",
             "raio": "0px",
             "padding": "0px",
-            "borda": "0px #141414",
-            "sombra": "nenhuma"
+            "borda": "0px solid color(srgb 1 1 1 / 0.08)",
+            "sombra": "none",
+            "nome": "Not set up"
           },
           "claude_botao": {
-            "x": 1001.6,
-            "y": 82.0,
-            "largura": 78.4,
-            "altura": 28.0,
+            "x": 1029.3,
+            "y": 181.2,
+            "largura": 50.7,
+            "altura": 24,
             "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
-            "tamanho": "14px",
+            "tamanho": "12px",
             "peso": "500",
-            "altura_linha": "20px",
-            "cor": "#f5f5f5",
-            "fundo": "#090909",
+            "altura_linha": "16px",
+            "cor": "#ffffff",
+            "fundo": "#346bf1",
             "raio": "8px",
-            "padding": "0px 9px",
-            "borda": "1px #1c1c1c",
-            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px"
+            "padding": "0px 7px",
+            "borda": "1px solid oklch(0.571 0.21 264)",
+            "sombra": "oklab(0.999994 0.0000455678 0.0000200868 / 0.16) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0.571 -0.021951 -0.20885 / 0.24) 0px 1px 2px 0px",
+            "nome": "Set up Claude"
           }
         }
       },
@@ -610,24 +637,25 @@
         ],
         "valores": {
           "claude_nome": {
-            "x": 528.0,
-            "y": 173.0,
+            "x": 528,
+            "y": 173,
             "largura": 489.3,
-            "altura": 20.0,
+            "altura": 20,
             "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
             "tamanho": "14px",
             "peso": "500",
             "altura_linha": "20px",
             "cor": "#18181b",
-            "fundo": "#fcfcfc",
+            "fundo": "#00000000",
             "raio": "0px",
             "padding": "0px",
-            "borda": "0px #e4e4e7",
-            "sombra": "nenhuma"
+            "borda": "0px solid color(srgb 0.89436 0.894525 0.906214)",
+            "sombra": "none",
+            "nome": "Claude"
           },
           "claude_status": {
-            "x": 528.0,
-            "y": 193.0,
+            "x": 528,
+            "y": 193,
             "largura": 489.3,
             "altura": 19.5,
             "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
@@ -635,27 +663,29 @@
             "peso": "400",
             "altura_linha": "19.5px",
             "cor": "#71717b",
-            "fundo": "#fcfcfc",
+            "fundo": "#00000000",
             "raio": "0px",
             "padding": "0px",
-            "borda": "0px #e4e4e7",
-            "sombra": "nenhuma"
+            "borda": "0px solid color(srgb 0.89436 0.894525 0.906214)",
+            "sombra": "none",
+            "nome": "Not set up"
           },
           "claude_botao": {
-            "x": 1001.6,
-            "y": 82.0,
-            "largura": 78.4,
-            "altura": 28.0,
+            "x": 1029.3,
+            "y": 181.2,
+            "largura": 50.7,
+            "altura": 24,
             "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
-            "tamanho": "14px",
+            "tamanho": "12px",
             "peso": "500",
-            "altura_linha": "20px",
-            "cor": "#18181b",
-            "fundo": "#ffffff",
+            "altura_linha": "16px",
+            "cor": "#ffffff",
+            "fundo": "#1b4ed8",
             "raio": "8px",
-            "padding": "0px 9px",
-            "borda": "1px #d4d4d8",
-            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px"
+            "padding": "0px 7px",
+            "borda": "1px solid oklch(0.488 0.217 264)",
+            "sombra": "oklab(0.999994 0.0000455678 0.0000200868 / 0.16) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0.488 -0.0226826 -0.215811 / 0.24) 0px 1px 2px 0px",
+            "nome": "Set up Claude"
           }
         }
       }
@@ -699,7 +729,8 @@
           "agi": "Configurar Codex",
           "texto": [
             "largura"
-          ]
+          ],
+          "ancora": "direita"
         }
       ]
     },
@@ -721,36 +752,38 @@
         ],
         "valores": {
           "codex_nome": {
-            "x": 528.0,
+            "x": 528,
             "y": 220.5,
             "largura": 489.3,
-            "altura": 20.0,
+            "altura": 20,
             "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
             "tamanho": "14px",
             "peso": "500",
             "altura_linha": "20px",
             "cor": "#f5f5f5",
-            "fundo": "#000000",
+            "fundo": "#00000000",
             "raio": "0px",
             "padding": "0px",
-            "borda": "0px #141414",
-            "sombra": "nenhuma"
+            "borda": "0px solid color(srgb 1 1 1 / 0.08)",
+            "sombra": "none",
+            "nome": "Codex"
           },
           "codex_botao": {
             "x": 1029.3,
-            "y": 181.2,
+            "y": 228.8,
             "largura": 50.7,
-            "altura": 24.0,
+            "altura": 24,
             "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
             "tamanho": "12px",
             "peso": "500",
             "altura_linha": "16px",
-            "cor": "#ffffff",
-            "fundo": "#346bf1",
+            "cor": "#f5f5f5",
+            "fundo": "#ffffff09",
             "raio": "8px",
             "padding": "0px 7px",
-            "borda": "1px #346bf1",
-            "sombra": "oklab(0.999994 0.0000455678 0.0000200868 / 0.16) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0.571 -0.021951 -0.20885 / 0.24) 0px 1px 2px 0px"
+            "borda": "1px solid color(srgb 1 1 1 / 0.11)",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px",
+            "nome": "Set up Codex"
           }
         }
       },
@@ -765,36 +798,38 @@
         ],
         "valores": {
           "codex_nome": {
-            "x": 528.0,
+            "x": 528,
             "y": 220.5,
             "largura": 489.3,
-            "altura": 20.0,
+            "altura": 20,
             "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
             "tamanho": "14px",
             "peso": "500",
             "altura_linha": "20px",
             "cor": "#18181b",
-            "fundo": "#fcfcfc",
+            "fundo": "#00000000",
             "raio": "0px",
             "padding": "0px",
-            "borda": "0px #e4e4e7",
-            "sombra": "nenhuma"
+            "borda": "0px solid color(srgb 0.89436 0.894525 0.906214)",
+            "sombra": "none",
+            "nome": "Codex"
           },
           "codex_botao": {
             "x": 1029.3,
-            "y": 181.2,
+            "y": 228.8,
             "largura": 50.7,
-            "altura": 24.0,
+            "altura": 24,
             "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
             "tamanho": "12px",
             "peso": "500",
             "altura_linha": "16px",
-            "cor": "#ffffff",
-            "fundo": "#1b4ed8",
+            "cor": "#18181b",
+            "fundo": "#ffffff",
             "raio": "8px",
             "padding": "0px 7px",
-            "borda": "1px #1b4ed8",
-            "sombra": "oklab(0.999994 0.0000455678 0.0000200868 / 0.16) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0.488 -0.0226826 -0.215811 / 0.24) 0px 1px 2px 0px"
+            "borda": "1px solid color(srgb 0.830979 0.831128 0.848404)",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px",
+            "nome": "Set up Codex"
           }
         }
       }
@@ -838,7 +873,8 @@
           "agi": "Configurar Antigravity",
           "texto": [
             "largura"
-          ]
+          ],
+          "ancora": "direita"
         }
       ]
     },
@@ -860,36 +896,38 @@
         ],
         "valores": {
           "antigravity_nome": {
-            "x": 528.0,
-            "y": 268.0,
+            "x": 528,
+            "y": 268,
             "largura": 489.3,
-            "altura": 20.0,
+            "altura": 20,
             "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
             "tamanho": "14px",
             "peso": "500",
             "altura_linha": "20px",
             "cor": "#f5f5f5",
-            "fundo": "#000000",
+            "fundo": "#00000000",
             "raio": "0px",
             "padding": "0px",
-            "borda": "0px #141414",
-            "sombra": "nenhuma"
+            "borda": "0px solid color(srgb 1 1 1 / 0.08)",
+            "sombra": "none",
+            "nome": "Antigravity"
           },
           "antigravity_botao": {
             "x": 1029.3,
-            "y": 228.8,
+            "y": 276.2,
             "largura": 50.7,
-            "altura": 24.0,
+            "altura": 24,
             "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
             "tamanho": "12px",
             "peso": "500",
             "altura_linha": "16px",
             "cor": "#f5f5f5",
-            "fundo": "#090909",
+            "fundo": "#ffffff09",
             "raio": "8px",
             "padding": "0px 7px",
-            "borda": "1px #1c1c1c",
-            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px"
+            "borda": "1px solid color(srgb 1 1 1 / 0.11)",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px",
+            "nome": "Set up Antigravity"
           }
         }
       },
@@ -904,26 +942,27 @@
         ],
         "valores": {
           "antigravity_nome": {
-            "x": 528.0,
-            "y": 268.0,
+            "x": 528,
+            "y": 268,
             "largura": 489.3,
-            "altura": 20.0,
+            "altura": 20,
             "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
             "tamanho": "14px",
             "peso": "500",
             "altura_linha": "20px",
             "cor": "#18181b",
-            "fundo": "#fcfcfc",
+            "fundo": "#00000000",
             "raio": "0px",
             "padding": "0px",
-            "borda": "0px #e4e4e7",
-            "sombra": "nenhuma"
+            "borda": "0px solid color(srgb 0.89436 0.894525 0.906214)",
+            "sombra": "none",
+            "nome": "Antigravity"
           },
           "antigravity_botao": {
             "x": 1029.3,
-            "y": 228.8,
+            "y": 276.2,
             "largura": 50.7,
-            "altura": 24.0,
+            "altura": 24,
             "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
             "tamanho": "12px",
             "peso": "500",
@@ -932,8 +971,9 @@
             "fundo": "#ffffff",
             "raio": "8px",
             "padding": "0px 7px",
-            "borda": "1px #d4d4d8",
-            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px"
+            "borda": "1px solid color(srgb 0.830979 0.831128 0.848404)",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px",
+            "nome": "Set up Antigravity"
           }
         }
       }
@@ -991,36 +1031,38 @@
         ],
         "valores": {
           "add_more": {
-            "x": 496.0,
+            "x": 496,
             "y": 311.5,
-            "largura": 584.0,
-            "altura": 40.0,
+            "largura": 584,
+            "altura": 40,
             "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
             "tamanho": "16px",
             "peso": "400",
             "altura_linha": "24px",
             "cor": "#f5f5f5",
-            "fundo": "#000000",
+            "fundo": "#00000000",
             "raio": "6px",
             "padding": "0px",
-            "borda": "0px #141414",
-            "sombra": "nenhuma"
+            "borda": "0px solid color(srgb 1 1 1 / 0.08)",
+            "sombra": "none",
+            "nome": "Add more agents"
           },
           "add_more_texto": {
-            "x": 528.0,
+            "x": 528,
             "y": 321.5,
             "largura": 106.6,
-            "altura": 20.0,
+            "altura": 20,
             "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
             "tamanho": "14px",
             "peso": "400",
             "altura_linha": "20px",
             "cor": "#a1a1a1",
-            "fundo": "#000000",
+            "fundo": "#00000000",
             "raio": "0px",
             "padding": "0px",
-            "borda": "0px #141414",
-            "sombra": "nenhuma"
+            "borda": "0px solid color(srgb 1 1 1 / 0.08)",
+            "sombra": "none",
+            "nome": "Add more agents"
           }
         }
       },
@@ -1039,36 +1081,38 @@
         ],
         "valores": {
           "add_more": {
-            "x": 496.0,
+            "x": 496,
             "y": 311.5,
-            "largura": 584.0,
-            "altura": 40.0,
+            "largura": 584,
+            "altura": 40,
             "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
             "tamanho": "16px",
             "peso": "400",
             "altura_linha": "24px",
             "cor": "#262626",
-            "fundo": "#fcfcfc",
+            "fundo": "#00000000",
             "raio": "6px",
             "padding": "0px",
-            "borda": "0px #e4e4e7",
-            "sombra": "nenhuma"
+            "borda": "0px solid color(srgb 0.89436 0.894525 0.906214)",
+            "sombra": "none",
+            "nome": "Add more agents"
           },
           "add_more_texto": {
-            "x": 528.0,
+            "x": 528,
             "y": 321.5,
             "largura": 106.6,
-            "altura": 20.0,
+            "altura": 20,
             "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
             "tamanho": "14px",
             "peso": "400",
             "altura_linha": "20px",
             "cor": "#71717b",
-            "fundo": "#fcfcfc",
+            "fundo": "#00000000",
             "raio": "0px",
             "padding": "0px",
-            "borda": "0px #e4e4e7",
-            "sombra": "nenhuma"
+            "borda": "0px solid color(srgb 0.89436 0.894525 0.906214)",
+            "sombra": "none",
+            "nome": "Add more agents"
           }
         }
       }
@@ -1129,20 +1173,21 @@
         ],
         "valores": {
           "rodape_projetos": {
-            "x": 360.0,
+            "x": 360,
             "y": 398.5,
             "largura": 240.4,
-            "altura": 20.0,
+            "altura": 20,
             "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
             "tamanho": "14px",
             "peso": "400",
             "altura_linha": "20px",
-            "cor": "#606060",
-            "fundo": "#000000",
+            "cor": "#a1a1a199",
+            "fundo": "#00000000",
             "raio": "0px",
             "padding": "0px",
-            "borda": "0px #141414",
-            "sombra": "nenhuma"
+            "borda": "0px solid color(srgb 1 1 1 / 0.08)",
+            "sombra": "none",
+            "nome": "Projects · after your first agent is ready"
           }
         }
       },
@@ -1161,20 +1206,21 @@
         ],
         "valores": {
           "rodape_projetos": {
-            "x": 360.0,
+            "x": 360,
             "y": 398.5,
             "largura": 240.4,
-            "altura": 20.0,
+            "altura": 20,
             "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
             "tamanho": "14px",
             "peso": "400",
             "altura_linha": "20px",
-            "cor": "#a9a9af",
-            "fundo": "#fcfcfc",
+            "cor": "#71717b99",
+            "fundo": "#00000000",
             "raio": "0px",
             "padding": "0px",
-            "borda": "0px #e4e4e7",
-            "sombra": "nenhuma"
+            "borda": "0px solid color(srgb 0.89436 0.894525 0.906214)",
+            "sombra": "none",
+            "nome": "Projects · after your first agent is ready"
           }
         }
       }
@@ -1212,8 +1258,10 @@
           "regua": "Start without an agent",
           "agi": "Iniciar sem Agente",
           "texto": [
+            "x",
             "largura"
-          ]
+          ],
+          "ancora": "direita"
         }
       ]
     },
@@ -1242,17 +1290,18 @@
             "x": 858.8,
             "y": 396.5,
             "largura": 155.7,
-            "altura": 24.0,
+            "altura": 24,
             "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
             "tamanho": "16px",
             "peso": "500",
             "altura_linha": "24px",
             "cor": "#a1a1a1",
-            "fundo": "#000000",
+            "fundo": "#00000000",
             "raio": "0px",
             "padding": "0px",
-            "borda": "0px #141414",
-            "sombra": "nenhuma"
+            "borda": "0px solid color(srgb 1 1 1 / 0.08)",
+            "sombra": "none",
+            "nome": "Start without an agent"
           }
         }
       },
@@ -1274,17 +1323,18 @@
             "x": 858.8,
             "y": 396.5,
             "largura": 155.7,
-            "altura": 24.0,
+            "altura": 24,
             "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
             "tamanho": "16px",
             "peso": "500",
             "altura_linha": "24px",
             "cor": "#71717b",
-            "fundo": "#fcfcfc",
+            "fundo": "#00000000",
             "raio": "0px",
             "padding": "0px",
-            "borda": "0px #e4e4e7",
-            "sombra": "nenhuma"
+            "borda": "0px solid color(srgb 0.89436 0.894525 0.906214)",
+            "sombra": "none",
+            "nome": "Start without an agent"
           }
         }
       }
@@ -1322,7 +1372,8 @@
           "agi": "Iniciar",
           "texto": [
             "largura"
-          ]
+          ],
+          "ancora": "direita"
         }
       ]
     },
@@ -1345,7 +1396,7 @@
             "x": 1026.4,
             "y": 392.5,
             "largura": 53.6,
-            "altura": 32.0,
+            "altura": 32,
             "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
             "tamanho": "14px",
             "peso": "500",
@@ -1354,8 +1405,9 @@
             "fundo": "#346bf1",
             "raio": "8px",
             "padding": "0px 11px",
-            "borda": "1px #346bf1",
-            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px"
+            "borda": "1px solid oklch(0.571 0.21 264)",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px",
+            "nome": "Start"
           }
         }
       },
@@ -1373,7 +1425,7 @@
             "x": 1026.4,
             "y": 392.5,
             "largura": 53.6,
-            "altura": 32.0,
+            "altura": 32,
             "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
             "tamanho": "14px",
             "peso": "500",
@@ -1382,8 +1434,9 @@
             "fundo": "#1b4ed8",
             "raio": "8px",
             "padding": "0px 11px",
-            "borda": "1px #1b4ed8",
-            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px"
+            "borda": "1px solid oklch(0.488 0.217 264)",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px",
+            "nome": "Start"
           }
         }
       }
@@ -1446,36 +1499,37 @@
         ],
         "valores": {
           "aviso": {
-            "x": 360.0,
+            "x": 360,
             "y": 802.1,
-            "largura": 720.0,
+            "largura": 720,
             "altura": 65.9,
             "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
             "tamanho": "11px",
             "peso": "400",
             "altura_linha": "17.875px",
-            "cor": "#707070",
-            "fundo": "#000000",
+            "cor": "#a1a1a1b3",
+            "fundo": "#00000000",
             "raio": "0px",
             "padding": "48px 0px 0px",
-            "borda": "0px #141414",
-            "sombra": "nenhuma"
+            "borda": "0px solid color(srgb 1 1 1 / 0.08)",
+            "sombra": "none"
           },
           "link": {
             "x": 810.5,
             "y": 852.1,
             "largura": 65.2,
-            "altura": 12.0,
+            "altura": 12,
             "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
             "tamanho": "11px",
             "peso": "400",
             "altura_linha": "17.875px",
-            "cor": "#707070",
-            "fundo": "#000000",
+            "cor": "#a1a1a1b3",
+            "fundo": "#00000000",
             "raio": "0px",
             "padding": "0px",
-            "borda": "0px #141414",
-            "sombra": "nenhuma"
+            "borda": "0px solid color(srgb 1 1 1 / 0.08)",
+            "sombra": "none",
+            "nome": "privacy policy"
           }
         }
       },
@@ -1494,36 +1548,37 @@
         ],
         "valores": {
           "aviso": {
-            "x": 360.0,
+            "x": 360,
             "y": 802.1,
-            "largura": 720.0,
+            "largura": 720,
             "altura": 65.9,
             "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
             "tamanho": "11px",
             "peso": "400",
             "altura_linha": "17.875px",
-            "cor": "#9b9ba2",
-            "fundo": "#fcfcfc",
+            "cor": "#71717bb3",
+            "fundo": "#00000000",
             "raio": "0px",
             "padding": "48px 0px 0px",
-            "borda": "0px #e4e4e7",
-            "sombra": "nenhuma"
+            "borda": "0px solid color(srgb 0.89436 0.894525 0.906214)",
+            "sombra": "none"
           },
           "link": {
             "x": 810.5,
             "y": 852.1,
             "largura": 65.2,
-            "altura": 12.0,
+            "altura": 12,
             "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
             "tamanho": "11px",
             "peso": "400",
             "altura_linha": "17.875px",
-            "cor": "#9b9ba2",
-            "fundo": "#fcfcfc",
+            "cor": "#71717bb3",
+            "fundo": "#00000000",
             "raio": "0px",
             "padding": "0px",
-            "borda": "0px #e4e4e7",
-            "sombra": "nenhuma"
+            "borda": "0px solid color(srgb 0.89436 0.894525 0.906214)",
+            "sombra": "none",
+            "nome": "privacy policy"
           }
         }
       }
@@ -1562,7 +1617,8 @@
           "agi": "Configurar todos",
           "texto": [
             "largura"
-          ]
+          ],
+          "ancora": "direita"
         }
       ]
     },

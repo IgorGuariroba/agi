@@ -59,6 +59,24 @@ class Verificacao(unittest.TestCase):
         self.veredito("aprovado", [dict(dimensao="cor")])
         self.verificar(codigo=1)
 
+    def test_medidas_conferem_com_o_dom_das_fontes(self):
+        evidencia = self.raiz / "ev"
+        evidencia.mkdir()
+        (evidencia / "dom.json").write_text(json.dumps(
+            [dict(tag="button", nome="Salvar", x=10.2, y=20, largura=30, altura=10)]))
+        medida = lambda x: [dict(largura=1440, tema="escuro",
+                                 valores=dict(botao=dict(x=x, y=20, largura=30, altura=10)))]
+        self.gravar(fontes=["ev/dom.json"], medidas=medida(10))
+        self.verificar()
+        self.gravar(fontes=["ev/dom.json"], medidas=medida(42))
+        self.assertIn("botao", self.verificar(codigo=1))
+        trocada = medida(10)
+        trocada[0]["valores"]["botao"]["nome"] = "Outro"
+        self.gravar(fontes=["ev/dom.json"], medidas=trocada)
+        self.assertIn("botao", self.verificar(codigo=1))
+        self.gravar(fontes=["ausente/dom.json"], medidas=medida(42))
+        self.verificar()
+
     def registrar(self, arquivo, **campos):
         with (self.docs / arquivo).open("a") as destino:
             dados = dict(tag_regua="v0.1.17-nightly.20261214.6235",
@@ -127,6 +145,43 @@ class Medicao(unittest.TestCase):
         self.assertIn("largura", str(comparar_no(base, agi, [])))
         self.assertIn("papel", str(comparar_no(base, dict(agi, papel="Link"), [])))
         self.assertIn("ausente", str(comparar_no(base, None, [])))
+
+    def test_ancora_direita_compara_a_borda_direita(self):
+        from scripts.paridade import comparar_no
+        regua = dict(x=1001.6, y=82, largura=78.4, altura=28, papel="button")
+        agi = dict(regua, x=957, largura=123, papel="Button")
+        self.assertIn("x", str(comparar_no(regua, agi, ["largura"])))
+        self.assertIn("largura", str(comparar_no(regua, agi, [], "direita")))
+        traduzido = dict(agi, largura=82, x=998)
+        self.assertEqual(comparar_no(regua, traduzido, ["largura"], "direita"), [])
+
+    def test_eixos_de_texto_traduzido_ficam_para_o_juiz(self):
+        from scripts.paridade import comparar_no
+        regua = dict(x=10, y=0, largura=78, altura=28, papel="button")
+        agi = dict(regua, largura=123, papel="Button")
+        self.assertIn("largura", str(comparar_no(regua, agi, ["largura"])))
+        self.assertEqual(comparar_no(regua, agi, ["largura"], traduzido=True), [])
+        self.assertIn("largura", str(comparar_no(regua, agi, [], traduzido=True)))
+
+    def test_titulo_do_dom_equivale_a_heading(self):
+        from scripts.paridade import comparar_no
+        regua = dict(x=0, y=0, largura=10, altura=10, papel="h1")
+        self.assertEqual(comparar_no(regua, dict(regua, papel="Heading"), []), [])
+
+    def test_indice_escolhe_entre_rotulos_repetidos(self):
+        from scripts.paridade import unico
+        nos = [dict(nome="Add", x=1), dict(nome="Add", x=2), dict(nome="Outro", x=3)]
+        with self.assertRaisesRegex(ValueError, "ambíguo"):
+            unico(nos, "Add", "régua")
+        self.assertEqual(unico(nos, "Add", "régua", 1)["x"], 2)
+        with self.assertRaisesRegex(ValueError, "índice"):
+            unico(nos, "Add", "régua", 2)
+
+    def test_sandbox_vira_erro_claro_antes_de_subir_a_regua(self):
+        from scripts import paridade
+        with unittest.mock.patch.object(paridade.tempfile, "mkstemp", side_effect=PermissionError):
+            with self.assertRaisesRegex(RuntimeError, "fora do sandbox"):
+                paridade.exigir_fora_do_sandbox()
 
     @unittest.skipUnless(os.environ.get("AGI_TESTAR_REGUA"), "requer régua congelada")
     def test_pareamento_e_captura(self):

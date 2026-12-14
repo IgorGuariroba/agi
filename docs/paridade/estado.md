@@ -32,3 +32,5 @@ Fonte única do "onde estamos". Atualize ao concluir cada passo de uma etapa e a
 - Recrie a raiz da régua a cada execução; o `DevToolsActivePort` velho derruba o CDP.
 - A régua mostra a interface em inglês. Os nomes pt-BR seguem o `GLOSSARY.md`, e o texto precisa caber no mesmo espaço do original (ex.: título da primeira tela encurtado).
 - A primeira tela aparece quando não existe `dispositivo.json`. Testes antigos que passam uma pasta de preferências chamam `ja_usou_o_app`.
+- No inventário, os controles alinhados à direita levam `"ancora": "direita"`; rótulos repetidos no DOM levam `"indice"`. Quando o texto foi traduzido, os eixos listados em `texto` ficam para o juiz.
+- `verificar_paridade.py` confere as medidas do inventário contra o `dom.json` das fontes (±1 px e `nome`). Regere as medidas a partir do DOM, sem copiá-las à mão.
