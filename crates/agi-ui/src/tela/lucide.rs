@@ -1,4 +1,4 @@
-//! SVGs do lucide-static 1.91.0 com traço branco para receber a cor do tema.
+//! SVGs do lucide-static 1.91.0 e 0.468.0 com traço branco para receber a cor do tema.
 //! A licença ISC e os créditos do Feather estão em assets/lucide/LICENSE.
 use eframe::egui;
 
@@ -39,7 +39,8 @@ icones! {
     SetaBaixo => "chevron-down", SetaDireita => "chevron-right",
     PullRequest => "git-pull-request", CirculoPonto => "circle-dot", Uso => "chart-no-axes-column",
     Copiar => "copy", Parar => "square", Excluir => "trash-2", Git => "git-branch",
-    Computador => "monitor",
+    Computador => "monitor", PastaGit => "folder-git-2", Github => "github",
+    SemProjeto => "square-dashed", Confirmado => "circle-check", SemEscudo => "shield-off",
     Chave => "key-round", Tocar => "play", Pausar => "pause",
     Responder => "reply", Ouvir => "volume-2",
     Microfone => "mic", Anexar => "paperclip",

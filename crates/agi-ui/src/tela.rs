@@ -8,6 +8,7 @@ mod entrada;
 mod lucide;
 mod midia;
 mod modelos;
+mod novo_projeto;
 mod paleta;
 mod perguntas;
 mod pesquisa;
@@ -43,6 +44,9 @@ pub struct AppUi<T: TransporteDaemon> {
     transporte: T,
     atalhos: MapaAtalhos,
     globais: MapaAtalhos,
+    novo_projeto: Option<novo_projeto::Seletor>,
+    destino_thread: Option<novo_projeto::DestinoThread>,
+    projeto_criado: Option<(PathBuf, std::time::Instant)>,
     paleta: Option<String>,
     pesquisa: Option<pesquisa::Pesquisa>,
     voz: Option<voz::Leitura>,
@@ -99,6 +103,9 @@ impl<T: TransporteDaemon> AppUi<T> {
             estado,
             transporte,
             globais: atalhos.clone(),
+            novo_projeto: None,
+            destino_thread: None,
+            projeto_criado: None,
             paleta: None,
             pesquisa: None,
             voz: None,
@@ -166,6 +173,7 @@ impl<T: TransporteDaemon> AppUi<T> {
             if raiz.is_dir() {
                 let projeto = self.estado.incluir_pasta(raiz);
                 self.estado.criar_thread_local(Some(projeto));
+                self.projetos.aberto = true;
             }
         }
     }
@@ -306,7 +314,12 @@ impl<T: TransporteDaemon> AppUi<T> {
         self.drenar(Some(ctx.input(|i| i.focused)));
         self.entrada.atualizar(ctx, &mut self.estado);
         self.atualizar_atalhos();
-        if !self.configuracoes.aberto && self.paleta.is_none() && self.pesquisa.is_none() {
+        if !self.configuracoes.aberto
+            && self.novo_projeto.is_none()
+            && self.destino_thread.is_none()
+            && self.paleta.is_none()
+            && self.pesquisa.is_none()
+        {
             self.processar_atalhos(ctx);
         }
 
@@ -385,6 +398,9 @@ impl<T: TransporteDaemon> AppUi<T> {
         self.desenhar_configuracoes(ctx);
         self.paleta(ctx);
         self.pesquisar(ctx);
+        self.selecionar_projeto(ctx);
+        self.selecionar_destino(ctx);
+        self.confirmar_criacao(ctx);
     }
     fn desenhar_gaveta(&mut self, ctx: &egui::Context) {
         if self.gaveta_aberta {
@@ -545,9 +561,18 @@ impl<T: TransporteDaemon> AppUi<T> {
     }
 
     fn nova_thread_por_atalho(&mut self, acao: AcaoAtalho) {
+        if acao == AcaoAtalho::NovaAlternativa {
+            self.destino_thread = Some(novo_projeto::DestinoThread::default());
+            return;
+        }
         let projeto = if acao == AcaoAtalho::SemProjeto {
             self.estado.filtro_projeto = None;
             Some(crate::estado::ProjetoId::padrao())
+        } else if acao == AcaoAtalho::NovaLocal {
+            self.estado
+                .thread_ativa()
+                .map(|t| t.projeto.clone())
+                .or_else(|| self.estado.filtro_projeto.clone())
         } else {
             self.estado
                 .filtro_projeto
@@ -663,16 +688,11 @@ impl<T: TransporteDaemon> AppUi<T> {
                     self.barra_lateral_visivel = false;
                 }
                 barra_lateral::AcaoBarra::NovaThread { no_projeto_atual } => {
-                    let projeto = if no_projeto_atual {
-                        self.estado.thread_ativa().map(|t| t.projeto.clone())
+                    self.nova_thread_por_atalho(if no_projeto_atual {
+                        AcaoAtalho::NovaLocal
                     } else {
-                        self.estado
-                            .filtro_projeto
-                            .clone()
-                            .or_else(|| self.estado.thread_ativa().map(|t| t.projeto.clone()))
-                    };
-                    self.estado.criar_thread_local(projeto);
-                    self.foco_pendente = Some(FocoPendente::Compositor);
+                        AcaoAtalho::NovaAlternativa
+                    });
                 }
                 barra_lateral::AcaoBarra::AbrirConfiguracoes => {
                     self.configuracoes.aberto = true;
@@ -686,6 +706,11 @@ impl<T: TransporteDaemon> AppUi<T> {
                 }
                 barra_lateral::AcaoBarra::Reconectar => {
                     self.transporte.reconectar_agora();
+                }
+                barra_lateral::AcaoBarra::AdicionarProjeto => {
+                    self.novo_projeto = Some(novo_projeto::Seletor::novo(
+                        &self.estado.padroes(None).pasta,
+                    ));
                 }
                 barra_lateral::AcaoBarra::ProjetoAberto => {
                     self.projetos.aberto = !self.superficies.aberto;
@@ -870,7 +895,7 @@ impl<T: TransporteDaemon> AppUi<T> {
     }
     fn desenhar_barra_superior(&mut self, ctx: &egui::Context) {
         egui::TopBottomPanel::top("barra_superior")
-            .exact_height(42.)
+            .exact_height(52.)
             .show_separator_line(false)
             .frame(
                 egui::Frame::NONE
@@ -892,19 +917,29 @@ impl<T: TransporteDaemon> AppUi<T> {
                     let cabecalho = self.estado.thread_ativa().map(|t| {
                         (
                             self.estado.nome_curto_projeto(&t.projeto).to_owned(),
-                            t.titulo_exibido(),
+                            if projetos::primeiro(&self.estado) && t.titulo.is_none() {
+                                "Nova thread".to_owned()
+                            } else {
+                                t.titulo_exibido()
+                            },
                         )
                     });
                     if let Some((projeto_curto, titulo_thread)) = cabecalho {
-                        barra_lateral::desenhar_selo_projeto(ui, &projeto_curto, 18.0, false);
+                        ui.style_mut()
+                            .text_styles
+                            .insert(egui::TextStyle::Body, egui::FontId::monospace(14.));
+                        ui.add_space(8.);
+                        barra_lateral::desenhar_selo_projeto(ui, &projeto_curto, 14.0, false);
                         ui.weak(&projeto_curto);
+                        ui.add_space(5.);
                         ui.weak("/");
+                        ui.add_space(5.);
                         let largura = (ui.available_width() - 274.).max(40.);
                         ui.allocate_ui(egui::vec2(largura, 24.), |ui| {
                             ui.add(egui::Label::new(titulo_thread).truncate());
                         });
                     } else {
-                        ui.weak("Nova conversa");
+                        ui.weak("Nova thread");
                     }
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1073,7 +1108,7 @@ impl<T: TransporteDaemon> AppUi<T> {
                         .estado
                         .thread_ativa()
                         .is_none_or(|t| t.anexos.is_empty());
-                ui.add_space(1.0);
+                ui.add_space(-6.0);
                 ui.allocate_ui_with_layout(
                     egui::vec2(ui.available_width(), 32.),
                     egui::Layout::left_to_right(egui::Align::Center),
@@ -1196,9 +1231,13 @@ impl<T: TransporteDaemon> AppUi<T> {
                     ui.weak("Preparando checkout…");
                     return;
                 }
+                if ui.available_width() > 580. {
+                    ui.add_space(10.);
+                    self.projetos.ambiente_rodape(ui);
+                }
                 let git = self.projetos.tem_checkout();
                 if git {
-                    self.projetos.workspace(ui, &self.estado);
+                    self.projetos.workspace(ui, &self.estado, false);
                 } else {
                     self.escolher_checkout(ui, Icone::PastaFechada, "Checkout atual");
                 }
@@ -1277,6 +1316,46 @@ impl<T: TransporteDaemon> AppUi<T> {
         recuperar
     }
 
+    fn desenhar_inicio(&mut self, ui: &mut egui::Ui) {
+        let longo = self
+            .estado
+            .thread_ativa()
+            .is_some_and(|t| self.estado.nome_curto_projeto(&t.projeto).chars().count() > 10);
+        let extra = if longo { 32. } else { 0. };
+        ui.add_space((ui.available_height() * 0.45 - 117. - extra).max(0.));
+        let mut area = ui.available_rect_before_wrap();
+        let margem = ((area.width() - 640.) / 2.).max(0.);
+        let ajuste = if self.projetos.aberto {
+            margem.min(13.)
+        } else {
+            0.
+        };
+        area.min.x += margem + ajuste;
+        area.max.x -= margem - ajuste;
+        ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
+            let projeto = self
+                .estado
+                .thread_ativa()
+                .filter(|t| t.projeto != crate::estado::ProjetoId::padrao())
+                .map(|t| self.estado.nome_curto_projeto(&t.projeto));
+            let preparando = self.projetos.preparando(&self.estado);
+            if ui
+                .add_enabled_ui(!preparando, |ui| visual::inicio(ui, projeto, longo))
+                .inner
+                && let Some(id) = self.estado.thread_ativa.clone()
+            {
+                self.projetos.limpar_escolha(&id);
+                self.estado
+                    .associar_thread_projeto(&id, crate::estado::ProjetoId::padrao());
+                self.estado.filtro_projeto = None;
+                self.estado.atualizar_nova_thread();
+                self.foco_pendente = Some(FocoPendente::Compositor);
+            }
+            ui.add_space(10.);
+            self.desenhar_compositor(ui);
+        });
+    }
+
     fn desenhar_painel_central(&mut self, ctx: &egui::Context) {
         let inicio = projetos::primeiro(&self.estado);
         if !inicio {
@@ -1308,9 +1387,7 @@ impl<T: TransporteDaemon> AppUi<T> {
             self.desenhar_faixas_aviso(ui, &mut limpar_avisos);
 
             if inicio {
-                visual::inicio(ui, projetos::pasta_ativa(&self.estado));
-                ui.add_space(16.);
-                self.desenhar_compositor(ui);
+                self.desenhar_inicio(ui);
                 return;
             }
             recuperar = self.desenhar_historico(ui, &mut decisao_clicada);
@@ -1878,7 +1955,7 @@ fn moldura_compositor(ui: &egui::Ui, ativo: bool) -> egui::Frame {
         .inner_margin(egui::Margin {
             left: 12,
             right: 9,
-            top: 12,
+            top: 16,
             bottom: 8,
         })
         .corner_radius(6)
@@ -1887,7 +1964,7 @@ fn moldura_compositor(ui: &egui::Ui, ativo: bool) -> egui::Frame {
         } else {
             ui.visuals().window_stroke
         })
-        .fill(ui.visuals().panel_fill)
+        .fill(ui.visuals().window_fill)
 }
 
 fn enter_sem_modificadores(evento: &egui::Event) -> bool {

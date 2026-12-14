@@ -62,6 +62,10 @@ impl Escolha {
 }
 
 impl Projetos {
+    pub(in crate::tela) fn limpar_escolha(&mut self, id: &ThreadId) {
+        self.inicio.escolhas.remove(id);
+    }
+
     pub(in crate::tela) fn preparando(&self, app: &EstadoApp) -> bool {
         self.inicio
             .pendente
@@ -144,23 +148,26 @@ impl Projetos {
         }
         enviar
     }
-    pub(in crate::tela) fn workspace(&mut self, ui: &mut egui::Ui, app: &EstadoApp) {
+    pub(in crate::tela) fn workspace(&mut self, ui: &mut egui::Ui, app: &EstadoApp, painel: bool) {
         let Some(id) = &app.thread_ativa else {
             return;
         };
         let isolada = self.inicio.escolhas.get(id).is_some_and(|e| e.isolada);
-        let r = ui.add_enabled(
-            !self.resultado.branch.is_empty(),
-            botao(
-                ui,
-                Icone::PastaFechada,
-                if isolada {
-                    "Novo worktree"
-                } else {
-                    "Checkout atual"
-                },
-            ),
-        );
+        let nome = if isolada {
+            "Novo worktree"
+        } else {
+            "Checkout atual"
+        };
+        let mut controle = botao(ui, Icone::PastaFechada, nome);
+        if painel {
+            controle = controle
+                .right_text("⌄")
+                .min_size(egui::vec2(ui.available_width(), 30.));
+        }
+        let r = ui.add_enabled(!self.resultado.branch.is_empty(), controle);
+        if painel {
+            super::super::visual::rotulo(&r, "Checkout do ambiente");
+        }
         egui::Popup::menu(&r).show(|ui| {
             ui.weak("Workspace");
             for (valor, nome, dica) in [

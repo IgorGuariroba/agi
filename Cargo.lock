@@ -180,6 +180,7 @@ dependencies = [
  "stats_alloc",
  "tempfile",
  "tokio",
+ "url",
  "vt100",
  "wgpu",
 ]

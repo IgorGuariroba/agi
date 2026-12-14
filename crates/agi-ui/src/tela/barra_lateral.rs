@@ -37,6 +37,7 @@ pub(super) enum AcaoBarra {
     AlternarAmbiente,
     AbrirAtualizacoes,
     Reconectar,
+    AdicionarProjeto,
     ProjetoAberto,
 }
 
@@ -68,7 +69,7 @@ impl Default for PrateleirasAbertas {
 #[derive(Debug)]
 pub(super) struct BarraLateral {
     popover: Option<PopoverBarra>,
-    mostrar_adicionar_projeto: bool,
+    focar_busca_projetos: bool,
     busca_projetos: String,
     caminho_novo_projeto: String,
     prateleiras: PrateleirasAbertas,
@@ -85,7 +86,7 @@ impl Default for BarraLateral {
     fn default() -> Self {
         Self {
             popover: None,
-            mostrar_adicionar_projeto: false,
+            focar_busca_projetos: false,
             busca_projetos: String::new(),
             caminho_novo_projeto: String::new(),
             prateleiras: PrateleirasAbertas::default(),
@@ -174,7 +175,7 @@ impl BarraLateral {
         );
 
         let resp_painel = egui::SidePanel::left("barra_lateral")
-            .default_width(256.0)
+            .default_width(248.0)
             .min_width(220.0)
             .max_width(largura_max)
             .show_separator_line(false)
@@ -264,22 +265,27 @@ impl BarraLateral {
         acoes: &mut Vec<AcaoBarra>,
     ) {
         egui::Frame::NONE
-            .inner_margin(Margin::symmetric(10, 4))
+            .inner_margin(Margin {left:15,right:8,top:4,bottom:4})
             .show(ui, |ui| {
                 ui.allocate_ui_with_layout(
                     Vec2::new(ui.available_width(), 28.0),
                     egui::Layout::left_to_right(egui::Align::Center),
                     |ui| {
-                        ui.spacing_mut().item_spacing.x = 4.0;
+                        ui.spacing_mut().item_spacing.x = 0.;
                         Icone::Busca.mostrar(ui);
+                        ui.add_space(5.);
 
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let resp_nova = Icone::Nova
-                                .controle(ui, "Nova conversa", true, false)
+                            let resp_nova = ui.add(egui::Button::image(Icone::Nova.imagem(16.))
+                                .image_tint_follows_text_color(true)
+                                .frame_when_inactive(false)
+                                .min_size(Vec2::splat(28.)))
                                 .on_hover_text(format!(
-                                    "Nova Thread ({})\nShift+clique: nova Thread no projeto atual",
-                                    atalhos.combinacao(AcaoAtalho::NovaThread)
+                                    "Nova thread ({})\nNova thread no projeto atual:\nShift+clique ({})",
+                                    atalhos.combinacao(AcaoAtalho::NovaAlternativa),
+                                    atalhos.combinacao(AcaoAtalho::NovaLocal)
                                 ));
+                            visual::rotulo(&resp_nova, "Nova conversa");
                             if resp_nova.clicked() {
                                 let shift = ui.input(|i| i.modifiers.shift);
                                 acoes.push(AcaoBarra::NovaThread {
@@ -288,11 +294,7 @@ impl BarraLateral {
                             }
 
                             let proj_aberto = self.popover == Some(PopoverBarra::Projetos);
-                            let icone_proj = if proj_aberto {
-                                Icone::Pasta
-                            } else {
-                                Icone::PastaFechada
-                            };
+                            let icone_proj = Icone::PastaFechada;
                             let resp_proj = icone_proj.controle(
                                 ui,
                                 "Projetos",
@@ -302,6 +304,10 @@ impl BarraLateral {
                             self.ancora_projetos = Some(resp_proj.rect);
                             if resp_proj.clicked() {
                                 self.alternar_popover(PopoverBarra::Projetos);
+                                if self.popover.is_some() {
+                                    self.busca_projetos.clear();
+                                    self.focar_busca_projetos = true;
+                                }
                             }
 
                             if !estado.busca.is_empty()
@@ -315,6 +321,7 @@ impl BarraLateral {
                                 egui::TextEdit::singleline(&mut estado.busca)
                                     .id_salt("busca_threads")
                                     .frame(false)
+                                    .font(egui::FontId::monospace(14.))
                                     .hint_text("Pesquisar")
                                     .desired_width(largura),
                             );
@@ -341,6 +348,15 @@ impl BarraLateral {
         let cartoes: Vec<ResumoCartao> = estado
             .threads_entrada(agora_s)
             .into_iter()
+            .filter(|t| {
+                t.ultima_atividade_seq.0 != 0
+                    || t.titulo.is_some()
+                    || !t.turnos.is_empty()
+                    || !t.rascunho.is_empty()
+                    || !t.anexos.is_empty()
+                    || !t.fila.is_empty()
+                    || t.envio.is_some()
+            })
             .map(|t| montar_resumo(estado, t, agora_s))
             .collect();
         let ativa = estado.thread_ativa.as_ref();
@@ -355,7 +371,13 @@ impl BarraLateral {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 if cartoes.is_empty() {
-                    if tem_filtro && sem_prateleiras && !estado.threads.is_empty() {
+                    if tem_filtro
+                        && sem_prateleiras
+                        && estado
+                            .threads
+                            .values()
+                            .any(|t| t.ultima_atividade_seq.0 != 0 || t.titulo.is_some())
+                    {
                         ui.add_space(12.0);
                         ui.horizontal(|ui| {
                             ui.add_space(6.0);
@@ -773,9 +795,9 @@ impl BarraLateral {
         let pos = Pos2::new(
             ancora
                 .left()
-                .min(ctx.content_rect().width() - 270.0)
+                .min(ctx.content_rect().width() - 296.0)
                 .max(8.0),
-            ancora.bottom() + 6.0,
+            ancora.bottom() + 4.0,
         );
         let mut fechar = false;
 
@@ -784,13 +806,16 @@ impl BarraLateral {
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
                 egui::Frame::popup(ui.style())
-                    .fill(ui.visuals().window_fill)
-                    .stroke(ui.visuals().window_stroke)
-                    .corner_radius(CornerRadius::same(9))
-                    .inner_margin(Margin::same(8))
+                    .fill(ui.visuals().panel_fill)
+                    .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
+                    .corner_radius(CornerRadius::same(6))
+                    .inner_margin(Margin::same(6))
                     .show(ui, |ui| {
-                        ui.set_width(248.0);
-                        ui.spacing_mut().item_spacing.y = 4.0;
+                        ui.set_width(274.0);
+                        ui.style_mut()
+                            .text_styles
+                            .insert(egui::TextStyle::Button, egui::FontId::monospace(14.));
+                        ui.spacing_mut().item_spacing.y = 0.0;
                         fechar = self.conteudo_popover_projetos(ui, estado, acoes);
                     });
             });
@@ -808,30 +833,40 @@ impl BarraLateral {
     ) -> bool {
         let mut fechar = false;
         ui.horizontal(|ui| {
+            ui.set_height(36.);
+            ui.add_space(5.);
+            ui.spacing_mut().item_spacing.x = 2.;
             Icone::Busca.mostrar(ui);
             let resp_busca = ui.add(
                 egui::TextEdit::singleline(&mut self.busca_projetos)
-                    .id_salt("busca_projetos_popover")
+                    .id(egui::Id::new("busca_projetos_popover"))
                     .frame(false)
-                    .hint_text("Pesquisar projetos…")
+                    .font(egui::FontId::monospace(14.))
+                    .hint_text("Pesquisar projetos...")
                     .desired_width(ui.available_width()),
             );
             visual::rotulo(&resp_busca, "Pesquisar projetos");
+            if self.focar_busca_projetos && !ui.is_sizing_pass() {
+                resp_busca.request_focus();
+                self.focar_busca_projetos = false;
+            }
         });
-        ui.separator();
+        let (linha, _) =
+            ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.), Sense::hover());
+        let linha = linha.shrink2(egui::vec2(6., 0.));
+        ui.painter()
+            .rect_filled(linha, 0., ui.visuals().hyperlink_color);
+        ui.add_space(4.);
 
         let resp_add = ui.add(
             egui::Button::image_and_text(Icone::PastaNova.imagem(15.0), "Adicionar projeto")
                 .image_tint_follows_text_color(true)
                 .frame_when_inactive(false)
-                .min_size(Vec2::new(ui.available_width(), 28.0)),
+                .min_size(Vec2::new(0., 32.0)),
         );
         if resp_add.clicked() {
-            self.mostrar_adicionar_projeto = !self.mostrar_adicionar_projeto;
-        }
-
-        if self.mostrar_adicionar_projeto {
-            fechar |= self.form_adicionar_projeto(ui, estado, acoes);
+            acoes.push(AcaoBarra::AdicionarProjeto);
+            return true;
         }
 
         if item_menu_projeto(
@@ -844,8 +879,18 @@ impl BarraLateral {
             fechar = true;
         }
 
+        if let Some(id) = self.lista_projetos(ui, estado) {
+            estado.filtro_projeto = Some(id);
+            fechar = true;
+        }
+        fechar
+    }
+
+    fn lista_projetos(&self, ui: &mut egui::Ui, estado: &EstadoApp) -> Option<ProjetoId> {
         let filtro = self.busca_projetos.trim().to_lowercase();
-        let mut projetos = estado.projetos.clone();
+        let mut escolha = None;
+        let local = ProjetoId::padrao();
+        let mut projetos: Vec<_> = estado.projetos.iter().collect();
 
         match estado.dispositivo.ordem {
             Ordem::Criacao => (),
@@ -869,26 +914,38 @@ impl BarraLateral {
                 )
             }),
         }
+        if estado.dispositivo.ordem != Ordem::Manual {
+            projetos.sort_by_key(|p| p.id == local);
+        }
         egui::ScrollArea::vertical()
             .id_salt("lista_projetos_popover")
-            .max_height(260.0)
+            .min_scrolled_height(248.)
+            .max_height(248.)
             .show(ui, |ui| {
-                for proj in &projetos {
-                    let curto = estado.nome_curto_projeto(&proj.id).to_owned();
+                let mut encontrou = false;
+                for proj in projetos {
+                    let curto = if proj.id == local {
+                        "Nenhum projeto"
+                    } else {
+                        estado.nome_curto_projeto(&proj.id)
+                    };
                     if !filtro.is_empty()
                         && !curto.to_lowercase().contains(&filtro)
                         && !proj.nome.to_lowercase().contains(&filtro)
                     {
                         continue;
                     }
+                    encontrou = true;
                     let selecionado = estado.filtro_projeto.as_ref() == Some(&proj.id);
-                    if item_menu_projeto(ui, Some(&curto), &curto, selecionado) {
-                        estado.filtro_projeto = (!selecionado).then(|| proj.id.clone());
-                        fechar = true;
+                    if item_menu_projeto(ui, Some(curto), curto, selecionado) {
+                        escolha = Some(proj.id.clone());
                     }
                 }
+                if !encontrou && !filtro.is_empty() {
+                    ui.weak("Nenhum projeto encontrado");
+                }
             });
-        fechar
+        escolha
     }
 
     pub(super) fn form_adicionar_projeto(
@@ -938,7 +995,6 @@ impl BarraLateral {
                         Ok(pasta) if pasta.is_dir() => {
                             escolha = Some(pasta);
                             self.caminho_novo_projeto.clear();
-                            self.mostrar_adicionar_projeto = false;
                         }
                         _ => estado.registrar_aviso("Escolha uma pasta existente."),
                     }
@@ -1173,7 +1229,7 @@ fn desenhar_cabecalho(
         .inner_margin(Margin::symmetric(8, 0))
         .show(ui, |ui| {
             ui.allocate_ui_with_layout(
-                Vec2::new(ui.available_width(), 42.0),
+                Vec2::new(ui.available_width(), 51.0),
                 egui::Layout::left_to_right(egui::Align::Center),
                 |ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
@@ -1697,21 +1753,18 @@ fn item_menu_projeto(
     selecionado: bool,
 ) -> bool {
     let (rect, resp) =
-        ui.allocate_exact_size(Vec2::new(ui.available_width(), 28.0), Sense::click());
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), 32.0), Sense::click());
     resp.ctx.accesskit_node_builder(resp.id, |n| {
         n.set_role(egui::accesskit::Role::Button);
         n.set_label(rotulo);
     });
     if selecionado {
-        ui.painter().rect_filled(
-            rect,
-            CornerRadius::same(6),
-            ui.visuals().widgets.active.bg_fill,
-        );
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(2), ui.visuals().faint_bg_color);
     } else if resp.hovered() {
         ui.painter().rect_filled(
             rect,
-            CornerRadius::same(6),
+            CornerRadius::same(2),
             ui.visuals().widgets.hovered.bg_fill,
         );
     }
@@ -1720,8 +1773,11 @@ fn item_menu_projeto(
         |ui| {
             ui.horizontal_centered(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
-                if let Some(nome) = selo {
-                    desenhar_selo_projeto(ui, nome, 18.0, false);
+                let pos = ui.cursor().min;
+                if selo == Some("Nenhum projeto") {
+                    Icone::SemProjeto.mostrar(ui);
+                } else if let Some(nome) = selo {
+                    desenhar_selo_projeto(ui, nome, 16.0, false);
                 } else {
                     ui.add(
                         Icone::PastaFechada
@@ -1729,11 +1785,19 @@ fn item_menu_projeto(
                             .tint(ui.visuals().weak_text_color()),
                     );
                 }
-                ui.add(egui::Label::new(rotulo).truncate());
+                ui.add(egui::Label::new(RichText::new(rotulo).size(14.)).truncate());
                 if selecionado {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.add(Icone::Check.imagem(14.0).tint(ui.visuals().hyperlink_color));
-                    });
+                    let centro = Pos2::new(pos.x + 14., rect.center().y + 6.);
+                    ui.painter().circle(
+                        centro,
+                        6.,
+                        Color32::from_rgb(209, 154, 232),
+                        Stroke::new(1.5_f32, ui.visuals().panel_fill),
+                    );
+                    Icone::Check
+                        .imagem(10.)
+                        .tint(ui.visuals().panel_fill)
+                        .paint_at(ui, Rect::from_center_size(centro, Vec2::splat(10.)));
                 }
             });
         },
@@ -1848,11 +1912,11 @@ pub(super) fn cor_projeto(nome: &str) -> Color32 {
     const PALETA: [Color32; 8] = [
         Color32::from_rgb(16, 163, 127),
         Color32::from_rgb(59, 130, 246),
-        Color32::from_rgb(192, 38, 211),
-        Color32::from_rgb(217, 119, 6),
         Color32::from_rgb(225, 29, 72),
-        Color32::from_rgb(8, 145, 178),
+        Color32::from_rgb(217, 119, 6),
         Color32::from_rgb(139, 92, 246),
+        Color32::from_rgb(8, 145, 178),
+        Color32::from_rgb(13, 148, 136),
         Color32::from_rgb(5, 150, 105),
     ];
     let mut hash: usize = 5381;

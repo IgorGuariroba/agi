@@ -605,6 +605,9 @@ fn barra_lateral_multiplas_threads_busca_e_filtros_de_estado() {
     // Botão + Nova thread.
     harness.get_by_label("Nova conversa").click();
     harness.run();
+    assert_eq!(harness.state().estado().ordem_threads.len(), 4);
+    harness.key_press(egui::Key::Enter);
+    harness.run();
     assert_eq!(harness.state().estado().ordem_threads.len(), 5);
 }
 
@@ -1289,10 +1292,32 @@ fn icone_de_pasta_alterna_a_abertura_de_projeto() {
     assert!(h.query_by_label("Adicionar projeto").is_some());
     h.get_by_label("Adicionar projeto").click();
     h.run();
-    assert!(h.query_by_label("Abrir em nova Thread").is_some());
-    h.get_by_label("Adicionar projeto").click();
+    assert!(h.query_by_label("Ambientes").is_some());
+    h.key_press(egui::Key::Enter);
     h.run();
-    assert!(h.query_by_label("Abrir em nova Thread").is_none());
+    assert!(h.query_by_label("Fontes").is_some());
+    for fonte in [
+        "Novo projeto",
+        "Pasta local",
+        "URL do Git",
+        "Repositório do GitHub",
+    ] {
+        assert!(h.query_by_role_and_label(Role::Button, fonte).is_some());
+    }
+    h.key_press(egui::Key::Enter);
+    h.run();
+    h.event(egui::Event::Text("projeto-teste".into()));
+    h.run();
+    assert!(h.query_by_label("projeto-teste").is_some());
+    h.get_by_label("Voltar no seletor").click();
+    h.run();
+    assert!(h.query_by_label("Fontes").is_some());
+    h.key_press(egui::Key::Backspace);
+    h.run();
+    assert!(h.query_by_label("Ambientes").is_some());
+    h.key_press(egui::Key::Escape);
+    h.run();
+    assert!(h.query_by_label("Ambientes").is_none());
 }
 
 #[test]
@@ -1407,8 +1432,23 @@ fn barra_lateral_v2_projetos_adiar_reabrir_chips_e_rodape() {
     h.run();
     h.get_by_label("Adicionar projeto").click();
     h.run();
-    digitar_em(&mut h, Role::TextInput, "Caminho do projeto", &caminho);
-    h.get_by_label("Abrir em nova Thread").click();
+    h.key_press(egui::Key::Enter);
+    h.run();
+    h.key_press(egui::Key::ArrowDown);
+    h.run();
+    h.key_press(egui::Key::Enter);
+    h.run();
+    assert!(h.query_by_label("Diretórios").is_some());
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    h.run();
+    h.event(egui::Event::Text(caminho));
+    h.run();
+    h.get_by_role_and_label(Role::Button, "Adicionar Enter")
+        .click();
+    let limite = std::time::Instant::now() + Duration::from_secs(3);
+    while h.state().estado().filtro_projeto.is_none() && std::time::Instant::now() < limite {
+        h.run_steps(1);
+    }
     h.run();
     assert!(h.state().estado().filtro_projeto.is_some());
 
@@ -1424,6 +1464,12 @@ fn barra_lateral_v2_projetos_adiar_reabrir_chips_e_rodape() {
     h.run();
     assert!(h.state().estado().filtro_projeto.is_none());
 
+    // O cartão aparece quando a conversa deixa de ser um rascunho vazio.
+    let ativa = h.state().estado().thread_ativa.clone().unwrap();
+    h.state_mut()
+        .estado_mut()
+        .renomear_thread(&ativa, "Tarefa do projeto");
+    h.run();
     // Adiar via botão rápido no hover move a thread para a prateleira Adiadas.
     let tid = h.state().estado().thread_ativa.clone().expect("ativa");
     let titulo = h
@@ -2135,4 +2181,111 @@ fn conversa_sem_repositorio_oferece_escolha_de_pasta_no_rodape() {
     h.get_by_label("Escolher branch").click();
     h.run();
     assert!(h.query_by_label("Usar nesta conversa").is_some());
+}
+
+#[test]
+fn inicio_sem_projeto_preserva_o_pedido_na_mesma_thread() {
+    let mut h = criar_harness();
+    let id = h.state_mut().estado_mut().abrir_projeto("/tmp".into());
+    h.run_steps(5);
+    assert!(h.query_by_label("O que vamos construir em tmp?").is_some());
+    digitar_em(&mut h, Role::MultilineTextInput, "Pedido", "meu pedido");
+    h.get_by_label("ou comece sem projeto").click();
+    h.run_steps(5);
+    let estado = h.state().estado();
+    assert_eq!(estado.thread_ativa.as_ref(), Some(&id));
+    let thread = estado.thread_ativa().unwrap();
+    assert_eq!(thread.projeto, ProjetoId::padrao());
+    assert_eq!(thread.rascunho, "meu pedido");
+    assert!(estado.filtro_projeto.is_none());
+}
+
+#[test]
+fn menu_de_projetos_recebe_foco_e_reabre_sem_filtro_de_busca() {
+    let mut h = criar_harness();
+    h.get_by_role_and_label(Role::Button, "Projetos").click();
+    h.run();
+    h.event(egui::Event::Text("inexistente".into()));
+    h.run();
+    assert!(h.query_by_label("Nenhum projeto encontrado").is_some());
+    h.key_press(egui::Key::Escape);
+    h.run();
+    assert!(h.query_by_label("Pesquisar projetos").is_none());
+    h.get_by_role_and_label(Role::Button, "Projetos").click();
+    h.run();
+    assert!(h.query_by_label("Pesquisar projetos").is_some());
+    assert!(h.query_by_label("Nenhum projeto encontrado").is_none());
+}
+
+#[test]
+fn atalhos_de_nova_thread_distinguem_projeto_atual_do_filtro() {
+    let mut h = criar_harness();
+    let estado = h.state_mut().estado_mut();
+    estado.abrir_projeto("/tmp".into());
+    estado.filtro_projeto = Some(ProjetoId::padrao());
+    h.run_steps(5);
+    let modificadores = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
+    h.key_press_modifiers(modificadores, egui::Key::N);
+    h.run();
+    assert_eq!(
+        h.state().estado().thread_ativa().unwrap().projeto,
+        ProjetoId("/tmp".into())
+    );
+    h.key_press_modifiers(modificadores, egui::Key::O);
+    h.run();
+    assert_eq!(h.state().estado().ordem_threads.len(), 2);
+    h.get_by_role_and_label(Role::Button, "Nenhum projeto")
+        .click();
+    h.run();
+    assert_eq!(
+        h.state().estado().thread_ativa().unwrap().projeto,
+        ProjetoId::padrao()
+    );
+    assert_eq!(h.state().estado().ordem_threads.len(), 3);
+}
+
+#[test]
+fn destino_de_clone_oferece_pastas_e_preserva_nome_do_repositorio() {
+    let mut h = criar_harness();
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("destino")).unwrap();
+    h.get_by_role_and_label(Role::Button, "Projetos").click();
+    h.run();
+    h.get_by_label("Adicionar projeto").click();
+    h.run();
+    h.key_press(egui::Key::Enter);
+    h.run();
+    h.get_by_role_and_label(Role::Button, "Repositório do GitHub")
+        .click();
+    h.run();
+    h.event(egui::Event::Text("org/exemplo".into()));
+    h.run();
+    h.key_press(egui::Key::Enter);
+    h.run_steps(4);
+    assert!(
+        h.query_by_label("https://github.com/org/exemplo.git")
+            .is_some()
+    );
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    h.run_steps(2);
+    h.event(egui::Event::Text(format!(
+        "{}/exemplo",
+        dir.path().display()
+    )));
+    let limite = std::time::Instant::now() + Duration::from_secs(2);
+    while h.query_by_role_and_label(Role::Button, "destino").is_none()
+        && std::time::Instant::now() < limite
+    {
+        h.run_steps(1);
+    }
+    h.get_by_role_and_label(Role::Button, "destino").click();
+    h.run_steps(4);
+    let caminho = format!("{}/destino/exemplo", dir.path().display());
+    assert_eq!(
+        h.get_by_role_and_label(Role::TextInput, "Caminho do projeto")
+            .value()
+            .as_deref(),
+        Some(caminho.as_str())
+    );
+    assert!(!dir.path().join("destino/exemplo").exists());
 }

@@ -602,10 +602,11 @@ pub(super) fn controle_permissao(ui: &mut Ui, r: Rect, p: Permissao, rotulo: &st
         nome
     };
     let resposta = botao(ui, r, rotulo).on_hover_text(modo(p).0);
-    let c = if p == Permissao::Total {
-        ui.visuals().warn_fg_color
+    let c = ui.visuals().weak_text_color();
+    let icone_modo = if p == Permissao::Total {
+        Icone::SemEscudo
     } else {
-        ui.visuals().weak_text_color()
+        icone_modo
     };
     ui.painter().text(
         r.right_center() - vec2(18., 0.),

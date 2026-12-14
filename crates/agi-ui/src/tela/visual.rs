@@ -119,17 +119,48 @@ pub fn coluna(ui: &mut Ui, conteudo: impl FnOnce(&mut Ui)) {
     ui.scope_builder(egui::UiBuilder::new().max_rect(area), conteudo);
 }
 
-pub fn inicio(ui: &mut Ui, pasta: Option<&std::path::Path>) {
-    ui.add_space((ui.available_height() * 0.42 - 42.).max(0.));
+pub fn inicio(ui: &mut Ui, projeto: Option<&str>, longo: bool) -> bool {
+    let titulo = projeto.map_or_else(
+        || "Em que vamos trabalhar?".to_owned(),
+        |nome| {
+            if longo {
+                "O que vamos construir?".to_owned()
+            } else {
+                format!("O que vamos construir em {nome}?")
+            }
+        },
+    );
     ui.vertical_centered(|ui| {
-        ui.label(egui::RichText::new("Em que vamos trabalhar?").size(26.));
-        if let Some(pasta) = pasta {
-            ui.weak(pasta.display().to_string());
+        let mut fonte = egui::FontId::monospace(28.);
+        let largura = ui.fonts_mut(|f| {
+            f.layout_no_wrap(titulo.clone(), fonte.clone(), ui.visuals().text_color())
+                .size()
+                .x
+        });
+        fonte.size *= (ui.available_width() / largura).clamp(0.72, 1.);
+        ui.add(egui::Label::new(egui::RichText::new(titulo).font(fonte)).wrap());
+        if let Some(nome) = projeto {
+            if longo {
+                ui.add(egui::Label::new(egui::RichText::new(nome).size(16.)).truncate())
+                    .on_hover_text(nome);
+            }
+            ui.add(
+                egui::Button::new(
+                    egui::RichText::new("ou comece sem projeto")
+                        .size(14.)
+                        .weak(),
+                )
+                .frame_when_inactive(false),
+            )
+            .clicked()
         } else {
             ui.weak("Abra um projeto ou comece sem projeto");
+            false
         }
-    });
+    })
+    .inner
 }
+
 pub fn lateral(ctx: &egui::Context) -> egui::Frame {
     egui::Frame::NONE
         .fill(ctx.style().visuals.window_fill)

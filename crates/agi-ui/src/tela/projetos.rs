@@ -207,12 +207,18 @@ impl Projetos {
                     egui::Frame::NONE
                         .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
                         .corner_radius(6)
-                        .inner_margin(9)
+                        .inner_margin(egui::Margin::symmetric(13, 9))
                         .show(ui, |ui| {
-                            ui.set_width(260.);
+                            ui.set_width(252.);
+                            let tinta = ui.visuals().weak_text_color();
+                            ui.visuals_mut().widgets.inactive.fg_stroke.color = tinta;
+                            ui.spacing_mut().icon_spacing = 10.;
                             ui.spacing_mut().item_spacing = egui::vec2(6., 2.);
                             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
-                            self.cartao(ui, pasta.as_deref(), t, paralelo, atalho);
+                            ui.style_mut()
+                                .text_styles
+                                .insert(egui::TextStyle::Button, egui::FontId::monospace(13.));
+                            self.cartao(ui, pasta.as_deref(), app, paralelo, atalho);
                         });
                 });
         };
@@ -232,61 +238,80 @@ impl Projetos {
                 .frame(
                     egui::Frame::NONE
                         .fill(ctx.style().visuals.panel_fill)
-                        .inner_margin(egui::Margin::symmetric(12, 10)),
+                        .inner_margin(egui::Margin::symmetric(12, 12)),
                 )
                 .show(ctx, conteudo);
         }
         self.acao.take()
     }
+    pub(super) fn ambiente_rodape(&self, ui: &mut egui::Ui) {
+        ui.add(
+            Icone::Computador
+                .imagem(12.)
+                .tint(ui.visuals().weak_text_color()),
+        );
+        ui.label(egui::RichText::new(&self.maquina).size(12.).weak());
+        ui.separator();
+    }
+
     fn cartao(
         &mut self,
         ui: &mut egui::Ui,
         pasta: Option<&Path>,
-        t: Option<&crate::estado::EstadoThread>,
+        app: &EstadoApp,
         paralelo: Option<&(String, bool)>,
         atalho: crate::atalhos::CombinacaoTeclas,
     ) {
-        ui.horizontal(|ui| {
-            Icone::Computador.mostrar(ui);
-            ui.add(egui::Label::new(&self.maquina).truncate());
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if Icone::PastaFechada
-                    .controle(ui, "Abrir pasta", pasta.is_some(), false)
+        let t = app.thread_ativa();
+        let maquina = linha(ui, Icone::Computador, &self.maquina, "⌄");
+        egui::Popup::menu(&maquina).show(|ui| {
+            ui.weak("Este dispositivo");
+            if let Some(p) = pasta
+                && ui
+                    .add(egui::Button::image_and_text(
+                        Icone::Pasta.imagem(15.),
+                        "Abrir pasta",
+                    ))
                     .clicked()
-                    && let Some(p) = pasta
-                {
-                    self.abrir("xdg-open", p);
-                }
-            });
+            {
+                self.abrir("xdg-open", p);
+                ui.close();
+            }
         });
+        if primeiro(app) && pasta.is_some() {
+            self.workspace(ui, app, true);
+        }
         self.seletor(ui, pasta, atalho);
         self.scripts(ui, pasta);
         divisao(ui);
         self.controles_git(ui, pasta);
         divisao(ui);
-        ui.horizontal(|ui| {
-            ui.weak("Linhagem");
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let r = Icone::MaisOpcoes.botao(ui, "Ver linhagem");
-                egui::Popup::menu(&r).width(248.).show(|ui| {
-                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
-                    if let Some(t) = t {
-                        ui.label(t.titulo_exibido());
-                        ui.weak(format!("{} turnos", t.turnos.len()));
-                        if let Some((nome, _)) = paralelo {
-                            ui.label(format!("↳ {nome}"));
+        if !primeiro(app) || pasta.is_none() {
+            ui.horizontal(|ui| {
+                ui.weak("Linhagem");
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let r = Icone::MaisOpcoes.botao(ui, "Ver linhagem");
+                    egui::Popup::menu(&r).width(248.).show(|ui| {
+                        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+                        if let Some(t) = t {
+                            ui.label(t.titulo_exibido());
+                            ui.weak(format!("{} turnos", t.turnos.len()));
+                            if let Some((nome, _)) = paralelo {
+                                ui.label(format!("↳ {nome}"));
+                            }
+                        } else {
+                            ui.weak("Nova conversa");
                         }
-                    } else {
-                        ui.weak("Nova conversa");
-                    }
-                    if let Some(p) = pasta {
-                        ui.separator();
-                        ui.weak(p.display().to_string());
-                        self.isolamento(ui, &ui.ctx().clone(), p);
-                    }
+                        if let Some(p) = pasta {
+                            ui.separator();
+                            ui.weak(p.display().to_string());
+                            self.isolamento(ui, &ui.ctx().clone(), p);
+                        }
+                    });
                 });
             });
-        });
+            divisao(ui);
+        }
         if let Some((nome, ativo)) = paralelo {
             divisao(ui);
             ui.weak("Chats paralelos");
@@ -301,15 +326,17 @@ impl Projetos {
                 self.acao = Some(Acao::Chat);
             }
         }
-        divisao(ui);
         ui.horizontal(|ui| {
+            ui.add_space(5.);
             ui.weak("Limites");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.weak("Indisponível")
             });
         });
-        divisao(ui);
-        contexto(ui, t);
+        if !primeiro(app) || pasta.is_none() {
+            divisao(ui);
+            contexto(ui, t);
+        }
         if let Some(msg) = &self.mensagem {
             ui.add(egui::Label::new(msg).wrap());
         }
@@ -333,7 +360,7 @@ impl Projetos {
                     .image_tint_follows_text_color(true)
                     .frame_when_inactive(false)
                     .right_text("")
-                    .min_size(egui::vec2(largura - 32., 32.));
+                    .min_size(egui::vec2(largura - 32., 30.));
             let resposta = ui.add_enabled(pasta.is_some(), principal);
             super::visual::rotulo(&resposta, &format!("Abrir no {nome}"));
             if resposta.on_hover_text(atalho.to_string()).clicked()
@@ -345,7 +372,7 @@ impl Projetos {
                 egui::Button::image(Icone::SetaBaixo.imagem(15.))
                     .image_tint_follows_text_color(true)
                     .frame_when_inactive(false)
-                    .min_size(egui::Vec2::splat(32.)),
+                    .min_size(egui::vec2(32., 30.)),
             );
             super::visual::rotulo(&seta, "Escolher aplicativo");
             seta
@@ -516,9 +543,25 @@ impl Projetos {
     fn controles_git(&mut self, ui: &mut egui::Ui, pasta: Option<&Path>) {
         self.seletor_branch(ui);
         let resumo = &self.resultado;
-        let r = linha(ui, Icone::Publicar, "Commit e push", "⌄");
+        let publicar = !resumo.remoto && !resumo.branch.is_empty();
+        let nome = if publicar {
+            "Publicar repositório"
+        } else {
+            "Commit e push"
+        };
+        let r = linha(ui, Icone::Publicar, nome, "⌄");
         egui::Popup::menu(&r).show(|ui| {
             ui.weak("Preparar no terminal");
+            if publicar
+                && ui
+                    .button("Publicar repositório privado no GitHub")
+                    .clicked()
+            {
+                self.acao = Some(Acao::Script(
+                    "gh repo create --private --source=. --remote=origin --push".into(),
+                ));
+                ui.close();
+            }
             for (nome, cmd) in [
                 ("Commit do índice", "git commit -m ''"),
                 ("Push", "git push"),
@@ -583,7 +626,7 @@ fn dica(ui: &egui::Ui, r: &egui::Response, mostrar: impl FnOnce(&mut egui::Ui)) 
     }
 }
 fn divisao(ui: &mut egui::Ui) {
-    ui.add_space(6.);
+    ui.add_space(5.);
     ui.separator();
     ui.add_space(6.);
 }
@@ -611,6 +654,12 @@ fn agrupar(n: u64, separador: char) -> String {
     texto
 }
 fn numeros(ui: &mut egui::Ui, (mais, menos): (u64, u64)) {
+    if mais == 0 && menos == 0 {
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.weak("+0 -0");
+        });
+        return;
+    }
     ui.colored_label(
         egui::Color32::from_rgb(43, 209, 159),
         format!("+{}", agrupar(mais, ',')),
@@ -624,6 +673,7 @@ fn numeros(ui: &mut egui::Ui, (mais, menos): (u64, u64)) {
 #[derive(Debug, Default)]
 struct Resumo {
     branch: String,
+    remoto: bool,
     refs: Vec<(String, bool)>,
     grupos: [(u64, u64); 4],
 }
@@ -667,6 +717,7 @@ impl Resumo {
 fn consultar(p: &Path) -> Result<Resumo, String> {
     let mut r = Resumo {
         branch: git(p, &["branch", "--show-current"])?.trim().to_owned(),
+        remoto: !git(p, &["remote"])?.trim().is_empty(),
         ..Resumo::default()
     };
     if r.branch.is_empty() {
