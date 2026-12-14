@@ -48,6 +48,8 @@ jobs:
       - run: cargo clippy --locked --manifest-path fuzz/Cargo.toml --all-targets -- -D warnings
       - name: Concorrência e reabertura do diário em paralelo
         run: bash scripts/testar_concorrencia.sh
+      - name: Validar a decisão de merge da release
+        run: bash scripts/testar_checks_release.sh
       - name: Validar critério de regressão dos benchmarks
         run: python3 -m unittest scripts/verificar_desempenho.py
       - name: Testes (cargo-nextest)
