@@ -117,3 +117,26 @@ _Evitar_: notificação, webhook
 **Resposta esperada**:
 Flag numa **Mensagem externa** de saída indicando que a **Thread** aguarda retorno daquela **Conversa externa**.
 _Evitar_: ack, confirmação
+
+## Paridade
+
+**Régua**:
+Versão congelada do T3 Code que define o comportamento e a aparência esperados no AGI.
+
+**Item de paridade**:
+Menor característica da **Régua** que um juiz consegue verificar de forma independente.
+
+**Inventário**:
+Conjunto dos **Itens de paridade** organizados por área.
+
+**Fronteira**:
+Estados da **Régua** já encontrados cuja exploração ainda está incompleta.
+
+**Fatia**:
+Grupo de **Itens de paridade** entregue em conjunto.
+
+**Veredito**:
+Resultado da avaliação independente de um **Item de paridade** pelo juiz. Pode ser aprovação, reprovação ou bloqueio válido.
+
+**Auditoria cega**:
+Exploração independente da **Régua** em que o juiz só consulta o **Inventário** depois de registrar suas descobertas.

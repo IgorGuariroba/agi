@@ -6,6 +6,8 @@ Encapsula:
 - captura de região ou janela com `grim` e grade opcional de coordenadas absolutas
 - movimento, clique e rolagem somente via mouse com `ydotool` calibrado
 - execução isolada do `agi-ui` com `XDG_STATE_HOME` e `XDG_CONFIG_HOME` temporários
+- bancada da paridade: par `agi-daemon` + `agi-ui` com HOME, XDG, socket, diário e
+  Projeto descartáveis em `target/paridade/`, preservando o compositor
 """
 
 from __future__ import annotations
@@ -15,9 +17,13 @@ import json
 import os
 import pathlib
 import re
+import shutil
+import signal
+import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from typing import Any
@@ -217,14 +223,240 @@ def cmd_rolar(args: argparse.Namespace) -> int:
     return 0
 
 
+RAIZ_REPO = pathlib.Path(__file__).resolve().parent.parent
+BASE_PARIDADE = RAIZ_REPO / "target" / "paridade"
+# `sun_path` do Linux tem 108 bytes, incluindo o NUL final.
+LIMITE_SOCKET = 107
+# Variáveis que apontariam o par isolado para dados da sessão real.
+VAZAMENTOS = ("CODEX_HOME", "CLAUDE_CONFIG_DIR", "AGI_AMOSTRA_WAV")
+
+
+class ErroBancada(RuntimeError):
+    """Falha da bancada isolada, com mensagem pronta para o usuário."""
+
+
+def wayland_absoluto(env: dict[str, str]) -> str:
+    """Caminho absoluto do socket do compositor.
+
+    O par isolado recebe outro `XDG_RUNTIME_DIR`; um `WAYLAND_DISPLAY` relativo
+    passaria a apontar para lá e a janela não abriria.
+    """
+    nome = env.get("WAYLAND_DISPLAY")
+    if not nome:
+        raise ErroBancada("WAYLAND_DISPLAY ausente: rode dentro da sessão Wayland.")
+    caminho = pathlib.Path(nome)
+    if not caminho.is_absolute():
+        runtime = env.get("XDG_RUNTIME_DIR")
+        if not runtime or not pathlib.Path(runtime).is_absolute():
+            raise ErroBancada("WAYLAND_DISPLAY relativo sem XDG_RUNTIME_DIR absoluto.")
+        caminho = pathlib.Path(runtime) / nome
+    if not caminho.exists():
+        raise ErroBancada(f"Socket do compositor não existe: {caminho}")
+    return str(caminho)
+
+
+def validar_socket(caminho: pathlib.Path) -> None:
+    """Recusa caminhos que o kernel não aceitaria em `bind` de socket Unix."""
+    if len(os.fsencode(caminho)) > LIMITE_SOCKET:
+        raise ErroBancada(
+            f"Socket do daemon passa de 108 bytes ({caminho}); use --base mais curta."
+        )
+
+
+def env_bancada(raiz: pathlib.Path, env_base: dict[str, str]) -> dict[str, str]:
+    """Ambiente do par daemon + UI: HOME, XDG, Projeto e socket sob `raiz`."""
+    wayland = wayland_absoluto(env_base)
+    env = {
+        k: v
+        for k, v in env_base.items()
+        if k not in VAZAMENTOS and not k.startswith("GIT_")
+    }
+    for var, sub in [
+        ("HOME", "home"),
+        ("XDG_CONFIG_HOME", "config"),
+        ("XDG_STATE_HOME", "state"),
+        ("XDG_DATA_HOME", "data"),
+        ("XDG_CACHE_HOME", "cache"),
+        ("XDG_RUNTIME_DIR", "runtime"),
+        ("AGI_PROJETO", "projeto"),
+    ]:
+        pasta = raiz / sub
+        pasta.mkdir(parents=True, exist_ok=True)
+        env[var] = str(pasta)
+    (raiz / "runtime").chmod(0o700)
+    env["WAYLAND_DISPLAY"] = wayland
+    env["GIT_CEILING_DIRECTORIES"] = str(raiz)
+    return env
+
+
+def _repassar_saida(proc: subprocess.Popen[bytes], arquivo: pathlib.Path, log: Any) -> threading.Thread:
+    """Copia a saída do daemon para `daemon.log` e para o terminal, com prefixo."""
+
+    def copiar() -> None:
+        assert proc.stdout is not None
+        with arquivo.open("ab") as destino:
+            for linha in proc.stdout:
+                destino.write(linha)
+                destino.flush()
+                print(f"[daemon] {linha.decode(errors='replace').rstrip()}", file=log, flush=True)
+
+    t = threading.Thread(target=copiar, daemon=True)
+    t.start()
+    return t
+
+
+def _socket_pronto(caminho: pathlib.Path) -> bool:
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+        try:
+            s.connect(str(caminho))
+        except OSError:
+            return False
+    return True
+
+
+def _encerrar(proc: subprocess.Popen[bytes] | None, nome: str, graca: float, log: Any) -> int | None:
+    """SIGTERM no grupo do processo; SIGKILL se não sair dentro da graça."""
+    if proc is None:
+        return None
+    if proc.poll() is not None:
+        return proc.returncode
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    try:
+        return proc.wait(timeout=graca)
+    except subprocess.TimeoutExpired:
+        print(f"{nome} não saiu em {graca:g}s; enviando SIGKILL.", file=log, flush=True)
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        return proc.wait()
+
+
+class _Sinal(Exception):
+    pass
+
+
+def executar_bancada(
+    ui: pathlib.Path,
+    daemon: pathlib.Path,
+    base: pathlib.Path = BASE_PARIDADE,
+    env_base: dict[str, str] | None = None,
+    espera_socket: float = 15.0,
+    graca: float = 12.0,
+    manter: bool = False,
+    log: Any = sys.stderr,
+) -> int:
+    """Sobe daemon e UI isolados em `base/agi-*`, espera a UI e limpa tudo.
+
+    Retorna o código da UI; 1 para erro da bancada ou queda do daemon.
+    """
+    for nome, binario in (("UI", ui), ("Daemon", daemon)):
+        if not binario.is_file():
+            print(f"{nome} não encontrado: {binario}", file=log, flush=True)
+            return 1
+    base.mkdir(parents=True, exist_ok=True)
+    raiz = pathlib.Path(tempfile.mkdtemp(prefix="agi-", dir=base))
+    proc_d: subprocess.Popen[bytes] | None = None
+    proc_u: subprocess.Popen[bytes] | None = None
+    copia: threading.Thread | None = None
+    anteriores: dict[int, Any] = {}
+
+    def interromper(signum: int, _frame: Any) -> None:
+        raise _Sinal(signum)
+
+    if threading.current_thread() is threading.main_thread():
+        for s in (signal.SIGTERM, signal.SIGHUP):
+            anteriores[s] = signal.signal(s, interromper)
+    codigo = 1
+    try:
+        env = env_bancada(raiz, dict(os.environ if env_base is None else env_base))
+        sock = pathlib.Path(env["XDG_RUNTIME_DIR"]) / "agi" / "daemon.sock"
+        validar_socket(sock)
+        cwd = env["AGI_PROJETO"]
+        print(f"Bancada isolada em {raiz} (compositor {env['WAYLAND_DISPLAY']})", file=log, flush=True)
+
+        # Grupo próprio: o encerramento alcança também os filhos (Agentes, terminais).
+        proc_d = subprocess.Popen(
+            [str(daemon.resolve())],
+            env=env,
+            cwd=cwd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+        copia = _repassar_saida(proc_d, raiz / "daemon.log", log)
+        limite = time.monotonic() + espera_socket
+        while not _socket_pronto(sock):
+            if proc_d.poll() is not None:
+                copia.join(timeout=2)
+                raise ErroBancada(f"Daemon saiu com código {proc_d.returncode} antes de abrir {sock}.")
+            if time.monotonic() > limite:
+                raise ErroBancada(f"Daemon não abriu {sock} em {espera_socket:g}s.")
+            time.sleep(0.05)
+
+        print(f"Daemon pronto (pid {proc_d.pid}); iniciando {ui}", file=log, flush=True)
+        proc_u = subprocess.Popen([str(ui.resolve())], env=env, cwd=cwd, start_new_session=True)
+        while proc_u.poll() is None:
+            if proc_d.poll() is not None:
+                raise ErroBancada(f"Daemon caiu com código {proc_d.returncode} com a UI aberta.")
+            time.sleep(0.1)
+        codigo = proc_u.returncode
+    except ErroBancada as e:
+        print(f"Erro da bancada: {str(e)[0].lower()}{str(e)[1:]}", file=log, flush=True)
+        codigo = 1
+    except OSError as e:
+        print(f"Erro da bancada: {e}", file=log, flush=True)
+        codigo = 1
+    except KeyboardInterrupt:
+        print("Interrompido; encerrando o par.", file=log, flush=True)
+        codigo = 130
+    except _Sinal as s:
+        print(f"Sinal {s.args[0]} recebido; encerrando o par.", file=log, flush=True)
+        codigo = 128 + int(s.args[0])
+    finally:
+        _encerrar(proc_u, "UI", graca, log)
+        saida_d = _encerrar(proc_d, "Daemon", graca, log)
+        if copia is not None:
+            copia.join(timeout=2)
+        if proc_d is not None and proc_d.stdout is not None:
+            proc_d.stdout.close()
+        if saida_d not in (None, 0, -signal.SIGTERM) and codigo == 0:
+            print(f"Daemon terminou com código {saida_d}.", file=log, flush=True)
+            codigo = 1
+        for s, h in anteriores.items():
+            signal.signal(s, h)
+        if manter:
+            print(f"Estado mantido em {raiz}", file=log, flush=True)
+        else:
+            shutil.rmtree(raiz, ignore_errors=True)
+    return codigo
+
+
 def cmd_lancar_isolado(args: argparse.Namespace) -> int:
     binario = pathlib.Path(args.bin)
+    if args.daemon:
+        return executar_bancada(
+            ui=binario,
+            daemon=pathlib.Path(args.daemon),
+            base=pathlib.Path(args.base),
+            manter=args.manter,
+        )
     if not binario.exists():
         print(f"Binário não encontrado: {binario}", file=sys.stderr)
         return 1
     with tempfile.TemporaryDirectory(prefix="agi-ui-isolado-") as tmp:
         raiz = pathlib.Path(tmp)
         env = env_isolado(raiz, sem_daemon=args.sem_daemon)
+        if args.sem_daemon:
+            try:
+                env["WAYLAND_DISPLAY"] = wayland_absoluto(dict(os.environ))
+            except ErroBancada as e:
+                print(f"Erro: {e}", file=sys.stderr)
+                return 1
         print(f"Iniciando {binario} com estado isolado em {raiz}", flush=True)
         proc = subprocess.run([str(binario)], env=env, check=False)
         return proc.returncode
@@ -289,6 +521,22 @@ def construir_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Isola também XDG_RUNTIME_DIR para não conectar ao daemon da sessão.",
     )
+    p_lan.add_argument(
+        "--daemon",
+        metavar="BINARIO",
+        help="Sobe também este agi-daemon com HOME, XDG, socket, diário e Projeto "
+        "descartáveis em target/paridade/; o par é encerrado quando a UI fecha.",
+    )
+    p_lan.add_argument(
+        "--base",
+        default=str(BASE_PARIDADE),
+        help="Pasta onde criar o diretório temporário do par (com --daemon).",
+    )
+    p_lan.add_argument(
+        "--manter",
+        action="store_true",
+        help="Com --daemon, preserva o diretório temporário (diário, daemon.log).",
+    )
     p_lan.set_defaults(func=cmd_lancar_isolado)
 
     return parser
@@ -338,6 +586,203 @@ class TestesUiWayland(unittest.TestCase):
         finally:
             if anterior is not None:
                 os.environ["YDOTOOL_SOCKET"] = anterior
+
+
+FAKE_DAEMON = r'''
+import json, os, pathlib, signal, socket, sys, time
+modo = os.environ.get("FAKE_MODO", "ok")
+if modo == "falha":
+    print("boom: diário travado", file=sys.stderr, flush=True)
+    raise SystemExit(7)
+sock = pathlib.Path(os.environ["XDG_RUNTIME_DIR"]) / "agi" / "daemon.sock"
+sock.parent.mkdir(parents=True, exist_ok=True)
+srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+srv.bind(str(sock))
+srv.listen(4)
+pathlib.Path(os.environ["FAKE_SAIDA"], "daemon.json").write_text(json.dumps(
+    {"env": dict(os.environ), "cwd": os.getcwd(), "pid": os.getpid()}))
+def termino(*_):
+    if modo == "teimoso":
+        return
+    sock.unlink(missing_ok=True)
+    raise SystemExit(0)
+signal.signal(signal.SIGTERM, termino)
+print("fake daemon ouvindo", flush=True)
+while True:
+    srv.settimeout(0.2)
+    try:
+        c, _ = srv.accept()
+        c.close()
+    except (socket.timeout, OSError):
+        pass
+'''
+
+FAKE_UI = r'''
+import json, os, pathlib, socket
+sock = pathlib.Path(os.environ["XDG_RUNTIME_DIR"]) / "agi" / "daemon.sock"
+c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+c.connect(str(sock))
+c.close()
+pathlib.Path(os.environ["FAKE_SAIDA"], "ui.json").write_text(json.dumps(
+    {"env": dict(os.environ), "cwd": os.getcwd(), "pid": os.getpid()}))
+raise SystemExit(int(os.environ.get("FAKE_UI_SAIDA", "3")))
+'''
+
+
+def _pid_vivo(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    # Zumbi ainda responde a kill 0; confira o estado em /proc.
+    try:
+        estado = pathlib.Path(f"/proc/{pid}/stat").read_text().split(") ", 1)[1][0]
+    except (OSError, IndexError):
+        return False
+    return estado != "Z"
+
+
+class TestesBancadaDaemon(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory(prefix="bancada-")
+        self.tmp = pathlib.Path(self._tmp.name)
+        self.saida = self.tmp / "saida"
+        self.saida.mkdir()
+        self.base = self.tmp / "paridade"
+        self.daemon = self._script("fake-daemon", FAKE_DAEMON)
+        self.ui = self._script("fake-ui", FAKE_UI)
+        self.runtime_real = self.tmp / "run-real"
+        self.runtime_real.mkdir()
+        (self.runtime_real / "wayland-1").touch()
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def _script(self, nome: str, corpo: str) -> pathlib.Path:
+        caminho = self.tmp / nome
+        caminho.write_text(f"#!{sys.executable}\n{corpo}")
+        caminho.chmod(0o755)
+        return caminho
+
+    def _env_base(self, **extra: str) -> dict[str, str]:
+        env = {
+            "PATH": os.environ.get("PATH", "/usr/bin"),
+            "HOME": "/home/real",
+            "XDG_RUNTIME_DIR": str(self.runtime_real),
+            "WAYLAND_DISPLAY": "wayland-1",
+            "XDG_CONFIG_HOME": "/home/real/.config",
+            "CODEX_HOME": "/home/real/.codex",
+            "CLAUDE_CONFIG_DIR": "/home/real/.claude",
+            "GIT_DIR": "/home/real/repo/.git",
+            "AGI_PROJETO": "/home/real/projeto",
+            "FAKE_SAIDA": str(self.saida),
+        }
+        env.update(extra)
+        return env
+
+    def _rodar(self, env_base: dict[str, str], **kw: Any) -> tuple[int, str]:
+        import io
+
+        log = io.StringIO()
+        codigo = executar_bancada(
+            ui=self.ui,
+            daemon=self.daemon,
+            base=self.base,
+            env_base=env_base,
+            espera_socket=kw.pop("espera_socket", 5.0),
+            graca=kw.pop("graca", 3.0),
+            manter=kw.pop("manter", False),
+            log=log,
+        )
+        return codigo, log.getvalue()
+
+    def test_wayland_absoluto_resolve_nome_relativo_ao_runtime_real(self) -> None:
+        env = {"XDG_RUNTIME_DIR": str(self.runtime_real), "WAYLAND_DISPLAY": "wayland-1"}
+        self.assertEqual(wayland_absoluto(env), str(self.runtime_real / "wayland-1"))
+        absoluto = str(self.runtime_real / "wayland-1")
+        self.assertEqual(wayland_absoluto({"WAYLAND_DISPLAY": absoluto}), absoluto)
+
+    def test_wayland_absoluto_falha_visivel_sem_compositor(self) -> None:
+        with self.assertRaisesRegex(ErroBancada, "WAYLAND_DISPLAY"):
+            wayland_absoluto({"XDG_RUNTIME_DIR": str(self.runtime_real)})
+        with self.assertRaisesRegex(ErroBancada, "não existe"):
+            wayland_absoluto(
+                {"XDG_RUNTIME_DIR": str(self.runtime_real), "WAYLAND_DISPLAY": "wayland-9"}
+            )
+
+    def test_env_bancada_isola_tudo_e_remove_vazamentos(self) -> None:
+        raiz = self.tmp / "raiz"
+        env = env_bancada(raiz, self._env_base())
+        for var, sub in [
+            ("HOME", "home"),
+            ("XDG_CONFIG_HOME", "config"),
+            ("XDG_STATE_HOME", "state"),
+            ("XDG_DATA_HOME", "data"),
+            ("XDG_CACHE_HOME", "cache"),
+            ("XDG_RUNTIME_DIR", "runtime"),
+            ("AGI_PROJETO", "projeto"),
+        ]:
+            self.assertEqual(env[var], str(raiz / sub), var)
+            self.assertTrue((raiz / sub).is_dir(), sub)
+        self.assertEqual((raiz / "runtime").stat().st_mode & 0o777, 0o700)
+        self.assertEqual(env["WAYLAND_DISPLAY"], str(self.runtime_real / "wayland-1"))
+        self.assertEqual(env["GIT_CEILING_DIRECTORIES"], str(raiz))
+        for vazamento in ("CODEX_HOME", "CLAUDE_CONFIG_DIR", "GIT_DIR"):
+            self.assertNotIn(vazamento, env)
+
+    def test_socket_longo_demais_vira_erro(self) -> None:
+        with self.assertRaisesRegex(ErroBancada, "108"):
+            validar_socket(pathlib.Path("/" + "x" * 120) / "daemon.sock")
+        validar_socket(pathlib.Path("/curto/agi/daemon.sock"))
+
+    def test_par_sobe_daemon_antes_da_ui_e_limpa_ao_sair(self) -> None:
+        codigo, log = self._rodar(self._env_base())
+        self.assertEqual(codigo, 3, log)
+        d = json.loads((self.saida / "daemon.json").read_text())
+        u = json.loads((self.saida / "ui.json").read_text())
+        self.assertFalse(_pid_vivo(d["pid"]), "daemon sobreviveu")
+        for var in ("HOME", "XDG_RUNTIME_DIR", "XDG_STATE_HOME", "XDG_CONFIG_HOME", "AGI_PROJETO"):
+            self.assertEqual(d["env"][var], u["env"][var], var)
+            self.assertTrue(d["env"][var].startswith(str(self.base)), var)
+        self.assertEqual(d["cwd"], d["env"]["AGI_PROJETO"])
+        self.assertEqual(u["cwd"], u["env"]["AGI_PROJETO"])
+        self.assertEqual(u["env"]["WAYLAND_DISPLAY"], str(self.runtime_real / "wayland-1"))
+        self.assertIn("fake daemon ouvindo", log)
+        self.assertEqual(list(self.base.iterdir()), [], "diretório temporário ficou")
+
+    def test_manter_preserva_raiz_com_log_do_daemon(self) -> None:
+        codigo, _ = self._rodar(self._env_base(FAKE_UI_SAIDA="0"), manter=True)
+        self.assertEqual(codigo, 0)
+        (raiz,) = list(self.base.iterdir())
+        self.assertIn("fake daemon ouvindo", (raiz / "daemon.log").read_text())
+
+    def test_daemon_que_falha_ao_subir_mostra_erro_e_nao_abre_ui(self) -> None:
+        codigo, log = self._rodar(self._env_base(FAKE_MODO="falha"))
+        self.assertNotEqual(codigo, 0)
+        self.assertIn("boom: diário travado", log)
+        self.assertIn("saiu com código 7", log)
+        self.assertFalse((self.saida / "ui.json").exists())
+
+    def test_daemon_teimoso_recebe_sigkill(self) -> None:
+        codigo, log = self._rodar(self._env_base(FAKE_MODO="teimoso"), graca=0.5)
+        self.assertEqual(codigo, 3, log)
+        d = json.loads((self.saida / "daemon.json").read_text())
+        self.assertFalse(_pid_vivo(d["pid"]))
+        self.assertIn("SIGKILL", log)
+
+    def test_binario_ausente_e_erro_visivel(self) -> None:
+        import io
+
+        log = io.StringIO()
+        codigo = executar_bancada(
+            ui=self.ui,
+            daemon=self.tmp / "nao-existe",
+            base=self.base,
+            env_base=self._env_base(),
+            log=log,
+        )
+        self.assertEqual(codigo, 1)
+        self.assertIn("não encontrado", log.getvalue())
 
 
 if __name__ == "__main__":

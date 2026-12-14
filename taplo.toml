@@ -1,0 +1,2 @@
+# Cópias externas da régua e Projetos descartáveis da bancada.
+exclude = ["target/paridade/**"]

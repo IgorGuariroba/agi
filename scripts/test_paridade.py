@@ -1,0 +1,199 @@
+"""Testes da interface pública da bancada de paridade."""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+import unittest.mock
+
+RAIZ = Path(__file__).resolve().parents[1]
+
+
+class Verificacao(unittest.TestCase):
+    def setUp(self):
+        pasta = tempfile.TemporaryDirectory()
+        self.addCleanup(pasta.cleanup)
+        self.raiz = Path(pasta.name)
+        self.docs = self.raiz / "docs/paridade"
+        (self.docs / "inventario").mkdir(parents=True)
+        for nome in ["vereditos.jsonl", "auditorias.jsonl"]:
+            (self.docs / nome).touch()
+        shutil.copy(RAIZ / "docs/paridade/inventario.schema.json", self.docs)
+        shutil.copy(RAIZ / "ROADMAP.json", self.raiz)
+
+    def verificar(self, *args, codigo=0):
+        resultado = subprocess.run(
+            [sys.executable, RAIZ / "scripts/verificar_paridade.py", *args],
+            cwd=self.raiz, text=True, capture_output=True, timeout=15,
+        )
+        self.assertEqual(resultado.returncode, codigo, resultado.stderr + resultado.stdout)
+        return resultado.stdout + resultado.stderr
+
+    def test_inventario_vazio_permite_preparar_bancada_mas_impede_conclusao(self):
+        self.assertIn("0 itens", self.verificar())
+        self.assertIn("inventário vazio", self.verificar("--final", codigo=1))
+
+    def gravar(self, **campos):
+        item = dict(id="menu.1", titulo="Abrir", estados=["vazio"],
+                    roteiro=dict(fixture="vazio", passos=["Clique"], esperado="Menu"),
+                    comportamento="Abre o menu", medidas=[], textos=["Open"], atalhos=[],
+                    persistencia="Nenhuma", fontes=["menu.ts:1"], fatia="P.2")
+        item.update(campos)
+        (self.docs / "inventario/menu.json").write_text(json.dumps([item]))
+
+    def test_area_schema_e_ultimo_veredito(self):
+        self.gravar(id="outra.1")
+        self.verificar(codigo=1)
+        self.gravar(titulo=" ")
+        self.verificar(codigo=1)
+        self.gravar()
+        self.assertIn("pendente=1", self.verificar())
+        self.veredito()
+        self.assertIn("aprovado=1", self.verificar())
+        self.veredito("bloqueio_valido", [dict(dimensao="serviço", esperado_regua="login",
+                                                observado_agi="sem conta", evidencia="log")])
+        self.assertIn("menu: bloqueio_valido=1", self.verificar())
+        self.veredito("aprovado", [dict(dimensao="cor")])
+        self.verificar(codigo=1)
+
+    def registrar(self, arquivo, **campos):
+        with (self.docs / arquivo).open("a") as destino:
+            dados = dict(tag_regua="v0.1.17-nightly.20261214.6235",
+                         data="2025-01-02T12:00:00Z")
+            dados.update(campos)
+            print(json.dumps(dados), file=destino)
+
+    def veredito(self, estado="aprovado", divergencias=None, commit="a"*40):
+        self.registrar("vereditos.jsonl", id="menu.1", veredito=estado, commit=commit,
+                       divergencias=divergencias or [], juiz="teste")
+
+    def git(self, *args):
+        return subprocess.check_output(
+            ["git", "-c", "user.name=Teste", "-c", "user.email=teste@example.invalid",
+             "-c", "commit.gpgsign=false", *args], cwd=self.raiz, text=True,
+        ).strip()
+
+    def alterar(self, arquivo):
+        caminho = self.raiz / arquivo
+        caminho.parent.mkdir(exist_ok=True)
+        caminho.write_text("alterado")
+        self.git("add", arquivo)
+        self.git("commit", "-qm", arquivo)
+        self.git("update-ref", "refs/remotes/origin/master", "HEAD")
+        return self.git("rev-parse", "HEAD")
+
+    def test_auditoria_e_veredito_acompanham_crates_na_master(self):
+        from datetime import datetime, timezone
+        self.git("init", "-qb", "master")
+        with unittest.mock.patch.dict(os.environ, GIT_COMMITTER_DATE="2025-01-01T12:00:00Z"):
+            base = self.alterar("crates/ui")
+            docs = self.alterar("docs/nota")
+        self.gravar()
+        self.veredito(commit=base)
+        self.verificar("--final", codigo=1)
+
+        def auditar(commit, novidades, data="2025-01-02T12:00:00Z", escopo="regua_inteira"):
+            self.registrar("auditorias.jsonl", commit_master=commit, escopo=escopo,
+                           itens_novos=novidades, data=data)
+
+        auditar(docs, [], escopo="menu")
+        self.verificar("--final", codigo=1)
+        auditar(docs, [], "2025-01-01T11:00:00Z")
+        self.verificar("--final", codigo=1)
+        auditar(docs, [])
+        self.verificar("--final")
+        auditar(docs, [{"titulo": "Outro"}])
+        self.verificar("--final", codigo=1)
+        with unittest.mock.patch.dict(os.environ, GIT_COMMITTER_DATE="2025-01-03T12:00:00Z"):
+            atual = self.alterar("crates/daemon")
+        auditar(docs, [], datetime.now(timezone.utc).isoformat())
+        self.gravar(dispensa="Dispenso menu.1")
+        self.verificar("--final", codigo=1)
+        auditar(atual, [], datetime.now(timezone.utc).isoformat())
+        self.verificar("--final")
+        self.gravar()
+        self.assertIn("menu.1", self.verificar("--final", codigo=1))
+
+
+class Medicao(unittest.TestCase):
+    def test_geometria_papel_cor_e_ausencia(self):
+        from scripts.paridade import comparar_no
+        base = dict(nome="Menu", x=10, y=0, largura=100, altura=20, papel="button")
+        agi = dict(base, papel="Button", x=12, largura=104)
+        self.assertEqual(comparar_no(base, agi, ["largura"]), [])
+        self.assertIn("largura", str(comparar_no(base, agi, [])))
+        self.assertIn("papel", str(comparar_no(base, dict(agi, papel="Link"), [])))
+        self.assertIn("ausente", str(comparar_no(base, None, [])))
+
+    @unittest.skipUnless(os.environ.get("AGI_TESTAR_REGUA"), "requer régua congelada")
+    def test_pareamento_e_captura(self):
+        from scripts.paridade import BASE, capturar_web
+        with tempfile.TemporaryDirectory(dir=BASE) as pasta:
+            destino = Path(pasta)
+            capturar_web(destino, 1280, 900, "escuro", [])
+            self.assertGreater((destino / "regua.png").stat().st_size, 5000)
+            dom = json.loads((destino / "dom.json").read_text())
+            self.assertTrue(any(n["largura"] > 0 and n["fontSize"] for n in dom))
+
+    def test_evidencia_em_px_logicos_e_delta_e(self):
+        from PIL import Image
+        from scripts.paridade import compor
+        with tempfile.TemporaryDirectory() as pasta:
+            destino = Path(pasta)
+            Image.new("RGB", (10, 20), "black").save(destino / "regua.png")
+            Image.new("RGB", (10, 20), "white").save(destino / "agi.png")
+            self.assertIn("ΔE", str(compor(destino, (10, 20), [[3, 5]])))
+            with Image.open(destino / "lado-a-lado.png") as par:
+                self.assertEqual(par.size, (20, 20))
+                self.assertEqual(par.getpixel((0, 0)), (0, 0, 0))
+                self.assertEqual(par.getpixel((10, 0)), (255, 255, 255))
+            with self.assertRaises(ValueError):
+                compor(destino, (10, 19), [])
+
+    def test_desktop_recusa_pid_fora_da_bancada(self):
+        from scripts.paridade import desktop
+        with self.assertRaises(ValueError):
+            desktop(os.getpid())
+
+    def test_perfil_exato_em_argv_e_titulo_do_electron(self):
+        from scripts.paridade import perfil_isolado
+        raiz = Path("/bancada/desktop.x")
+        for separador in (b"\0", b" "):
+            args = separador.join([b"t3code", b"--user-data-dir=/bancada/desktop.x/perfil",
+                                   b"--ozone-platform=wayland"])
+            self.assertTrue(perfil_isolado(args, raiz))
+            self.assertFalse(perfil_isolado(args.replace(b"perfil", b"perfil2"), raiz))
+
+    @unittest.skipUnless(os.environ.get("AGI_TESTAR_REGUA"), "requer régua congelada e Vulkan")
+    def test_comparar_executa_roteiro_do_inventario_em_ambos_os_lados(self):
+        from scripts.paridade import BASE, REGUA
+        with tempfile.TemporaryDirectory(dir=BASE) as pasta:
+            raiz = Path(pasta)
+            docs = raiz / "docs/paridade"
+            (docs / "inventario").mkdir(parents=True)
+            shutil.copy(RAIZ / "docs/paridade/inventario.schema.json", docs)
+            exemplo = dict(
+                id="ensaio.1", titulo="Configuração inicial", estados=["vazio"],
+                roteiro=dict(fixture="vazio", passos=["Abrir"], esperado="Iniciar",
+                             controles=[dict(regua="Start without an agent",
+                                             agi="Iniciar sem Agente")]),
+                comportamento="Exibe opções", textos=["Start without an agent"],
+                medidas=[dict(largura=1280, tema="escuro", valores=dict(altura=24))],
+                atalhos=[], persistencia="Nenhuma", fontes=["dom.json"],
+            )
+            (docs / "inventario/ensaio.json").write_text(json.dumps([exemplo]))
+            processo = subprocess.run(
+                [sys.executable, RAIZ / "scripts/paridade.py", "comparar", "ensaio.1"],
+                env=dict(os.environ, AGI_REGUA=str(REGUA)), cwd=raiz,
+                capture_output=True, text=True, timeout=600,
+            )
+            self.assertIn(processo.returncode, (0, 1), processo.stderr)
+            saida, = (raiz / "target/paridade/evidencias/ensaio.1").iterdir()
+            for nome in ["dom.json", "aria.json", "agi.json", "lado-a-lado.png"]:
+                self.assertTrue((saida / nome).stat().st_size, nome)
+            erros = json.loads((saida / "divergencias.json").read_text())
+            self.assertEqual(processo.returncode, int(bool(erros)))
+            self.assertNotIn("especificação:", str(erros))

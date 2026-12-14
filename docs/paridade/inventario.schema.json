@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Inventário de uma área da régua",
+  "type": "array",
+  "minItems": 1,
+  "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["id", "titulo", "roteiro", "estados", "comportamento", "medidas", "textos", "atalhos", "persistencia", "fontes"],
+    "properties": {
+      "id": { "type": "string", "pattern": "^[a-z][a-z0-9_-]*\\.[1-9][0-9]*$" },
+      "titulo": { "$ref": "#/$defs/texto" },
+      "roteiro": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["fixture", "passos", "esperado"],
+        "properties": {
+          "fixture": { "$ref": "#/$defs/texto" },
+          "passos": { "$ref": "#/$defs/lista", "minItems": 1 },
+          "esperado": { "$ref": "#/$defs/texto" },
+          "cliques": { "type": "array", "items": { "$ref": "#/$defs/par" } },
+          "controles": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/par" } }
+        }
+      },
+      "estados": { "$ref": "#/$defs/lista", "minItems": 1 },
+      "comportamento": { "$ref": "#/$defs/texto" },
+      "medidas": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["largura", "tema", "valores"],
+          "additionalProperties": false,
+          "properties": {
+            "largura": { "enum": [1920, 1440, 1280, 1024, 768, 390] },
+            "tema": { "$ref": "#/$defs/texto" },
+            "amostras": {
+              "type": "array",
+              "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "integer", "minimum": 0 } }
+            },
+            "valores": { "type": "object", "minProperties": 1 }
+          }
+        }
+      },
+      "textos": { "$ref": "#/$defs/lista" },
+      "atalhos": { "$ref": "#/$defs/lista" },
+      "persistencia": { "$ref": "#/$defs/texto" },
+      "fontes": { "$ref": "#/$defs/lista", "minItems": 1 },
+      "somente_fonte": { "$ref": "#/$defs/texto" },
+      "implementacao": { "enum": ["ausente", "parcial", "divergente", "candidato"] },
+      "fatia": { "type": "string", "pattern": "^[A-Z][0-9]*\\.[1-9][0-9]*$" },
+      "dispensa": { "$ref": "#/$defs/texto" }
+    }
+  },
+  "$defs": {
+    "par": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["regua", "agi"],
+      "properties": {
+        "regua": { "$ref": "#/$defs/texto" },
+        "agi": { "$ref": "#/$defs/texto" },
+        "texto": { "type": "array", "uniqueItems": true, "items": { "enum": ["x", "y", "largura", "altura"] } }
+      }
+    },
+    "texto": { "type": "string", "pattern": "\\S" },
+    "lista": { "type": "array", "items": { "$ref": "#/$defs/texto" } }
+  }
+}

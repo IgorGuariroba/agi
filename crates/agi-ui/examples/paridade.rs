@@ -1,0 +1,578 @@
+//! Adaptador de captura do AGI para a bancada de paridade (missão, Passo 0).
+//!
+//! Uso:
+//!
+//! ```text
+//! cargo run --locked -p agi-ui --example paridade -- DIRETORIO LARGURA ALTURA claro|escuro [RÓTULO...]
+//! ```
+//!
+//! Monta a UI real (`AppUi`) com a fixture vazia, escala 1 e o tamanho pedido em
+//! px lógicos; clica, em ordem, no nó AccessKit de cada rótulo; e grava em
+//! `DIRETORIO` (que já deve existir):
+//!
+//! - `agi.png`: o quadro final renderizado com wgpu;
+//! - `agi.json`: os nós AccessKit visíveis, cada um como
+//!   `{"nome", "papel", "x", "y", "largura", "altura"}` em px lógicos.
+//!
+//! O processo se reexecuta com `HOME`, `XDG_*` e `CODEX_HOME` numa pasta
+//! temporária vazia, para não ler dados nem o tema do usuário.
+//!
+//! Saída: 0 sucesso, 1 falha de execução, 2 uso inválido, 3 tema não suportado.
+//! O AGI segue a paleta do Omarchy e, sem ela, desenha o tema escuro padrão;
+//! ele não tem tema claro próprio, então `claro` sai com código 3.
+
+use std::env;
+use std::ffi::OsString;
+use std::fmt;
+use std::panic::{self, AssertUnwindSafe};
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode};
+
+use agi_ui::atalhos::MapaAtalhos;
+use agi_ui::tela::AppUi;
+use agi_ui::transporte::TransporteMemoria;
+use eframe::egui;
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
+use egui_kittest::{Harness, HarnessBuilder};
+use serde::Serialize;
+
+/// Variável que marca o processo filho já isolado; o valor é a `HOME` isolada.
+const MARCA_ISOLADO: &str = "AGI_PARIDADE_HOME_ISOLADA";
+/// Passos máximos por rodada: o carregamento assíncrono de ícones pede alguns quadros.
+const PASSOS_MAXIMOS: u64 = 8;
+const USO: &str = "uso: paridade DIRETORIO LARGURA ALTURA claro|escuro [RÓTULO...]";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Tema {
+    Claro,
+    Escuro,
+}
+
+impl Tema {
+    fn ler(texto: &str) -> Option<Self> {
+        match texto {
+            "claro" => Some(Self::Claro),
+            "escuro" => Some(Self::Escuro),
+            _ => None,
+        }
+    }
+
+    const fn nome(self) -> &'static str {
+        match self {
+            Self::Claro => "claro",
+            Self::Escuro => "escuro",
+        }
+    }
+
+    /// Só o tema escuro existe no AGI sem paleta do Omarchy (`tela::visual`).
+    const fn suportado(self) -> bool {
+        matches!(self, Self::Escuro)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct Pedido {
+    diretorio: PathBuf,
+    largura: f32,
+    altura: f32,
+    tema: Tema,
+    cliques: Vec<String>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Falha {
+    Uso(String),
+    TemaNaoSuportado(Tema),
+    Execucao(String),
+}
+
+impl Falha {
+    fn codigo(&self) -> u8 {
+        match self {
+            Self::Execucao(_) => 1,
+            Self::Uso(_) => 2,
+            Self::TemaNaoSuportado(_) => 3,
+        }
+    }
+}
+
+impl fmt::Display for Falha {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Uso(motivo) => write!(f, "{motivo}\n{USO}"),
+            Self::TemaNaoSuportado(tema) => write!(
+                f,
+                "tema não suportado: {}; o AGI só desenha o tema escuro padrão quando não há paleta do Omarchy",
+                tema.nome()
+            ),
+            Self::Execucao(motivo) => f.write_str(motivo),
+        }
+    }
+}
+
+/// Nó AccessKit em px lógicos, no formato que `scripts/paridade.py` lê.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+struct No {
+    nome: String,
+    papel: String,
+    x: f64,
+    y: f64,
+    largura: f64,
+    altura: f64,
+}
+
+fn ler_dimensao(texto: &str, nome: &str) -> Result<f32, Falha> {
+    match texto.parse::<u16>() {
+        Ok(valor) if valor > 0 => Ok(f32::from(valor)),
+        _ => Err(Falha::Uso(format!(
+            "{nome} inválida: {texto:?} (inteiro de 1 a 65535)"
+        ))),
+    }
+}
+
+fn ler_pedido(argumentos: &[String]) -> Result<Pedido, Falha> {
+    let [diretorio, largura, altura, tema, cliques @ ..] = argumentos else {
+        return Err(Falha::Uso("faltam argumentos".into()));
+    };
+    let tema = Tema::ler(tema)
+        .ok_or_else(|| Falha::Uso(format!("tema inválido: {tema:?} (claro ou escuro)")))?;
+    Ok(Pedido {
+        diretorio: PathBuf::from(diretorio),
+        largura: ler_dimensao(largura, "largura")?,
+        altura: ler_dimensao(altura, "altura")?,
+        tema,
+        cliques: cliques.to_vec(),
+    })
+}
+
+/// Variáveis que apontam toda leitura de dados do usuário para `raiz`.
+fn ambiente_isolado(raiz: &Path) -> Vec<(&'static str, PathBuf)> {
+    let home = raiz.join("home");
+    vec![
+        ("HOME", home.clone()),
+        ("XDG_CONFIG_HOME", home.join(".config")),
+        ("XDG_STATE_HOME", home.join(".local/state")),
+        ("XDG_DATA_HOME", home.join(".local/share")),
+        ("XDG_CACHE_HOME", home.join(".cache")),
+        ("XDG_RUNTIME_DIR", raiz.join("run")),
+        ("CODEX_HOME", home.join(".codex")),
+        (MARCA_ISOLADO, home),
+    ]
+}
+
+/// Variável herdada que faria a UI abrir um Projeto real.
+const REMOVIDA: &str = "AGI_PROJETO";
+
+fn processo_isolado() -> bool {
+    match (env::var_os(MARCA_ISOLADO), env::var_os("HOME")) {
+        (Some(marca), Some(home)) => marca == home,
+        _ => false,
+    }
+}
+
+/// Executa `programa` com toda leitura de dados do usuário apontada para `raiz`.
+fn executar_isolado(programa: &Path, argumentos: &[String], raiz: &Path) -> Result<u8, Falha> {
+    let mut comando = Command::new(programa);
+    comando.args(argumentos).env_remove(REMOVIDA);
+    for (nome, caminho) in ambiente_isolado(raiz) {
+        std::fs::create_dir_all(&caminho)
+            .map_err(|e| Falha::Execucao(format!("{}: {e}", caminho.display())))?;
+        comando.env(nome, caminho);
+    }
+    let estado = comando
+        .status()
+        .map_err(|e| Falha::Execucao(format!("falha ao reexecutar isolado: {e}")))?;
+    Ok(estado
+        .code()
+        .and_then(|c| u8::try_from(c).ok())
+        .unwrap_or(1))
+}
+
+/// Reexecuta este binário numa pasta temporária isolada e devolve o código do filho.
+fn reexecutar_isolado(argumentos: &[String]) -> Result<u8, Falha> {
+    let raiz = tempfile::Builder::new()
+        .prefix("agi-paridade-")
+        .tempdir()
+        .map_err(|e| Falha::Execucao(format!("não foi possível criar a pasta isolada: {e}")))?;
+    let programa = env::current_exe()
+        .map_err(|e| Falha::Execucao(format!("executável atual desconhecido: {e}")))?;
+    executar_isolado(&programa, argumentos, raiz.path())
+}
+
+struct Captura {
+    app: AppUi<TransporteMemoria>,
+    fontes: bool,
+}
+
+/// UI real com a fixture vazia: nenhum Projeto, nenhuma Thread, daemon conectado.
+fn montar(
+    largura: f32,
+    altura: f32,
+    construtor: HarnessBuilder<Captura>,
+) -> Harness<'static, Captura> {
+    let captura = Captura {
+        app: AppUi::new(TransporteMemoria::new(true), MapaAtalhos::default(), None),
+        fontes: false,
+    };
+    construtor
+        .with_size(egui::vec2(largura, altura))
+        .with_pixels_per_point(1.0)
+        .with_max_steps(PASSOS_MAXIMOS)
+        .build_state(
+            |ctx, c: &mut Captura| {
+                if !c.fontes {
+                    agi_ui::tela::visual::fonte(ctx);
+                    c.fontes = true;
+                }
+                c.app.desenhar(ctx);
+            },
+            captura,
+        )
+}
+
+/// Roda até assentar; animações contínuas (spinner) não impedem a captura.
+fn assentar(harness: &mut Harness<'_, Captura>) {
+    if harness.try_run().is_err() {
+        eprintln!("aviso: a UI não assentou em {PASSOS_MAXIMOS} passos; capturando assim mesmo");
+    }
+}
+
+fn clicar(harness: &mut Harness<'_, Captura>, rotulo: &str) -> Result<(), Falha> {
+    let candidatos: Vec<_> = harness.query_all_by_label(rotulo).collect();
+    let candidatos: Vec<&_> = candidatos.iter().collect();
+    let botoes: Vec<_> = candidatos
+        .iter()
+        .copied()
+        .filter(|n| n.accesskit_node().role() == egui::accesskit::Role::Button)
+        .collect();
+    let alvo = match (candidatos.as_slice(), botoes.as_slice()) {
+        ([unico], _) | (_, [unico]) => unico,
+        ([], _) => {
+            return Err(Falha::Execucao(format!(
+                "nenhum nó com o rótulo {rotulo:?}"
+            )));
+        }
+        (todos, _) => {
+            return Err(Falha::Execucao(format!(
+                "rótulo {rotulo:?} ambíguo: {} nós, {} botões",
+                todos.len(),
+                botoes.len()
+            )));
+        }
+    };
+    alvo.click();
+    assentar(harness);
+    Ok(())
+}
+
+fn executar_roteiro(harness: &mut Harness<'_, Captura>, cliques: &[String]) -> Result<(), Falha> {
+    assentar(harness);
+    for rotulo in cliques {
+        clicar(harness, rotulo)?;
+    }
+    // O ponteiro sai da janela para o quadro não registrar hover no último clique.
+    harness.remove_cursor();
+    assentar(harness);
+    Ok(())
+}
+
+fn tema_desenhado(harness: &Harness<'_, Captura>) -> Tema {
+    if harness.ctx.style().visuals.dark_mode {
+        Tema::Escuro
+    } else {
+        Tema::Claro
+    }
+}
+
+fn nos(harness: &Harness<'_, Captura>) -> Vec<No> {
+    let raiz = harness.root();
+    std::iter::once(raiz.accesskit_node())
+        .chain(raiz.children_recursive().map(|n| n.accesskit_node()))
+        .filter(|n| !n.is_hidden())
+        .filter_map(|n| {
+            let caixa = n.bounding_box()?;
+            Some(No {
+                // `Role::Label` guarda o texto em `value`, não em `label`.
+                nome: n
+                    .label()
+                    .filter(|l| !l.is_empty())
+                    .or_else(|| n.value())
+                    .unwrap_or_default(),
+                papel: format!("{:?}", n.role()),
+                x: caixa.x0,
+                y: caixa.y0,
+                largura: caixa.width(),
+                altura: caixa.height(),
+            })
+        })
+        .collect()
+}
+
+fn gravar_json(diretorio: &Path, nos: &[No]) -> Result<(), Falha> {
+    let texto = serde_json::to_string_pretty(nos)
+        .map_err(|e| Falha::Execucao(format!("falha ao serializar os nós: {e}")))?;
+    let caminho = diretorio.join("agi.json");
+    std::fs::write(&caminho, texto + "\n")
+        .map_err(|e| Falha::Execucao(format!("{}: {e}", caminho.display())))
+}
+
+fn construtor_wgpu() -> Result<HarnessBuilder<Captura>, Falha> {
+    // O renderizador entra em pânico se não houver adaptador; vira erro legível.
+    panic::catch_unwind(AssertUnwindSafe(|| Harness::builder().wgpu()))
+        .map_err(|_| Falha::Execucao("nenhum adaptador wgpu disponível para renderizar".into()))
+}
+
+fn capturar(pedido: &Pedido) -> Result<(), Falha> {
+    if !pedido.tema.suportado() {
+        return Err(Falha::TemaNaoSuportado(pedido.tema));
+    }
+    if !pedido.diretorio.is_dir() {
+        return Err(Falha::Uso(format!(
+            "diretório inexistente: {}",
+            pedido.diretorio.display()
+        )));
+    }
+    let mut harness = montar(pedido.largura, pedido.altura, construtor_wgpu()?);
+    executar_roteiro(&mut harness, &pedido.cliques)?;
+    let desenhado = tema_desenhado(&harness);
+    if desenhado != pedido.tema {
+        return Err(Falha::Execucao(format!(
+            "a UI desenhou o tema {}, não {}",
+            desenhado.nome(),
+            pedido.tema.nome()
+        )));
+    }
+    let imagem = harness
+        .render()
+        .map_err(|e| Falha::Execucao(format!("falha ao renderizar com wgpu: {e}")))?;
+    let caminho = pedido.diretorio.join("agi.png");
+    imagem
+        .save(&caminho)
+        .map_err(|e| Falha::Execucao(format!("{}: {e}", caminho.display())))?;
+    gravar_json(&pedido.diretorio, &nos(&harness))
+}
+
+fn executar(argumentos: &[String]) -> Result<u8, Falha> {
+    let pedido = ler_pedido(argumentos)?;
+    if !pedido.tema.suportado() {
+        return Err(Falha::TemaNaoSuportado(pedido.tema));
+    }
+    if processo_isolado() {
+        capturar(&pedido).map(|()| 0)
+    } else {
+        reexecutar_isolado(argumentos)
+    }
+}
+
+fn main() -> ExitCode {
+    let argumentos: Result<Vec<String>, OsString> =
+        env::args_os().skip(1).map(OsString::into_string).collect();
+    let resultado = argumentos
+        .map_err(|a| Falha::Uso(format!("argumento não UTF-8: {}", a.display())))
+        .and_then(|a| executar(&a));
+    match resultado {
+        Ok(codigo) => ExitCode::from(codigo),
+        Err(falha) => {
+            eprintln!("paridade: {falha}");
+            ExitCode::from(falha.codigo())
+        }
+    }
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    fn args(lista: &[&str]) -> Vec<String> {
+        lista.iter().map(ToString::to_string).collect()
+    }
+
+    /// Garante que o teste rode com `HOME` isolada: fora dela, reexecuta só este
+    /// teste no próprio binário isolado e devolve `false` para o chamador sair.
+    fn isolado(teste: &str) -> bool {
+        if processo_isolado() {
+            return true;
+        }
+        let raiz = tempfile::tempdir().unwrap();
+        let codigo = executar_isolado(
+            &env::current_exe().unwrap(),
+            &args(&[&format!("testes::{teste}"), "--exact", "--include-ignored"]),
+            raiz.path(),
+        )
+        .unwrap();
+        assert_eq!(codigo, 0, "o teste {teste} falhou no processo isolado");
+        false
+    }
+
+    fn harness_sem_gpu(largura: f32, altura: f32) -> Harness<'static, Captura> {
+        montar(largura, altura, Harness::builder())
+    }
+
+    #[test]
+    fn le_pedido_completo_com_cliques_em_ordem() {
+        let pedido = ler_pedido(&args(&["/tmp/x", "1440", "900", "escuro", "A", "B c"])).unwrap();
+        assert_eq!(
+            pedido,
+            Pedido {
+                diretorio: PathBuf::from("/tmp/x"),
+                largura: 1440.,
+                altura: 900.,
+                tema: Tema::Escuro,
+                cliques: args(&["A", "B c"]),
+            }
+        );
+    }
+
+    #[test]
+    fn rejeita_uso_invalido_com_codigo_2() {
+        for entrada in [
+            args(&["/tmp/x", "1440", "900"]),
+            args(&["/tmp/x", "0", "900", "escuro"]),
+            args(&["/tmp/x", "1440", "-1", "escuro"]),
+            args(&["/tmp/x", "1440.5", "900", "escuro"]),
+            args(&["/tmp/x", "1440", "900", "sepia"]),
+        ] {
+            let falha = ler_pedido(&entrada).unwrap_err();
+            assert_eq!(falha.codigo(), 2, "{entrada:?}: {falha}");
+        }
+    }
+
+    #[test]
+    fn tema_claro_e_reportado_como_nao_suportado_antes_de_isolar() {
+        let falha = executar(&args(&["/inexistente", "1024", "768", "claro"])).unwrap_err();
+        assert_eq!(falha, Falha::TemaNaoSuportado(Tema::Claro));
+        assert_eq!(falha.codigo(), 3);
+        assert!(falha.to_string().contains("tema não suportado: claro"));
+    }
+
+    #[test]
+    fn ambiente_isolado_aponta_tudo_para_a_raiz() {
+        let raiz = Path::new("/r");
+        let ambiente = ambiente_isolado(raiz);
+        for (nome, caminho) in &ambiente {
+            assert!(
+                caminho.starts_with(raiz),
+                "{nome} fora da raiz: {caminho:?}"
+            );
+        }
+        let nomes: Vec<_> = ambiente.iter().map(|(n, _)| *n).collect();
+        for exigida in [
+            "HOME",
+            "XDG_CONFIG_HOME",
+            "XDG_STATE_HOME",
+            "XDG_RUNTIME_DIR",
+            "CODEX_HOME",
+            MARCA_ISOLADO,
+        ] {
+            assert!(nomes.contains(&exigida), "falta {exigida}");
+        }
+        let home = &ambiente[0].1;
+        assert_eq!(ambiente.last().map(|(_, c)| c), Some(home));
+    }
+
+    #[test]
+    fn fixture_vazia_desenha_tema_escuro_e_nos_em_px_logicos() {
+        if !isolado("fixture_vazia_desenha_tema_escuro_e_nos_em_px_logicos") {
+            return;
+        }
+        let mut h = harness_sem_gpu(1280., 900.);
+        executar_roteiro(&mut h, &[]).unwrap();
+        assert_eq!(tema_desenhado(&h), Tema::Escuro);
+        let nos = nos(&h);
+        let direita = nos.iter().map(|n| n.x + n.largura).fold(0., f64::max);
+        let base = nos.iter().map(|n| n.y + n.altura).fold(0., f64::max);
+        assert!(
+            direita > 1000. && direita <= 1280.5,
+            "borda direita {direita}"
+        );
+        assert!((base - 900.).abs() < 0.5, "borda inferior {base}");
+        let pedido = nos
+            .iter()
+            .find(|n| n.nome == "Pedido")
+            .expect("compositor presente");
+        assert_eq!(pedido.papel, "MultilineTextInput");
+        assert!(nos.iter().any(|n| n.nome == "Em que vamos trabalhar?"));
+        for no in &nos {
+            assert!(no.x >= 0. && no.y >= 0., "{no:?}");
+            assert!(
+                no.x + no.largura <= 1280.5 && no.y + no.altura <= 900.5,
+                "{no:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn clique_por_rotulo_muda_a_ui_real() {
+        if !isolado("clique_por_rotulo_muda_a_ui_real") {
+            return;
+        }
+        let mut h = harness_sem_gpu(1440., 900.);
+        assert!(h.query_by_label("Atualizador indisponível.").is_none());
+        executar_roteiro(&mut h, &args(&["Atualizações"])).unwrap();
+        assert!(h.query_by_label("Atualizador indisponível.").is_some());
+        let texto = nos(&h)
+            .into_iter()
+            .find(|n| n.nome == "Atualizador indisponível.")
+            .expect("texto do painel no JSON");
+        assert_eq!(texto.papel, "Label");
+    }
+
+    #[test]
+    fn rotulo_ausente_falha_sem_capturar() {
+        if !isolado("rotulo_ausente_falha_sem_capturar") {
+            return;
+        }
+        let mut h = harness_sem_gpu(1024., 768.);
+        let falha = executar_roteiro(&mut h, &args(&["Rótulo que não existe"])).unwrap_err();
+        assert_eq!(falha.codigo(), 1);
+        assert!(falha.to_string().contains("nenhum nó"));
+    }
+
+    #[test]
+    fn json_tem_o_formato_combinado() {
+        let pasta = tempfile::tempdir().unwrap();
+        let no = No {
+            nome: "Enviar".into(),
+            papel: "Button".into(),
+            x: 1.,
+            y: 2.5,
+            largura: 30.,
+            altura: 24.,
+        };
+        gravar_json(pasta.path(), std::slice::from_ref(&no)).unwrap();
+        let lido: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(pasta.path().join("agi.json")).unwrap())
+                .unwrap();
+        assert_eq!(
+            lido,
+            serde_json::json!([{
+                "nome": "Enviar", "papel": "Button",
+                "x": 1.0, "y": 2.5, "largura": 30.0, "altura": 24.0
+            }])
+        );
+    }
+
+    /// Exige um adaptador wgpu (ausente no CI); rode com `--ignored`.
+    #[test]
+    #[ignore = "exige adaptador wgpu; rode com --ignored"]
+    fn captura_completa_grava_png_e_json_do_tamanho_pedido() {
+        if !isolado("captura_completa_grava_png_e_json_do_tamanho_pedido") {
+            return;
+        }
+        let pasta = tempfile::tempdir().unwrap();
+        let pedido = ler_pedido(&args(&[
+            pasta.path().to_str().unwrap(),
+            "768",
+            "900",
+            "escuro",
+        ]))
+        .unwrap();
+        capturar(&pedido).unwrap();
+        let imagem = image::open(pasta.path().join("agi.png")).unwrap();
+        assert_eq!((imagem.width(), imagem.height()), (768, 900));
+        let nos: Vec<serde_json::Value> =
+            serde_json::from_str(&std::fs::read_to_string(pasta.path().join("agi.json")).unwrap())
+                .unwrap();
+        assert!(nos.iter().any(|n| n["nome"] == "Pedido"));
+    }
+}

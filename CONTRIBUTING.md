@@ -6,6 +6,8 @@ Ative os hooks em cada clone com `git config core.hooksPath .githooks`. Use o Ru
 
 Em emergência, prefixe apenas o comando necessário com `AGI_HOOKS_EMERGENCIA=1`. O hook imprime um aviso e pula as verificações locais daquele comando. Registre o motivo no PR.
 
+Para validar a paridade no CI local, prepare o ambiente Python uma vez por checkout com os comandos da [bancada de paridade](docs/paridade/regua.md#preparação-em-cada-checkout). O verificador e os testes padrão usam apenas as dependências de `scripts/requirements-paridade.txt`. As capturas de integração exigem a instalação congelada, o Chrome headless e Vulkan.
+
 ## Qualidade de código
 
 Para aplicar a formatação, rode `cargo fmt --all` e `cargo fmt --manifest-path fuzz/Cargo.toml`. O pacote `fuzz` fica fora do workspace. Acrescente `--check` a cada comando para verificar sem alterar arquivos.
