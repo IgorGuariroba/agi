@@ -8,11 +8,13 @@ Em emergência, prefixe apenas o comando necessário com `AGI_HOOKS_EMERGENCIA=1
 
 ## Qualidade de código
 
+Para aplicar a formatação, rode `cargo fmt --all` e `cargo fmt --manifest-path fuzz/Cargo.toml`. O pacote `fuzz` fica fora do workspace. Acrescente `--check` a cada comando para verificar sem alterar arquivos.
+
 Lints do workspace (`[workspace.lints]` no `Cargo.toml`): `clippy::pedantic`, `unsafe_code` proibido, `unwrap`/`expect` só em testes. O CI trata todo aviso como erro.
 
 | Verificação | Local (hook) | CI |
 | --- | --- | --- |
-| Formatação (`cargo fmt`) | pre-commit | `rust` |
+| Rustfmt (workspace e `fuzz`) | pre-commit | `rust` |
 | Clippy + pedantic, `-D warnings` | pre-push | `rust` |
 | Testes (`cargo-nextest` + `cargo test --doc`) | pre-push (fallback `cargo test`) | `rust` |
 | Dependências não usadas (`cargo shear`) | pre-push | `qualidade` |

@@ -20,7 +20,8 @@ if command -v mise >/dev/null; then
 else
     gitleaks git --staged --redact
 fi
-cargo fmt --check
+cargo fmt --all --check
+cargo fmt --manifest-path fuzz/Cargo.toml --check
 # TOMLs alterados (Cargo.lock é gerado e fica de fora).
 mapfile -t tomls < <(git diff --cached --name-only --diff-filter=ACMRT -- '*.toml' ':!Cargo.lock')
 if ((${#tomls[@]})); then

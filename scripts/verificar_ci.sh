@@ -6,7 +6,8 @@ raiz="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$raiz"
 
 echo "==> Formatação e lints Rust"
-cargo fmt --all -- --check
+cargo fmt --all --check
+cargo fmt --manifest-path fuzz/Cargo.toml --check
 cargo clippy --locked --workspace --all-targets -- -D warnings
 
 echo "==> Testes Rust e doctests"
