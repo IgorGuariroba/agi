@@ -6,7 +6,7 @@ Fonte única do "onde estamos". Atualize ao concluir cada passo de uma etapa e a
 
 - **Etapa 1: primeira tela** (configuração inicial de Agentes, tema escuro). ROADMAP `P.3`. Inventário `casca.1–12`.
 - Feito: inventário, implementação (`crates/agi-ui/src/tela/primeira.rs`), testes (`crates/agi-ui/tests/primeira_tela.rs`), `comparar casca.1` e CI local verde. Branch `feat/inventario-paridade`.
-- **Próximo passo:** abrir o PR da Etapa 1 e acompanhar até o merge. O juiz da Etapa 1 roda junto com o da Etapa 2, quando os botões "Configurar", "Ativar" e "Explorar" tiverem efeito.
+- **Próximo passo:** PR #49 aberto; acompanhar os checks e mesclar quando o usuário disser "pode mesclar". Depois, marcar `P.3` como `feito` e começar a Etapa 2. O juiz da Etapa 1 roda junto com o da Etapa 2, quando os botões "Configurar", "Ativar" e "Explorar" tiverem efeito.
 
 ## Fila de etapas
 
