@@ -864,19 +864,6 @@ impl<T: TransporteDaemon> AppUi<T> {
                                 self.atualizacoes.abrir_pelo_atalho();
                             }
                         }
-                        if !self.estado.conectado() {
-                            ui.colored_label(ui.visuals().warn_fg_color, "●")
-                                .on_hover_text(format!(
-                                    "Daemon desconectado · seq {}",
-                                    self.estado.ultima_seq.0
-                                ));
-                        }
-                        if !self.estado.conectado()
-                            && !matches!(self.estado.conexao, EstadoConexao::ErroConfiguracao(_))
-                            && ui.button("Reconectar").clicked()
-                        {
-                            self.transporte.reconectar_agora();
-                        }
                     });
                 });
             });
@@ -1241,33 +1228,28 @@ impl<T: TransporteDaemon> AppUi<T> {
         }
     }
 
-    fn desenhar_faixas_aviso(&self, ui: &mut egui::Ui, limpar_avisos: &mut bool) {
+    fn desenhar_faixas_aviso(&mut self, ui: &mut egui::Ui, limpar_avisos: &mut bool) {
         match &self.estado.conexao {
-            EstadoConexao::Conectado => {}
-            EstadoConexao::Conectando => {
-                egui::Frame::group(ui.style()).show(ui, |ui| {
-                    ui.label("Conectando ao agi-daemon...");
+            // Com o backoff padrão, a sexta falha ocorre após cerca de 4 s.
+            EstadoConexao::Reconectando { tentativa: 6.., .. } => {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Não foi possível conectar ao AGI.");
+                    if ui.button("Tentar novamente").clicked() {
+                        self.transporte.reconectar_agora();
+                    }
                 });
+                if crate::caminhos::caminho_socket(std::env::var_os("XDG_RUNTIME_DIR"))
+                    .is_ok_and(|p| p != crate::transporte::socket_da_sessao())
+                {
+                    ui.weak("Para usar a sessão principal, abra o AGI pelo menu de aplicativos.");
+                }
             }
-            EstadoConexao::Reconectando { tentativa, motivo } => {
-                egui::Frame::group(ui.style()).show(ui, |ui| {
-                    ui.colored_label(
-                        ui.visuals().warn_fg_color,
-                        format!(
-                            "Desconectado do daemon (tentativa {tentativa}): {motivo}. \
-                             Reconectando automaticamente..."
-                        ),
-                    );
-                });
+            EstadoConexao::ErroConfiguracao(_) => {
+                ui.label(
+                    "Não foi possível localizar a sessão. Abra o AGI pelo menu de aplicativos.",
+                );
             }
-            EstadoConexao::ErroConfiguracao(motivo) => {
-                egui::Frame::group(ui.style()).show(ui, |ui| {
-                    ui.colored_label(
-                        ui.visuals().error_fg_color,
-                        format!("Socket do daemon indisponível: {motivo}"),
-                    );
-                });
-            }
+            _ => {}
         }
 
         if !self.estado.avisos.is_empty() {

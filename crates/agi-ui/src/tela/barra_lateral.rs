@@ -992,19 +992,17 @@ impl BarraLateral {
                         }
                         ui.separator();
                         let (cor_dot, texto_conexao) = match &estado.conexao {
-                            EstadoConexao::Conectado => (
-                                Color32::from_rgb(80, 200, 140),
-                                format!("Daemon conectado · seq {}", estado.ultima_seq.0),
-                            ),
-                            EstadoConexao::Conectando => {
-                                (ui.visuals().warn_fg_color, "Conectando ao daemon…".into())
+                            EstadoConexao::Conectado => {
+                                (Color32::from_rgb(80, 200, 140), "Conectado")
                             }
-                            EstadoConexao::Reconectando { tentativa, .. } => (
-                                ui.visuals().warn_fg_color,
-                                format!("Reconectando (#{tentativa})…"),
-                            ),
+                            EstadoConexao::Conectando => {
+                                (ui.visuals().warn_fg_color, "Conectando…")
+                            }
+                            EstadoConexao::Reconectando { .. } => {
+                                (ui.visuals().warn_fg_color, "Reconectando…")
+                            }
                             EstadoConexao::ErroConfiguracao(_) => {
-                                (ui.visuals().error_fg_color, "Daemon indisponível".into())
+                                (ui.visuals().error_fg_color, "Sem conexão")
                             }
                         };
                         ui.horizontal(|ui| {

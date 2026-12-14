@@ -302,6 +302,29 @@ fn recusar_pendencia_envia_decisao_recusar() {
 }
 
 #[test]
+fn falha_persistente_oferece_recuperacao_sem_detalhes_tecnicos() {
+    let mut harness = criar_harness();
+    harness
+        .state_mut()
+        .transporte_mut()
+        .empurrar_conexao(EstadoConexao::Reconectando {
+            tentativa: 6,
+            motivo: "/tmp/teste/agi/daemon.sock".into(),
+        });
+    harness.run();
+    assert!(harness.query_by_label_contains("daemon.sock").is_none());
+    harness.get_by_label("Tentar novamente").click();
+    harness.run();
+    assert_eq!(harness.state().transporte().reconexoes_solicitadas(), 1);
+    harness
+        .state_mut()
+        .transporte_mut()
+        .empurrar_conexao(EstadoConexao::Conectado);
+    harness.run();
+    assert!(harness.query_by_label("Tentar novamente").is_none());
+}
+
+#[test]
 fn reconexao_e_replay_sem_duplicata_e_aprovacao_unica() {
     let mut harness = criar_harness();
     harness
@@ -340,7 +363,7 @@ fn reconexao_e_replay_sem_duplicata_e_aprovacao_unica() {
     };
     harness.state_mut().transporte_mut().limpar_comandos();
 
-    // Queda simulada preserva rascunho e exibe faixa de reconexão.
+    // Queda breve preserva o rascunho sem interromper a conversa.
     harness
         .state_mut()
         .transporte_mut()
@@ -349,11 +372,8 @@ fn reconexao_e_replay_sem_duplicata_e_aprovacao_unica() {
             motivo: "queda simulada".into(),
         });
     harness.run();
-    assert!(
-        harness
-            .query_by_label_contains("Desconectado do daemon")
-            .is_some()
-    );
+    assert!(harness.query_by_label("Tentar novamente").is_none());
+    assert!(harness.query_by_label_contains("queda simulada").is_none());
     assert_eq!(
         harness
             .get_by_role_and_label(Role::MultilineTextInput, "Pedido")
@@ -388,6 +408,7 @@ fn reconexao_e_replay_sem_duplicata_e_aprovacao_unica() {
     ));
     harness.run();
 
+    assert!(harness.query_by_label("Tentar novamente").is_none());
     assert!(harness.query_by_label("Parte 1 Parte 2").is_some());
     assert_eq!(harness.query_all_by_label("Aprovar").count(), 1);
     assert_eq!(
