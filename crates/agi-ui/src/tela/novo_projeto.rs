@@ -460,7 +460,7 @@ impl Seletor {
                 return false;
             }
         }
-        // Ao clonar, o último componente é o nome da nova pasta, não uma busca.
+        // Ao clonar, o último trecho do caminho dá nome à nova pasta.
         let (filtro, destino) = if self.etapa == Etapa::Destino {
             (String::new(), filtro)
         } else {
