@@ -30,6 +30,11 @@ const LINHA_EXTRA: f32 = 36.;
 
 const TITULO: &str = "Configure os Agentes.";
 const SUBTITULO: &str = " Instale, entre, cole código.";
+const PASTAS_LIBERATION: [&str; 3] = [
+    "/usr/share/fonts/liberation",
+    "/usr/share/fonts/truetype/liberation",
+    "/usr/share/fonts/truetype/liberation2",
+];
 const SANS: &str = "agi-sans";
 const SANS_NEGRITO: &str = "agi-sans-negrito";
 
@@ -117,8 +122,10 @@ fn fontes(ctx: &egui::Context) -> bool {
             (SANS, "LiberationSans-Regular.ttf"),
             (SANS_NEGRITO, "LiberationSans-Bold.ttf"),
         ] {
-            let dados = std::fs::read(format!("/usr/share/fonts/liberation/{arquivo}"))
-                .ok()
+            // Arch e Debian/Ubuntu instalam a Liberation Sans em pastas diferentes.
+            let dados = PASTAS_LIBERATION
+                .iter()
+                .find_map(|pasta| std::fs::read(format!("{pasta}/{arquivo}")).ok())
                 .or_else(|| {
                     egui::FontDefinitions::default()
                         .font_data
