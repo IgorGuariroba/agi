@@ -87,7 +87,8 @@
       "itens": [
         { "id": "P.1", "titulo": "Congelar a régua e montar a bancada de paridade", "status": "feito", "refs": ["docs/paridade/regua.md", "PR #48"] },
         { "id": "P.2", "titulo": "Inventariar a régua, esgotar a fronteira e auditar cada área", "status": "em_andamento", "depende_de": ["P.1"] },
-        { "id": "P.3", "titulo": "Etapa 1: primeira tela (configuração inicial de Agentes, tema escuro)", "status": "feito", "refs": ["docs/paridade/inventario/casca.json", "PR #49"], "depende_de": ["P.1"] }
+        { "id": "P.3", "titulo": "Etapa 1: primeira tela (configuração inicial de Agentes, tema escuro)", "status": "feito", "refs": ["docs/paridade/inventario/casca.json", "PR #49"], "depende_de": ["P.1"] },
+        { "id": "P.4", "titulo": "Etapa 2: fluxo de \"Configurar\" dos Agentes na primeira tela (inventário, implementação, juiz)", "status": "em_andamento", "depende_de": ["P.3"] }
       ]
     },
     {

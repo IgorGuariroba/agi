@@ -4,8 +4,10 @@ Fonte única do "onde estamos". Atualize ao concluir cada passo de uma etapa e a
 
 ## Agora
 
-- **Etapa 1 concluída** (PR #49): primeira tela no tema escuro, `casca.1–12`, ROADMAP `P.3`. O juiz da Etapa 1 roda junto com o da Etapa 2, quando os botões "Configurar", "Ativar" e "Explorar" tiverem efeito.
-- **Próximo passo:** começar a Etapa 2 pelo inventário do fluxo de "Configurar". Crie a branch a partir da `master` e um item novo na fase `P` do ROADMAP.
+- **Etapa 1 concluída** (PR #49): primeira tela no tema escuro, `casca.1–12`, ROADMAP `P.3`. O juiz da Etapa 1 roda junto com o da Etapa 2.
+- **Etapa 2 em andamento** (ROADMAP `P.4`, branch `feat/paridade-configurar`, empilhada sobre o PR #50): inventário do fluxo "Configurar" commitado, `casca.13–24`. Login real, instalação e rede ficaram `somente_fonte` (`casca.24` lista o que não foi visto).
+- **Pendente do usuário:** como o AGI mostra "Agente pronto" e o passo "Paste the code" sem login real.
+- **Próximo passo:** implementação (passo 2 do ciclo), começando por `casca.13` (entrada do fluxo, cartão em "Step 2 of 2") com teste egui_kittest primeiro. Antes de comparar `casca.14`, `casca.19` e `casca.21` com cliques, aumente a espera de encerramento de `processo()` em `scripts/paridade.py` (hoje 10 s; o servidor demora mais com um fluxo de configuração ativo).
 
 ## Fila de etapas
 
@@ -33,4 +35,5 @@ Fonte única do "onde estamos". Atualize ao concluir cada passo de uma etapa e a
 - A régua mostra a interface em inglês. Os nomes pt-BR seguem o `GLOSSARY.md`, e o texto precisa caber no mesmo espaço do original (ex.: título da primeira tela encurtado).
 - A primeira tela aparece quando não existe `dispositivo.json`. Testes antigos que passam uma pasta de preferências chamam `ja_usou_o_app`.
 - No inventário, os controles alinhados à direita levam `"ancora": "direita"`; rótulos repetidos no DOM levam `"indice"`. Quando o texto foi traduzido, os eixos listados em `texto` ficam para o juiz.
+- No Chrome headless, faça stub de `window.open` antes de clicar em "Sign in": sem ele, abre-se uma aba rumo ao provedor de login.
 - `verificar_paridade.py` confere as medidas do inventário contra o `dom.json` das fontes (±1 px e `nome`). Regere as medidas a partir do DOM, sem copiá-las à mão.

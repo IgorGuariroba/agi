@@ -1653,5 +1653,1679 @@
     ],
     "implementacao": "candidato",
     "fatia": "P.3"
+  },
+  {
+    "id": "casca.13",
+    "titulo": "Entrada do fluxo: 'Set up Claude' abre o cartão em andamento",
+    "roteiro": {
+      "fixture": "Raiz nova do explorador (home e pasta de projeto vazias): `t3 serve` isolado, sem Agente configurado e sem login. Os executáveis claude, codex e agy desta máquina já estão instalados (wrappers em /usr/bin). Pareie pela URL do log, abra a janela em 1440x900 com escala 1 e prefers-color-scheme escuro. A tela inicial é /welcome. Ao tentar abrir a página de login, troque window.open por um stub que devolve null (nenhuma aba externa abre) e não pressione Enter no terminal nem em 'Finish'.",
+      "passos": [
+        "Abrir a primeira tela (1440x900, escala 1, tema escuro) com o stub de window.open.",
+        "Clicar em 'Set up Claude'.",
+        "Aguardar ~1,5 s e medir o cartão do Claude (y=169..346)."
+      ],
+      "esperado": "O botão 'Set up' do Claude vira 'Cancel' (aria-label 'Cancel setup: Claude', 53x24, x=1027). A linha ganha o subtítulo 'Step 2 of 2' no lugar de 'Not set up', com uma barra de 2 passos (34x2 em x=594, y=202): 1º segmento verde (feito, #10b981-ish oklch .696 .17 162), 2º branco (atual). Abaixo surge uma lista numerada que ocupa 552px (x=528..1080). A URL continua /welcome, nada navega, 'Set up all' continua habilitado e os cartões Codex e Antigravity descem (y+=190). Como o Claude já está instalado nesta máquina, o passo 1 (instalar) é pulado e o cartão abre direto em 'Step 2 of 2'.",
+      "controles": [
+        {
+          "regua": "Set up Claude",
+          "agi": "Configurar Claude",
+          "texto": [
+            "largura"
+          ],
+          "ancora": "direita"
+        }
+      ]
+    },
+    "estados": [
+      "padrão (Not set up)",
+      "em andamento (Step 2 of 2)"
+    ],
+    "comportamento": "Automação do `comparar`: o roteiro compara só o botão de entrada 'Set up Claude' (estado inicial, sem clique), porque o servidor da régua com um fluxo de configuração ativo leva mais de 10 s para encerrar e `processo()` em scripts/paridade.py levanta TimeoutExpired antes de o AGI ser medido; com a espera maior, acrescentar `cliques` com `button[aria-label=\"Set up Claude\"]` e comparar 'Cancel setup: Claude'. Clicar em 'Set up X' não sai da tela: expande o cartão no próprio lugar e troca o botão por 'Cancel'. Hover do 'Cancel': fundo branco 7% (#121212), cursor pointer.",
+    "medidas": [
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "valores": {
+          "nome": {
+            "x": 528.0,
+            "y": 173.0,
+            "largura": 486.6,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Claude"
+          },
+          "passo": {
+            "x": 528.0,
+            "y": 193.0,
+            "largura": 100.0,
+            "altura": 19.5,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "400",
+            "altura_linha": "19.5px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Step 2 of 2"
+          },
+          "cancelar": {
+            "x": 1026.6,
+            "y": 181.2,
+            "largura": 53.4,
+            "altura": 24.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#f5f5f5",
+            "fundo": "#121212",
+            "raio": "8px",
+            "padding": "0px 7px",
+            "borda": "1px #1c1c1c",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px",
+            "nome": "Cancel setup: Claude"
+          },
+          "barra": {
+            "x": 594.0,
+            "y": 201.8,
+            "largura": 34.0,
+            "altura": 2.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "400",
+            "altura_linha": "19.5px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma"
+          },
+          "segmento_feito": {
+            "x": 594.0,
+            "y": 201.8,
+            "largura": 16.0,
+            "altura": 2.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "400",
+            "altura_linha": "19.5px",
+            "cor": "#a1a1a1",
+            "fundo": "#00bc7d",
+            "raio": "3.35544e+07px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma"
+          },
+          "segmento_atual": {
+            "x": 612.0,
+            "y": 201.8,
+            "largura": 16.0,
+            "altura": 2.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "400",
+            "altura_linha": "19.5px",
+            "cor": "#a1a1a1",
+            "fundo": "#f5f5f5",
+            "raio": "3.35544e+07px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma"
+          }
+        },
+        "amostras": [
+          [
+            10,
+            10
+          ],
+          [
+            720,
+            600
+          ]
+        ]
+      }
+    ],
+    "textos": [
+      "Step 2 of 2",
+      "Cancel"
+    ],
+    "atalhos": [],
+    "persistencia": "Nada é gravado em disco só por abrir ou cancelar o fluxo: Cancel devolve o cartão a 'Not set up' e a tela continua em /welcome. A configuração real (login, chave) fica a cargo do Agente instalado e não foi exercitada.",
+    "fontes": [
+      "target/paridade/explorar/casca/evidencias/04-claude-passo2/regua.png",
+      "target/paridade/explorar/casca/evidencias/04-claude-passo2/dom.json",
+      "target/paridade/explorar/casca/evidencias/04-claude-passo2/aria.json",
+      "target/paridade/explorar/casca/evidencias/04.json"
+    ],
+    "somente_fonte": "O número de passos depende de o Agente já estar instalado (aqui o passo 1 é pulado). O fluxo com instalação real ('Step 1 of 2' em Claude e Codex) exige o binário ausente e a rede do instalador oficial."
+  },
+  {
+    "id": "casca.14",
+    "titulo": "Passos do cartão: 'Installed' e 'Sign in at claude.com'",
+    "roteiro": {
+      "fixture": "Raiz nova do explorador (home e pasta de projeto vazias): `t3 serve` isolado, sem Agente configurado e sem login. Os executáveis claude, codex e agy desta máquina já estão instalados (wrappers em /usr/bin). Pareie pela URL do log, abra a janela em 1440x900 com escala 1 e prefers-color-scheme escuro. A tela inicial é /welcome. Ao tentar abrir a página de login, troque window.open por um stub que devolve null (nenhuma aba externa abre) e não pressione Enter no terminal nem em 'Finish'.",
+      "passos": [
+        "Abrir a primeira tela (1440x900, escala 1, tema escuro) com o stub de window.open.",
+        "Clicar em 'Set up Claude'.",
+        "Medir a lista de passos (y=216..346)."
+      ],
+      "esperado": "Lista de 552px (x=528). Passo 1 concluído: ícone de check verde 14x14 (x=531) e 'Installed · 2.1.346' (14px, #f5f5f5). Passo 2 ativo: selo redondo 20x20 branco com '2' preto (12px/600), título 'Sign in at claude.com' (14px/500), texto 'This opens claude.com in a new tab. Sign in with your account, then come back here.' (14px cinza, 2 linhas, 40px) e uma linha com o botão primário 'Open claude.com' (110x24, 12px/500, texto branco, fundo #346bf1) e o link 'Other ways to sign in' (131x20, 14px/500, cinza, sem fundo). Hover do botão primário: fundo a 90% (#2f60d9). Hover do link: sem mudança de cor, cursor pointer."
+    },
+    "estados": [
+      "passo 1 concluído",
+      "passo 2 ativo",
+      "hover do botão primário",
+      "hover do link"
+    ],
+    "comportamento": "O texto e a versão vêm do Agente instalado (2.1.346 é a versão do claude desta máquina). O botão primário é o foco do passo.",
+    "medidas": [
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "valores": {
+          "instalado": {
+            "x": 560.0,
+            "y": 220.5,
+            "largura": 520.0,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "400",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Installed · 2.1.346"
+          },
+          "numero": {
+            "x": 528.0,
+            "y": 252.5,
+            "largura": 20.0,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "600",
+            "altura_linha": "16px",
+            "cor": "#000000",
+            "fundo": "#f5f5f5",
+            "raio": "3.35544e+07px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma"
+          },
+          "titulo": {
+            "x": 560.0,
+            "y": 252.5,
+            "largura": 520.0,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Sign in at claude.com"
+          },
+          "descricao": {
+            "x": 560.0,
+            "y": 274.5,
+            "largura": 520.0,
+            "altura": 40.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "400",
+            "altura_linha": "20px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "This opens claude.com in a new tab. Sign in with your account, then come back here."
+          },
+          "abrir": {
+            "x": 560.0,
+            "y": 322.5,
+            "largura": 110.1,
+            "altura": 24.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#ffffff",
+            "fundo": "#346bf1",
+            "raio": "8px",
+            "padding": "0px 7px",
+            "borda": "1px #346bf1",
+            "sombra": "oklab(0.999994 0.0000455678 0.0000200868 / 0.16) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0.571 -0.021951 -0.20885 / 0.24) 0px 1px 2px 0px",
+            "nome": "Open claude.com"
+          },
+          "outras": {
+            "x": 682.1,
+            "y": 324.5,
+            "largura": 130.7,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Other ways to sign in"
+          },
+          "check": {
+            "x": 531.0,
+            "y": 223.5,
+            "largura": 14.0,
+            "altura": 14.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "400",
+            "altura_linha": "16px",
+            "cor": "#00d492",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma"
+          }
+        },
+        "amostras": [
+          [
+            615,
+            335
+          ],
+          [
+            538,
+            263
+          ],
+          [
+            540,
+            231
+          ]
+        ]
+      }
+    ],
+    "textos": [
+      "Installed · 2.1.346",
+      "2",
+      "Sign in at claude.com",
+      "This opens claude.com in a new tab. Sign in with your account, then come back here.",
+      "Open claude.com",
+      "Other ways to sign in"
+    ],
+    "atalhos": [],
+    "persistencia": "Nada é gravado em disco só por abrir ou cancelar o fluxo: Cancel devolve o cartão a 'Not set up' e a tela continua em /welcome. A configuração real (login, chave) fica a cargo do Agente instalado e não foi exercitada.",
+    "fontes": [
+      "target/paridade/explorar/casca/evidencias/04-claude-passo2/regua.png",
+      "target/paridade/explorar/casca/evidencias/04-claude-passo2/dom.json",
+      "target/paridade/explorar/casca/evidencias/04-claude-passo2/aria.json"
+    ]
+  },
+  {
+    "id": "casca.15",
+    "titulo": "'Other ways to sign in' do Claude: Anthropic Console, Single sign-on, Use a terminal",
+    "roteiro": {
+      "fixture": "Raiz nova do explorador (home e pasta de projeto vazias): `t3 serve` isolado, sem Agente configurado e sem login. Os executáveis claude, codex e agy desta máquina já estão instalados (wrappers em /usr/bin). Pareie pela URL do log, abra a janela em 1440x900 com escala 1 e prefers-color-scheme escuro. A tela inicial é /welcome. Ao tentar abrir a página de login, troque window.open por um stub que devolve null (nenhuma aba externa abre) e não pressione Enter no terminal nem em 'Finish'.",
+      "passos": [
+        "Abrir a primeira tela (1440x900, escala 1, tema escuro) com o stub de window.open.",
+        "Clicar em 'Set up Claude' e depois em 'Other ways to sign in'.",
+        "Medir a nova linha (y=354).",
+        "Esc.",
+        "Clicar em 'Anthropic Console'; depois reabrir e clicar em 'Single sign-on'."
+      ],
+      "esperado": "O link 'Other ways to sign in' é substituído por 3 botões secundários numa linha abaixo do botão primário, em y=354: 'Anthropic Console' (114x24, x=560), 'Single sign-on' (92x24, x=682) e 'Use a terminal' (93x24, x=782), 12px/500, borda branca 8%, raio 8px. Esc não fecha nada. 'Anthropic Console' troca o passo para 'Sign in at platform.claude.com' / 'This opens platform.claude.com in a new tab…' / botão 'Open platform.claude.com' (157x24) e o link volta. 'Single sign-on' mantém o texto de claude.com (o clique chama window.open uma vez). 'Use a terminal' abre o terminal embutido (casca.16)."
+    },
+    "estados": [
+      "opções recolhidas",
+      "opções expandidas",
+      "método Console",
+      "método SSO"
+    ],
+    "comportamento": "Escolher um método reinicia o passo 2 com o destino correspondente; a escolha fica lembrada na sessão (o Codex abriu direto em 'API key' depois de escolhida).",
+    "medidas": [
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "valores": {
+          "console": {
+            "x": 560.0,
+            "y": 354.5,
+            "largura": 114.1,
+            "altura": 24.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#f5f5f5",
+            "fundo": "#090909",
+            "raio": "8px",
+            "padding": "0px 7px",
+            "borda": "1px #1c1c1c",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px",
+            "nome": "Anthropic Console"
+          },
+          "sso": {
+            "x": 682.1,
+            "y": 354.5,
+            "largura": 92.1,
+            "altura": 24.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#f5f5f5",
+            "fundo": "#090909",
+            "raio": "8px",
+            "padding": "0px 7px",
+            "borda": "1px #1c1c1c",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px",
+            "nome": "Single sign-on"
+          },
+          "terminal": {
+            "x": 782.1,
+            "y": 354.5,
+            "largura": 93.4,
+            "altura": 24.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#f5f5f5",
+            "fundo": "#090909",
+            "raio": "8px",
+            "padding": "0px 7px",
+            "borda": "1px #1c1c1c",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px",
+            "nome": "Use a terminal"
+          },
+          "abrir": {
+            "x": 560.0,
+            "y": 322.5,
+            "largura": 110.1,
+            "altura": 24.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#ffffff",
+            "fundo": "#346bf1",
+            "raio": "8px",
+            "padding": "0px 7px",
+            "borda": "1px #346bf1",
+            "sombra": "oklab(0.999994 0.0000455678 0.0000200868 / 0.16) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0.571 -0.021951 -0.20885 / 0.24) 0px 1px 2px 0px",
+            "nome": "Open claude.com"
+          }
+        },
+        "amostras": [
+          [
+            600,
+            366
+          ],
+          [
+            728,
+            366
+          ],
+          [
+            828,
+            366
+          ]
+        ]
+      }
+    ],
+    "textos": [
+      "Other ways to sign in",
+      "Anthropic Console",
+      "Single sign-on",
+      "Use a terminal",
+      "Sign in at platform.claude.com",
+      "This opens platform.claude.com in a new tab. Sign in with your account, then come back here.",
+      "Open platform.claude.com"
+    ],
+    "atalhos": [
+      "Esc (sem efeito)"
+    ],
+    "persistencia": "Nada é gravado em disco só por abrir ou cancelar o fluxo: Cancel devolve o cartão a 'Not set up' e a tela continua em /welcome. A configuração real (login, chave) fica a cargo do Agente instalado e não foi exercitada.",
+    "fontes": [
+      "target/paridade/explorar/casca/evidencias/04-claude-outras/regua.png",
+      "target/paridade/explorar/casca/evidencias/04-claude-outras/dom.json",
+      "target/paridade/explorar/casca/evidencias/04-claude-outras/aria.json",
+      "target/paridade/explorar/casca/evidencias/05-console/regua.png",
+      "target/paridade/explorar/casca/evidencias/05-console/dom.json",
+      "target/paridade/explorar/casca/evidencias/05-console/aria.json",
+      "target/paridade/explorar/casca/evidencias/04.json",
+      "target/paridade/explorar/casca/evidencias/05.json"
+    ],
+    "somente_fonte": "'Single sign-on' e 'Anthropic Console' só mostram o destino; a conclusão do login depende de conta e de serviço externo (claude.com)."
+  },
+  {
+    "id": "casca.16",
+    "titulo": "Terminal embutido de login ('Use a terminal') e estado 'Sign-in stopped.'",
+    "roteiro": {
+      "fixture": "Raiz nova do explorador (home e pasta de projeto vazias): `t3 serve` isolado, sem Agente configurado e sem login. Os executáveis claude, codex e agy desta máquina já estão instalados (wrappers em /usr/bin). Pareie pela URL do log, abra a janela em 1440x900 com escala 1 e prefers-color-scheme escuro. A tela inicial é /welcome. Ao tentar abrir a página de login, troque window.open por um stub que devolve null (nenhuma aba externa abre) e não pressione Enter no terminal nem em 'Finish'.",
+      "passos": [
+        "Abrir a primeira tela (1440x900, escala 1, tema escuro) com o stub de window.open.",
+        "Clicar em 'Set up Claude', 'Other ways to sign in' e 'Use a terminal'.",
+        "Medir o painel abaixo da lista de Agentes (y=490..785).",
+        "Pressionar Esc.",
+        "Clicar em 'Close'.",
+        "Clicar em 'Start again'."
+      ],
+      "esperado": "O passo 2 passa a 'Sign in to Claude' / 'Sign-in stopped.' com o botão primário 'Start again' (74x24) e o link 'Other ways to sign in'. Um painel de terminal (x=497..1079, y=490..785, borda branca 8%, fundo preto a 60%) surge abaixo de 'Add more agents', fora da lista, com cabeçalho 'Review the command, then press Enter to run it.' (11px/500, cinza) e botão 'Close' (47x24, x=1020). Dentro, o prompt do shell com 'claude auth login' já digitado e cursor de bloco; o foco vai para o textarea 'Terminal input'. A página ganha barra de rolagem vertical (a faixa Projetos desce para y~831). Esc não tem efeito e o foco continua no terminal. 'Close' remove o painel e devolve o foco a 'Start without an agent', mantendo 'Sign-in stopped.'. 'Start again' volta ao passo 'Sign in at claude.com' com 'Open claude.com'. Enter no terminal executaria `claude auth login` (login real) e não foi exercitado."
+    },
+    "estados": [
+      "terminal aberto",
+      "terminal fechado (Sign-in stopped.)",
+      "reiniciado"
+    ],
+    "comportamento": "O comando já vem digitado e só roda com Enter (revisão obrigatória). O terminal é um shell real do servidor, na pasta do Projeto.",
+    "medidas": [
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "valores": {
+          "cabecalho": {
+            "x": 509.0,
+            "y": 500.5,
+            "largura": 235.4,
+            "altura": 16.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "11px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Review the command, then press Enter to run it."
+          },
+          "fechar": {
+            "x": 1020.3,
+            "y": 496.5,
+            "largura": 46.7,
+            "altura": 24.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "8px",
+            "padding": "0px 7px",
+            "borda": "1px #000000",
+            "sombra": "nenhuma",
+            "nome": "Close"
+          },
+          "entrada": {
+            "x": 859.8,
+            "y": 531.5,
+            "largura": 1.0,
+            "altura": 18.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "16px",
+            "peso": "400",
+            "altura_linha": "24px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Terminal input"
+          },
+          "titulo": {
+            "x": 560.0,
+            "y": 252.5,
+            "largura": 520.0,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Sign in to Claude"
+          },
+          "parado": {
+            "x": 560.0,
+            "y": 274.5,
+            "largura": 520.0,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "400",
+            "altura_linha": "20px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Sign-in stopped."
+          },
+          "de_novo": {
+            "x": 560.0,
+            "y": 302.5,
+            "largura": 74.0,
+            "altura": 24.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#ffffff",
+            "fundo": "#346bf1",
+            "raio": "8px",
+            "padding": "0px 7px",
+            "borda": "1px #346bf1",
+            "sombra": "oklab(0.999994 0.0000455678 0.0000200868 / 0.16) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0.571 -0.021951 -0.20885 / 0.24) 0px 1px 2px 0px",
+            "nome": "Start again"
+          },
+          "outras": {
+            "x": 646.0,
+            "y": 304.5,
+            "largura": 130.7,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Other ways to sign in"
+          }
+        },
+        "amostras": [
+          [
+            600,
+            314
+          ],
+          [
+            1043,
+            508
+          ]
+        ]
+      }
+    ],
+    "textos": [
+      "Sign in to Claude",
+      "Sign-in stopped.",
+      "Start again",
+      "Review the command, then press Enter to run it.",
+      "Close",
+      "claude auth login",
+      "Terminal input"
+    ],
+    "atalhos": [
+      "Esc (sem efeito)",
+      "Enter (executa o comando)"
+    ],
+    "persistencia": "Nada é gravado em disco só por abrir ou cancelar o fluxo: Cancel devolve o cartão a 'Not set up' e a tela continua em /welcome. A configuração real (login, chave) fica a cargo do Agente instalado e não foi exercitada.",
+    "fontes": [
+      "target/paridade/explorar/casca/evidencias/08-terminal-claude/regua.png",
+      "target/paridade/explorar/casca/evidencias/08-terminal-claude/dom.json",
+      "target/paridade/explorar/casca/evidencias/08-terminal-claude/aria.json",
+      "target/paridade/explorar/casca/evidencias/05-terminal/regua.png",
+      "target/paridade/explorar/casca/evidencias/05-terminal/dom.json",
+      "target/paridade/explorar/casca/evidencias/05-terminal/aria.json",
+      "target/paridade/explorar/casca/evidencias/08-terminal-close/regua.png",
+      "target/paridade/explorar/casca/evidencias/08-terminal-close/dom.json",
+      "target/paridade/explorar/casca/evidencias/08-terminal-close/aria.json",
+      "target/paridade/explorar/casca/evidencias/08-start-again/regua.png",
+      "target/paridade/explorar/casca/evidencias/08-start-again/dom.json",
+      "target/paridade/explorar/casca/evidencias/08-start-again/aria.json",
+      "target/paridade/explorar/casca/evidencias/08.json"
+    ],
+    "somente_fonte": "Executar o comando (Enter) faz o login real do Claude, com conta e rede externa; o fluxo para na tela de revisão do comando."
+  },
+  {
+    "id": "casca.17",
+    "titulo": "Falha ao abrir a página de login: 'Copy link' e mensagem de erro",
+    "roteiro": {
+      "fixture": "Raiz nova do explorador (home e pasta de projeto vazias): `t3 serve` isolado, sem Agente configurado e sem login. Os executáveis claude, codex e agy desta máquina já estão instalados (wrappers em /usr/bin). Pareie pela URL do log, abra a janela em 1440x900 com escala 1 e prefers-color-scheme escuro. A tela inicial é /welcome. Ao tentar abrir a página de login, troque window.open por um stub que devolve null (nenhuma aba externa abre) e não pressione Enter no terminal nem em 'Finish'.",
+      "passos": [
+        "Abrir a primeira tela (1440x900, escala 1, tema escuro) com o stub de window.open. (window.open devolve null: pop-up bloqueado).",
+        "Clicar em 'Set up Claude' e em 'Open claude.com'.",
+        "Medir a linha de botões e a mensagem (y=322..366).",
+        "Passar o mouse e clicar em 'Copy link'."
+      ],
+      "esperado": "A chamada window.open('', '_blank') é feita uma vez. Como a janela não abre, entre 'Open claude.com' e 'Other ways to sign in' surge o botão secundário 'Copy link' (81x24, x=682, ícone de cópia 14x14 à esquerda do texto) e abaixo da linha uma mensagem de erro de 12px/16px em vermelho (x=560, y=350): 'Could not open the sign-in page. Copy the link and open it in your browser.'. O foco permanece em 'Open claude.com'. 'Copy link' não mostra nenhum retorno visível em 3 s (sem toast nem troca de texto) e a mensagem permanece. O erro vale igual para Codex (auth.openai.com) e Antigravity (accounts.google.com), que mantém abaixo o passo 3 'Paste the code'."
+    },
+    "estados": [
+      "erro de pop-up",
+      "hover de 'Copy link'"
+    ],
+    "comportamento": "A mensagem é o estado de erro do passo de login; fica até cancelar, trocar de método ou reiniciar.",
+    "medidas": [
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "valores": {
+          "abrir": {
+            "x": 560.0,
+            "y": 322.5,
+            "largura": 110.1,
+            "altura": 24.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#ffffff",
+            "fundo": "#346bf1",
+            "raio": "8px",
+            "padding": "0px 7px",
+            "borda": "1px #346bf1",
+            "sombra": "oklab(0.999994 0.0000455678 0.0000200868 / 0.16) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0.571 -0.021951 -0.20885 / 0.24) 0px 1px 2px 0px",
+            "nome": "Open claude.com"
+          },
+          "copiar": {
+            "x": 682.1,
+            "y": 322.5,
+            "largura": 81.4,
+            "altura": 24.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#f5f5f5",
+            "fundo": "#121212",
+            "raio": "8px",
+            "padding": "0px 7px",
+            "borda": "1px #1c1c1c",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px",
+            "nome": "Copy link"
+          },
+          "outras": {
+            "x": 775.4,
+            "y": 324.5,
+            "largura": 130.7,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Other ways to sign in"
+          },
+          "erro": {
+            "x": 560.0,
+            "y": 350.5,
+            "largura": 520.0,
+            "altura": 16.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "400",
+            "altura_linha": "16px",
+            "cor": "#fb414a",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Could not open the sign-in page. Copy the link and open it in your browser."
+          }
+        },
+        "amostras": [
+          [
+            722,
+            335
+          ],
+          [
+            600,
+            358
+          ]
+        ]
+      }
+    ],
+    "textos": [
+      "Copy link",
+      "Could not open the sign-in page. Copy the link and open it in your browser."
+    ],
+    "atalhos": [],
+    "persistencia": "Nada é gravado em disco só por abrir ou cancelar o fluxo: Cancel devolve o cartão a 'Not set up' e a tela continua em /welcome. A configuração real (login, chave) fica a cargo do Agente instalado e não foi exercitada.",
+    "fontes": [
+      "target/paridade/explorar/casca/evidencias/08-copylink-hover/regua.png",
+      "target/paridade/explorar/casca/evidencias/08-copylink-hover/dom.json",
+      "target/paridade/explorar/casca/evidencias/08-copylink-hover/aria.json",
+      "target/paridade/explorar/casca/evidencias/08-copylink-click/regua.png",
+      "target/paridade/explorar/casca/evidencias/08-copylink-click/dom.json",
+      "target/paridade/explorar/casca/evidencias/08-copylink-click/aria.json",
+      "target/paridade/explorar/casca/evidencias/07-agy-open-bloqueado/regua.png",
+      "target/paridade/explorar/casca/evidencias/07-agy-open-bloqueado/dom.json",
+      "target/paridade/explorar/casca/evidencias/07-agy-open-bloqueado/aria.json",
+      "target/paridade/explorar/casca/evidencias/07.json"
+    ],
+    "somente_fonte": "O caminho de sucesso (a aba do provedor abrir de fato) navega para claude.com, auth.openai.com ou accounts.google.com: serviço externo, não exercitado."
+  },
+  {
+    "id": "casca.18",
+    "titulo": "Cancelar o fluxo: 'Cancel' devolve o cartão a 'Not set up'",
+    "roteiro": {
+      "fixture": "Raiz nova do explorador (home e pasta de projeto vazias): `t3 serve` isolado, sem Agente configurado e sem login. Os executáveis claude, codex e agy desta máquina já estão instalados (wrappers em /usr/bin). Pareie pela URL do log, abra a janela em 1440x900 com escala 1 e prefers-color-scheme escuro. A tela inicial é /welcome. Ao tentar abrir a página de login, troque window.open por um stub que devolve null (nenhuma aba externa abre) e não pressione Enter no terminal nem em 'Finish'.",
+      "passos": [
+        "Abrir a primeira tela (1440x900, escala 1, tema escuro) com o stub de window.open.",
+        "Clicar em 'Set up Claude' e depois em 'Cancel'.",
+        "Medir o cartão do Claude.",
+        "Repetir com Esc no meio do fluxo."
+      ],
+      "esperado": "O cartão volta ao estado padrão de casca.4: subtítulo 'Not set up', botão 'Set up' (aria-label 'Set up Claude', 51x24, azul primário) e os cartões abaixo sobem ao lugar original (Codex em y=229). Nada é gravado, a URL continua /welcome e 'Start' segue desabilitado. Esc não cancela o fluxo. Cancelar com 'Set up all' ativo passa para o próximo Agente da fila (casca.22)."
+    },
+    "estados": [
+      "em andamento",
+      "padrão após cancelar"
+    ],
+    "comportamento": "Cancelar é imediato, sem confirmação.",
+    "medidas": [
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "valores": {
+          "botao": {
+            "x": 1029.3,
+            "y": 181.2,
+            "largura": 50.7,
+            "altura": 24.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#ffffff",
+            "fundo": "#2f60d9",
+            "raio": "8px",
+            "padding": "0px 7px",
+            "borda": "1px #346bf1",
+            "sombra": "oklab(0.999994 0.0000455678 0.0000200868 / 0.16) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0.571 -0.021951 -0.20885 / 0.24) 0px 1px 2px 0px",
+            "nome": "Set up Claude"
+          },
+          "status": {
+            "x": 528.0,
+            "y": 193.0,
+            "largura": 489.3,
+            "altura": 19.5,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "400",
+            "altura_linha": "19.5px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Not set up"
+          }
+        },
+        "amostras": [
+          [
+            1054,
+            193
+          ]
+        ]
+      }
+    ],
+    "textos": [
+      "Cancel",
+      "Set up",
+      "Not set up"
+    ],
+    "atalhos": [],
+    "persistencia": "Nada é gravado em disco só por abrir ou cancelar o fluxo: Cancel devolve o cartão a 'Not set up' e a tela continua em /welcome. A configuração real (login, chave) fica a cargo do Agente instalado e não foi exercitada.",
+    "fontes": [
+      "target/paridade/explorar/casca/evidencias/04-claude-cancelado/regua.png",
+      "target/paridade/explorar/casca/evidencias/04-claude-cancelado/dom.json",
+      "target/paridade/explorar/casca/evidencias/04-claude-cancelado/aria.json",
+      "target/paridade/explorar/casca/evidencias/04-claude-passo2/regua.png",
+      "target/paridade/explorar/casca/evidencias/04-claude-passo2/dom.json",
+      "target/paridade/explorar/casca/evidencias/04-claude-passo2/aria.json",
+      "target/paridade/explorar/casca/evidencias/04.json"
+    ]
+  },
+  {
+    "id": "casca.19",
+    "titulo": "Fluxo do Codex: 'Sign in at auth.openai.com' e 'Other ways to sign in'",
+    "roteiro": {
+      "fixture": "Raiz nova do explorador (home e pasta de projeto vazias): `t3 serve` isolado, sem Agente configurado e sem login. Os executáveis claude, codex e agy desta máquina já estão instalados (wrappers em /usr/bin). Pareie pela URL do log, abra a janela em 1440x900 com escala 1 e prefers-color-scheme escuro. A tela inicial é /welcome. Ao tentar abrir a página de login, troque window.open por um stub que devolve null (nenhuma aba externa abre) e não pressione Enter no terminal nem em 'Finish'.",
+      "passos": [
+        "Abrir a primeira tela (1440x900, escala 1, tema escuro) com o stub de window.open.",
+        "Clicar em 'Set up Codex' e registrar o texto a cada 120 ms por 4 s.",
+        "Medir o cartão do Codex (y=216..394).",
+        "Clicar em 'Other ways to sign in'."
+      ],
+      "esperado": "Nos primeiros ~120 ms o passo 2 mostra 'Sign in to Codex' / 'Getting the sign-in page ready…' e logo vira 'Sign in at auth.openai.com' / 'This opens auth.openai.com in a new tab. Sign in with your account, then come back here.' com o botão primário 'Open auth.openai.com' (137x24) e o link 'Other ways to sign in'. O cartão é 'Step 2 of 2' (Installed · 0.177.4), o Claude acima e o Antigravity abaixo ficam em 'Not set up'. 'Other ways to sign in' mostra 2 botões secundários: 'API key' (57x24, x=560) e 'Use a terminal' (93x24, x=625). Esc não faz nada. Open → pop-up bloqueado reproduz casca.17."
+    },
+    "estados": [
+      "preparando (Getting the sign-in page ready…)",
+      "passo 2 ativo",
+      "opções expandidas"
+    ],
+    "comportamento": "O Codex só tem 2 passos porque o binário já existe; 'Open auth.openai.com' leva ao login do OpenAI (externo).",
+    "medidas": [
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "valores": {
+          "nome": {
+            "x": 528.0,
+            "y": 220.5,
+            "largura": 486.6,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Codex"
+          },
+          "passo": {
+            "x": 528.0,
+            "y": 240.5,
+            "largura": 100.0,
+            "altura": 19.5,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "400",
+            "altura_linha": "19.5px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Step 2 of 2"
+          },
+          "cancelar": {
+            "x": 1026.6,
+            "y": 228.8,
+            "largura": 53.4,
+            "altura": 24.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#f5f5f5",
+            "fundo": "#121212",
+            "raio": "8px",
+            "padding": "0px 7px",
+            "borda": "1px #1c1c1c",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px",
+            "nome": "Cancel setup: Codex"
+          },
+          "instalado": {
+            "x": 560.0,
+            "y": 268.0,
+            "largura": 520.0,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "400",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Installed · 0.177.4"
+          },
+          "titulo": {
+            "x": 560.0,
+            "y": 300.0,
+            "largura": 520.0,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Sign in at auth.openai.com"
+          },
+          "descricao": {
+            "x": 560.0,
+            "y": 322.0,
+            "largura": 520.0,
+            "altura": 40.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "400",
+            "altura_linha": "20px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "This opens auth.openai.com in a new tab. Sign in with your account, then come back here."
+          },
+          "abrir": {
+            "x": 560.0,
+            "y": 370.0,
+            "largura": 137.4,
+            "altura": 24.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#ffffff",
+            "fundo": "#346bf1",
+            "raio": "8px",
+            "padding": "0px 7px",
+            "borda": "1px #346bf1",
+            "sombra": "oklab(0.999994 0.0000455678 0.0000200868 / 0.16) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0.571 -0.021951 -0.20885 / 0.24) 0px 1px 2px 0px",
+            "nome": "Open auth.openai.com"
+          },
+          "outras": {
+            "x": 709.4,
+            "y": 372.0,
+            "largura": 130.7,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Other ways to sign in"
+          }
+        },
+        "amostras": [
+          [
+            628,
+            382
+          ],
+          [
+            538,
+            310
+          ]
+        ]
+      }
+    ],
+    "textos": [
+      "Getting the sign-in page ready…",
+      "Sign in to Codex",
+      "Sign in at auth.openai.com",
+      "This opens auth.openai.com in a new tab. Sign in with your account, then come back here.",
+      "Open auth.openai.com",
+      "Installed · 0.177.4",
+      "API key",
+      "Use a terminal"
+    ],
+    "atalhos": [
+      "Esc (sem efeito)"
+    ],
+    "persistencia": "Nada é gravado em disco só por abrir ou cancelar o fluxo: Cancel devolve o cartão a 'Not set up' e a tela continua em /welcome. A configuração real (login, chave) fica a cargo do Agente instalado e não foi exercitada.",
+    "fontes": [
+      "target/paridade/explorar/casca/evidencias/06-codex-passo/regua.png",
+      "target/paridade/explorar/casca/evidencias/06-codex-passo/dom.json",
+      "target/paridade/explorar/casca/evidencias/06-codex-passo/aria.json",
+      "target/paridade/explorar/casca/evidencias/06-codex-outras/regua.png",
+      "target/paridade/explorar/casca/evidencias/06-codex-outras/dom.json",
+      "target/paridade/explorar/casca/evidencias/06-codex-outras/aria.json",
+      "target/paridade/explorar/casca/evidencias/07-codex-open-ok/regua.png",
+      "target/paridade/explorar/casca/evidencias/07-codex-open-ok/dom.json",
+      "target/paridade/explorar/casca/evidencias/07-codex-open-ok/aria.json",
+      "target/paridade/explorar/casca/evidencias/06.json"
+    ],
+    "somente_fonte": "Concluir o login do Codex exige conta OpenAI e serviço externo (auth.openai.com); a instalação do Codex ausente exigiria rede."
+  },
+  {
+    "id": "casca.20",
+    "titulo": "Codex com 'API key': campo 'OpenAI API key' e botão 'Finish'",
+    "roteiro": {
+      "fixture": "Raiz nova do explorador (home e pasta de projeto vazias): `t3 serve` isolado, sem Agente configurado e sem login. Os executáveis claude, codex e agy desta máquina já estão instalados (wrappers em /usr/bin). Pareie pela URL do log, abra a janela em 1440x900 com escala 1 e prefers-color-scheme escuro. A tela inicial é /welcome. Ao tentar abrir a página de login, troque window.open por um stub que devolve null (nenhuma aba externa abre) e não pressione Enter no terminal nem em 'Finish'.",
+      "passos": [
+        "Abrir a primeira tela (1440x900, escala 1, tema escuro) com o stub de window.open.",
+        "Clicar em 'Set up Codex', 'Other ways to sign in' e 'API key'.",
+        "Medir o formulário (y=300..453).",
+        "Digitar texto de teste (sem confirmar).",
+        "Esc.",
+        "Clicar em 'Other ways to sign in'."
+      ],
+      "esperado": "O passo 2 vira 'Sign in to Codex' com o rótulo 'OpenAI API key' (14px) e um campo de senha (type=password, autocomplete off) de 520x28 (x=560, y=353, borda branca 8%, raio 8px, sem placeholder), seguido do botão secundário 'Finish' (57x28, x=560, y=389). O foco não vai ao campo sozinho (fica em 'Set up all'). Digitar mostra o texto mascarado e 'Finish' continua habilitado; Esc não limpa nem sai. Depois do campo, o link 'Other ways to sign in' (y=433) abre 'ChatGPT account' (111x24) e 'Use a terminal' (93x24). O terminal do Codex mostra 'Sign-in stopped.' e 'Start again' como no Claude e usa `codex login`. Confirmar com 'Finish' grava a chave e não foi exercitado."
+    },
+    "estados": [
+      "campo vazio",
+      "campo preenchido",
+      "outras opções (ChatGPT account, Use a terminal)"
+    ],
+    "comportamento": "'Finish' envia a chave ao Codex local; 'ChatGPT account' volta ao passo 'Sign in at auth.openai.com'.",
+    "medidas": [
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "valores": {
+          "titulo": {
+            "x": 560.0,
+            "y": 300.0,
+            "largura": 520.0,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Sign in to Codex"
+          },
+          "rotulo": {
+            "x": 560.0,
+            "y": 328.0,
+            "largura": 520.0,
+            "altura": 53.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "400",
+            "altura_linha": "21px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "OpenAI API key"
+          },
+          "campo": {
+            "x": 561.0,
+            "y": 354.0,
+            "largura": 518.0,
+            "altura": 26.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "400",
+            "altura_linha": "26px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "8px",
+            "padding": "0px 9px",
+            "borda": "0px",
+            "sombra": "nenhuma"
+          },
+          "finalizar": {
+            "x": 560.0,
+            "y": 389.0,
+            "largura": 57.4,
+            "altura": 28.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#121212",
+            "raio": "8px",
+            "padding": "0px 9px",
+            "borda": "1px #1c1c1c",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px",
+            "nome": "Finish"
+          },
+          "outras": {
+            "x": 560.0,
+            "y": 433.0,
+            "largura": 130.7,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Other ways to sign in"
+          }
+        },
+        "amostras": [
+          [
+            820,
+            367
+          ],
+          [
+            588,
+            403
+          ]
+        ]
+      }
+    ],
+    "textos": [
+      "Sign in to Codex",
+      "OpenAI API key",
+      "Finish",
+      "Other ways to sign in",
+      "ChatGPT account",
+      "Use a terminal"
+    ],
+    "atalhos": [
+      "Esc (sem efeito)"
+    ],
+    "persistencia": "Nada é gravado em disco só por abrir ou cancelar o fluxo: Cancel devolve o cartão a 'Not set up' e a tela continua em /welcome. A configuração real (login, chave) fica a cargo do Agente instalado e não foi exercitada.",
+    "fontes": [
+      "target/paridade/explorar/casca/evidencias/08-apikey-vazio/regua.png",
+      "target/paridade/explorar/casca/evidencias/08-apikey-vazio/dom.json",
+      "target/paridade/explorar/casca/evidencias/08-apikey-vazio/aria.json",
+      "target/paridade/explorar/casca/evidencias/08-apikey-digitado/regua.png",
+      "target/paridade/explorar/casca/evidencias/08-apikey-digitado/dom.json",
+      "target/paridade/explorar/casca/evidencias/08-apikey-digitado/aria.json",
+      "target/paridade/explorar/casca/evidencias/08.json",
+      "target/paridade/explorar/casca/evidencias/07.json"
+    ],
+    "somente_fonte": "'Finish' grava uma chave de API real e valida a conta: exige credencial do usuário, fora do escopo; a tela para antes de confirmar."
+  },
+  {
+    "id": "casca.21",
+    "titulo": "Fluxo do Antigravity: instalador, 'Sign in at accounts.google.com' e 'Paste the code'",
+    "roteiro": {
+      "fixture": "Raiz nova do explorador (home e pasta de projeto vazias): `t3 serve` isolado, sem Agente configurado e sem login. Os executáveis claude, codex e agy desta máquina já estão instalados (wrappers em /usr/bin). Pareie pela URL do log, abra a janela em 1440x900 com escala 1 e prefers-color-scheme escuro. A tela inicial é /welcome. Ao tentar abrir a página de login, troque window.open por um stub que devolve null (nenhuma aba externa abre) e não pressione Enter no terminal nem em 'Finish'.",
+      "passos": [
+        "Abrir a primeira tela (1440x900, escala 1, tema escuro) com o stub de window.open.",
+        "Clicar em 'Set up Antigravity' e registrar o texto a cada 120 ms por 4 s (com 'Show command' clicado quando surgir).",
+        "Medir o cartão (y=268..474)."
+      ],
+      "esperado": "Em ~0,5 s o cartão mostra 'Step 1 of 2' com o passo 1 ativo ('Install Antigravity', 'Starting the official installer…', botão 'Show command'; ao abrir vira 'Hide command' e exibe `$ curl -fsSL https://antigravity.google/cli/install.sh | bash`) e o passo 2 ainda apagado ('Sign in to Antigravity'). Como o agy já existe, o passo 1 conclui sozinho em ~0,5 s ('Installed · 1.5.30', 'Step 2 of 2'); depois aparece 'Getting the sign-in page ready…' e, em ~0,7 s, o cartão passa a 'Step 2 of 3': 'Sign in at accounts.google.com' / 'This opens accounts.google.com in a new tab. Sign in with your account, then come back here.' com 'Open accounts.google.com' (162x24) e o passo 3 'Paste the code' apagado (selo cinza 20x20 com '3'). A barra de progresso passa a 3 segmentos (52x2). Sem link 'Other ways to sign in'. Open → pop-up bloqueado reproduz casca.17 e o passo 3 continua apagado."
+    },
+    "estados": [
+      "instalando (Step 1 of 2)",
+      "passo 2 ativo (Step 2 of 3)",
+      "passo 3 pendente"
+    ],
+    "comportamento": "O Antigravity é o único Agente de 3 passos: o passo 3 pede o código devolvido pelo Google.",
+    "medidas": [
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "valores": {
+          "nome": {
+            "x": 528.0,
+            "y": 268.0,
+            "largura": 486.6,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Antigravity"
+          },
+          "passo": {
+            "x": 528.0,
+            "y": 288.0,
+            "largura": 118.0,
+            "altura": 19.5,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "400",
+            "altura_linha": "19.5px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Step 2 of 3"
+          },
+          "cancelar": {
+            "x": 1026.6,
+            "y": 276.2,
+            "largura": 53.4,
+            "altura": 24.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#f5f5f5",
+            "fundo": "#121212",
+            "raio": "8px",
+            "padding": "0px 7px",
+            "borda": "1px #1c1c1c",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px",
+            "nome": "Cancel setup: Antigravity"
+          },
+          "barra": {
+            "x": 594.0,
+            "y": 296.8,
+            "largura": 52.0,
+            "altura": 2.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "400",
+            "altura_linha": "19.5px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma"
+          },
+          "instalado": {
+            "x": 560.0,
+            "y": 315.5,
+            "largura": 520.0,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "400",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Installed · 1.5.30"
+          },
+          "titulo": {
+            "x": 560.0,
+            "y": 347.5,
+            "largura": 520.0,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Sign in at accounts.google.com"
+          },
+          "abrir": {
+            "x": 560.0,
+            "y": 417.5,
+            "largura": 162.1,
+            "altura": 24.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#ffffff",
+            "fundo": "#346bf1",
+            "raio": "8px",
+            "padding": "0px 7px",
+            "borda": "1px #346bf1",
+            "sombra": "oklab(0.999994 0.0000455678 0.0000200868 / 0.16) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0.571 -0.021951 -0.20885 / 0.24) 0px 1px 2px 0px",
+            "nome": "Open accounts.google.com"
+          },
+          "passo3": {
+            "x": 560.0,
+            "y": 453.5,
+            "largura": 520.0,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Paste the code"
+          },
+          "numero3": {
+            "x": 528.0,
+            "y": 453.5,
+            "largura": 20.0,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "400",
+            "altura_linha": "16px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "3.35544e+07px",
+            "padding": "0px",
+            "borda": "1px #141414",
+            "sombra": "nenhuma"
+          }
+        },
+        "amostras": [
+          [
+            641,
+            430
+          ],
+          [
+            538,
+            464
+          ]
+        ]
+      }
+    ],
+    "textos": [
+      "Step 1 of 2",
+      "Install Antigravity",
+      "Starting the official installer…",
+      "Show command",
+      "Hide command",
+      "$ curl -fsSL https://antigravity.google/cli/install.sh | bash",
+      "Step 2 of 3",
+      "Installed · 1.5.30",
+      "Sign in to Antigravity",
+      "Getting the sign-in page ready…",
+      "Sign in at accounts.google.com",
+      "This opens accounts.google.com in a new tab. Sign in with your account, then come back here.",
+      "Open accounts.google.com",
+      "Paste the code"
+    ],
+    "atalhos": [],
+    "persistencia": "Nada é gravado em disco só por abrir ou cancelar o fluxo: Cancel devolve o cartão a 'Not set up' e a tela continua em /welcome. A configuração real (login, chave) fica a cargo do Agente instalado e não foi exercitada.",
+    "fontes": [
+      "target/paridade/explorar/casca/evidencias/06-antigravity-passo/regua.png",
+      "target/paridade/explorar/casca/evidencias/06-antigravity-passo/dom.json",
+      "target/paridade/explorar/casca/evidencias/06-antigravity-passo/aria.json",
+      "target/paridade/explorar/casca/evidencias/07-agy-open-bloqueado/regua.png",
+      "target/paridade/explorar/casca/evidencias/07-agy-open-bloqueado/dom.json",
+      "target/paridade/explorar/casca/evidencias/07-agy-open-bloqueado/aria.json",
+      "target/paridade/explorar/casca/evidencias/06.json",
+      "target/paridade/explorar/casca/evidencias/07.json",
+      "target/paridade/explorar/casca/evidencias/08.json"
+    ],
+    "somente_fonte": "O passo 3 ('Paste the code', campo do código) só ativa depois do login no Google (conta e serviço externo), e a instalação real do agy (curl no instalador oficial) e seus erros exigem o binário ausente e a rede; o fluxo foi registrado até 'Open accounts.google.com'."
+  },
+  {
+    "id": "casca.22",
+    "titulo": "'Set up all': fila de Agentes ('Installed · up next')",
+    "roteiro": {
+      "fixture": "Raiz nova do explorador (home e pasta de projeto vazias): `t3 serve` isolado, sem Agente configurado e sem login. Os executáveis claude, codex e agy desta máquina já estão instalados (wrappers em /usr/bin). Pareie pela URL do log, abra a janela em 1440x900 com escala 1 e prefers-color-scheme escuro. A tela inicial é /welcome. Ao tentar abrir a página de login, troque window.open por um stub que devolve null (nenhuma aba externa abre) e não pressione Enter no terminal nem em 'Finish'.",
+      "passos": [
+        "Abrir a primeira tela (1440x900, escala 1, tema escuro) com o stub de window.open.",
+        "Clicar em 'Set up all'.",
+        "Medir os três cartões.",
+        "Clicar em 'Cancel' no Claude.",
+        "Esc e Tab pela tela."
+      ],
+      "esperado": "'Set up all' fica desabilitado (disabled, fora do Tab). O Claude abre em andamento ('Step 2 of 2', 'Sign in at claude.com') e Codex e Antigravity passam a 'Installed · up next' (sem botão 'Set up'). 'Cancel' no Claude cancela só ele e a fila avança: o Codex abre o próprio passo 2 e o Antigravity segue 'Installed · up next'. Esc não cancela. Ordem de Tab com a fila: Cancel, Open claude.com, Other ways to sign in, Add more agents, Start without an agent, privacy policy.",
+      "controles": [
+        {
+          "regua": "Set up all",
+          "agi": "Configurar todos",
+          "texto": [
+            "largura"
+          ],
+          "ancora": "direita"
+        }
+      ]
+    },
+    "estados": [
+      "fila iniciada",
+      "avanço após Cancel"
+    ],
+    "comportamento": "'Set up all' processa um Agente por vez, na ordem da lista; os demais ficam à espera com a legenda 'Installed · up next'.",
+    "medidas": [
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "valores": {
+          "todos": {
+            "x": 1001.6,
+            "y": 82.0,
+            "largura": 78.4,
+            "altura": 28.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#090909",
+            "raio": "8px",
+            "padding": "0px 9px",
+            "borda": "1px #1c1c1c",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px",
+            "nome": "Set up all"
+          },
+          "claude": {
+            "x": 528.0,
+            "y": 173.0,
+            "largura": 486.6,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Claude"
+          },
+          "passo": {
+            "x": 528.0,
+            "y": 193.0,
+            "largura": 100.0,
+            "altura": 19.5,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "400",
+            "altura_linha": "19.5px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Step 2 of 2"
+          },
+          "cancelar": {
+            "x": 1026.6,
+            "y": 181.2,
+            "largura": 53.4,
+            "altura": 24.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#f5f5f5",
+            "fundo": "#090909",
+            "raio": "8px",
+            "padding": "0px 7px",
+            "borda": "1px #1c1c1c",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px",
+            "nome": "Cancel setup: Claude"
+          },
+          "codex": {
+            "x": 528.0,
+            "y": 362.5,
+            "largura": 540.0,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Codex"
+          },
+          "agy": {
+            "x": 528.0,
+            "y": 410.0,
+            "largura": 540.0,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Antigravity"
+          }
+        },
+        "amostras": [
+          [
+            1040,
+            96
+          ],
+          [
+            1054,
+            193
+          ]
+        ]
+      }
+    ],
+    "textos": [
+      "Set up all",
+      "Installed · up next",
+      "Cancel"
+    ],
+    "atalhos": [
+      "Tab",
+      "Esc (sem efeito)"
+    ],
+    "persistencia": "Nada é gravado em disco só por abrir ou cancelar o fluxo: Cancel devolve o cartão a 'Not set up' e a tela continua em /welcome. A configuração real (login, chave) fica a cargo do Agente instalado e não foi exercitada.",
+    "fontes": [
+      "target/paridade/explorar/casca/evidencias/08-all/regua.png",
+      "target/paridade/explorar/casca/evidencias/08-all/dom.json",
+      "target/paridade/explorar/casca/evidencias/08-all/aria.json",
+      "target/paridade/explorar/casca/evidencias/08.json"
+    ],
+    "somente_fonte": "Concluir os três logins exige contas e serviços externos; a fila foi registrada até o primeiro passo de cada Agente."
+  },
+  {
+    "id": "casca.23",
+    "titulo": "Teclado no fluxo de configuração: Tab, Esc e foco do terminal",
+    "roteiro": {
+      "fixture": "Raiz nova do explorador (home e pasta de projeto vazias): `t3 serve` isolado, sem Agente configurado e sem login. Os executáveis claude, codex e agy desta máquina já estão instalados (wrappers em /usr/bin). Pareie pela URL do log, abra a janela em 1440x900 com escala 1 e prefers-color-scheme escuro. A tela inicial é /welcome. Ao tentar abrir a página de login, troque window.open por um stub que devolve null (nenhuma aba externa abre) e não pressione Enter no terminal nem em 'Finish'.",
+      "passos": [
+        "Abrir a primeira tela (1440x900, escala 1, tema escuro) com o stub de window.open.",
+        "Clicar em 'Set up Claude' e dar Tab 9 vezes.",
+        "Esc.",
+        "Abrir o terminal e pressionar Esc."
+      ],
+      "esperado": "Com o fluxo do Claude aberto a ordem de Tab é: Set up all, Cancel setup: Claude, Open claude.com, Other ways to sign in, Set up Codex, Set up Antigravity, Add more agents, Start without an agent, privacy policy, corpo da página (depois recomeça). Com o terminal aberto o foco vai ao textarea 'Terminal input' e Esc continua ali. Esc nunca cancela nem recolhe nada no fluxo (Claude, Codex, API key, terminal, fila). O botão 'Cancel' recebe o mesmo anel de foco interno de 3px dos demais botões 'Set up'."
+    },
+    "estados": [
+      "foco por teclado",
+      "Esc sem efeito"
+    ],
+    "comportamento": "Ações do fluxo só respondem a clique/Enter nos botões; nenhum atalho global.",
+    "medidas": [],
+    "textos": [
+      "Terminal input"
+    ],
+    "atalhos": [
+      "Tab",
+      "Shift+Tab",
+      "Enter",
+      "Esc (sem efeito)"
+    ],
+    "persistencia": "Nada é gravado em disco só por abrir ou cancelar o fluxo: Cancel devolve o cartão a 'Not set up' e a tela continua em /welcome. A configuração real (login, chave) fica a cargo do Agente instalado e não foi exercitada.",
+    "fontes": [
+      "target/paridade/explorar/casca/evidencias/04-claude-passo2/regua.png",
+      "target/paridade/explorar/casca/evidencias/04-claude-passo2/dom.json",
+      "target/paridade/explorar/casca/evidencias/04-claude-passo2/aria.json",
+      "target/paridade/explorar/casca/evidencias/08-terminal-esc/regua.png",
+      "target/paridade/explorar/casca/evidencias/08-terminal-esc/dom.json",
+      "target/paridade/explorar/casca/evidencias/08-terminal-esc/aria.json",
+      "target/paridade/explorar/casca/evidencias/04.json",
+      "target/paridade/explorar/casca/evidencias/08.json"
+    ]
+  },
+  {
+    "id": "casca.24",
+    "titulo": "Estados que dependem de login, instalação ou rede (somente fonte)",
+    "roteiro": {
+      "fixture": "Raiz nova do explorador (home e pasta de projeto vazias): `t3 serve` isolado, sem Agente configurado e sem login. Os executáveis claude, codex e agy desta máquina já estão instalados (wrappers em /usr/bin). Pareie pela URL do log, abra a janela em 1440x900 com escala 1 e prefers-color-scheme escuro. A tela inicial é /welcome. Ao tentar abrir a página de login, troque window.open por um stub que devolve null (nenhuma aba externa abre) e não pressione Enter no terminal nem em 'Finish'.",
+      "passos": [
+        "Abrir a primeira tela (1440x900, escala 1, tema escuro) com o stub de window.open.",
+        "Tentar cada ação que sai da máquina: Open (Claude/Codex/Antigravity), Enter no terminal, 'Finish' da API key, instalador do Antigravity."
+      ],
+      "esperado": "Não observado nesta etapa: aba do provedor abrindo de verdade, passo 'Paste the code' com campo, login concluído, Agente pronto (rótulo de status e 'Start' habilitado, faixa 'Projects' preenchida), progresso real e erro do instalador, versão obsoleta. O cartão só avança além de 'Sign in at ...' com credenciais do usuário."
+    },
+    "estados": [
+      "login concluído",
+      "Agente pronto",
+      "instalação com progresso",
+      "instalação com erro",
+      "colar código"
+    ],
+    "comportamento": "Pontos de parada: clique em 'Open ...' (nova aba externa), Enter no terminal de login, 'Finish' (chave de API) e o instalador oficial ('curl ... | bash').",
+    "medidas": [],
+    "textos": [
+      "Installed",
+      "Paste the code"
+    ],
+    "atalhos": [],
+    "persistencia": "Nada é gravado em disco só por abrir ou cancelar o fluxo: Cancel devolve o cartão a 'Not set up' e a tela continua em /welcome. A configuração real (login, chave) fica a cargo do Agente instalado e não foi exercitada.",
+    "fontes": [
+      "target/paridade/explorar/casca/evidencias/06-antigravity-passo/regua.png",
+      "target/paridade/explorar/casca/evidencias/06-antigravity-passo/dom.json",
+      "target/paridade/explorar/casca/evidencias/06-antigravity-passo/aria.json",
+      "target/paridade/explorar/casca/evidencias/06-codex-outras/regua.png",
+      "target/paridade/explorar/casca/evidencias/06-codex-outras/dom.json",
+      "target/paridade/explorar/casca/evidencias/06-codex-outras/aria.json",
+      "target/paridade/explorar/casca/evidencias/03.json"
+    ],
+    "somente_fonte": "Exige conta (Claude, OpenAI, Google), serviço externo e instalação por rede. Credenciais do usuário ficam de fora (regra do explorador). Decisão do usuário: como mostrar 'Agente pronto' e 'Paste the code' no AGI sem login real."
   }
 ]
