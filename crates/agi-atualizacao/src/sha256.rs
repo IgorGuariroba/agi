@@ -232,6 +232,10 @@ pub fn sha256_bytes(dados: &[u8]) -> String {
 }
 
 /// Calcula o SHA-256 em hexadecimal minúsculo lendo o arquivo em blocos de 8 KiB.
+///
+/// # Errors
+///
+/// Falha se o arquivo não puder ser aberto ou lido até o fim.
 pub fn sha256_arquivo(caminho: &Path) -> Result<String, ErroAtualizacao> {
     let arquivo = File::open(caminho)?;
     let mut leitor = BufReader::new(arquivo);
@@ -249,6 +253,11 @@ pub fn sha256_arquivo(caminho: &Path) -> Result<String, ErroAtualizacao> {
 
 /// Extrai o hash SHA-256 esperado (em minúsculas) e valida o nome de arquivo informado
 /// no arquivo `.sha256` padrão do GNU `sha256sum`.
+///
+/// # Errors
+///
+/// Falha se o checksum estiver ausente ou malformado ou se o nome informado não
+/// corresponder ao esperado.
 pub fn analisar_arquivo_sha256(
     conteudo: &str,
     nome_esperado: Option<&str>,
@@ -290,6 +299,11 @@ pub fn analisar_arquivo_sha256(
 }
 
 /// Verifica um arquivo local contra o conteúdo de seu `.sha256`, devolvendo o hash validado.
+///
+/// # Errors
+///
+/// Falha ao ler os arquivos, interpretar o checksum ou detectar divergência no hash
+/// calculado.
 pub fn verificar_arquivo_sha256(
     arquivo: &Path,
     caminho_sha256: &Path,

@@ -11,3 +11,7 @@ fuzz/corpus/
 .agents/
 .claude/skills/
 .claude/settings.local.json
+
+# Cache do Python
+__pycache__/
+*.pyc

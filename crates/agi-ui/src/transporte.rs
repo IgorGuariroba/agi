@@ -9,7 +9,7 @@ use std::fmt;
 use std::io::{BufRead, BufReader, Write};
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, mpsc};
 use std::thread::JoinHandle;
@@ -32,6 +32,10 @@ pub enum MensagemTransporte {
 /// Contrato abstrato de comunicação com o daemon, permitindo testes sem socket.
 pub trait TransporteDaemon: fmt::Debug {
     /// Envia um [`Comando`] ao daemon.
+    ///
+    /// # Errors
+    ///
+    /// Falha se o transporte não puder aceitar o comando para envio ao daemon.
     fn enviar(&mut self, comando: Comando) -> Result<(), String>;
 
     /// Drena a próxima mensagem pendente vinda do daemon ou supervisor.
@@ -168,6 +172,7 @@ fn executar_supervisor(
     let backoff_inicial = config.backoff_inicial.max(Duration::from_millis(1));
     let mut geracao_atual: u64 = 0;
     let mut tentativa: u32 = 0;
+    let mut inicio_solicitado = false;
     let mut espera_atual = backoff_inicial;
     let backoff_maximo = config.backoff_maximo.max(espera_atual);
     let mut conexao_ativa: Option<ConexaoAtiva> = None;
@@ -176,95 +181,90 @@ fn executar_supervisor(
     emitir(&tx_msg, &despertar, inicio);
 
     loop {
-        if conexao_ativa.is_none() {
-            match abrir_conexao(
-                &config.caminho_socket,
-                &ultima_seq,
-                &mut geracao_atual,
-                &tx_msg,
-                &tx_sinal,
-                &despertar,
-            ) {
+        let motivo = if conexao_ativa.is_none() {
+            let socket = UnixStream::connect(&config.caminho_socket).map_err(|e| {
+                if !inicio_solicitado && deve_iniciar_servico(&config.caminho_socket, e.kind()) {
+                    solicitar_inicio();
+                    inicio_solicitado = true;
+                }
+                format!(
+                    "falha ao conectar em {}: {e}",
+                    config.caminho_socket.display()
+                )
+            });
+            match socket.and_then(|escrita| {
+                abrir_conexao(
+                    escrita,
+                    &ultima_seq,
+                    &mut geracao_atual,
+                    &tx_msg,
+                    &tx_sinal,
+                    &despertar,
+                )
+            }) {
                 Ok(ativa) => {
+                    inicio_solicitado = false;
                     conexao_ativa = Some(ativa);
                     emitir(
                         &tx_msg,
                         &despertar,
                         MensagemTransporte::Conexao(EstadoConexao::Conectado),
                     );
+                    continue;
                 }
-                Err(motivo) => {
-                    tentativa = tentativa.saturating_add(1);
+                Err(motivo) => motivo,
+            }
+        } else {
+            match rx_sinal.recv() {
+                Ok(Sinal::Encerrar) | Err(_) => break,
+                Ok(Sinal::ReconectarAgora) => {
+                    fechar_conexao(&mut conexao_ativa);
+                    tentativa = 0;
+                    espera_atual = backoff_inicial;
                     emitir(
                         &tx_msg,
                         &despertar,
-                        MensagemTransporte::Conexao(EstadoConexao::Reconectando {
-                            tentativa,
-                            motivo,
-                        }),
+                        MensagemTransporte::Conexao(EstadoConexao::Conectando),
                     );
-                    if !aguardar_backoff(&rx_sinal, &tx_msg, &despertar, espera_atual) {
-                        break;
+                    continue;
+                }
+                Ok(Sinal::LeitorEncerrou { geracao, motivo }) => {
+                    if geracao != geracao_atual {
+                        continue;
                     }
-                    espera_atual = espera_atual.saturating_mul(2).min(backoff_maximo);
+                    motivo
                 }
-            }
-            continue;
-        }
-
-        match rx_sinal.recv() {
-            Ok(Sinal::Encerrar) | Err(_) => break,
-            Ok(Sinal::ReconectarAgora) => {
-                fechar_conexao(&mut conexao_ativa);
-                tentativa = 0;
-                espera_atual = backoff_inicial;
-                emitir(
-                    &tx_msg,
-                    &despertar,
-                    MensagemTransporte::Conexao(EstadoConexao::Conectando),
-                );
-            }
-            Ok(Sinal::LeitorEncerrou { geracao, motivo }) => {
-                if geracao == geracao_atual
-                    && !tratar_queda_com_backoff(
-                        &mut conexao_ativa,
-                        &mut tentativa,
-                        &mut espera_atual,
-                        backoff_inicial,
-                        backoff_maximo,
-                        motivo,
-                        &rx_sinal,
-                        &tx_msg,
-                        &despertar,
-                    )
-                {
-                    break;
-                }
-            }
-            Ok(Sinal::Comando(comando)) => {
-                if let Some(ativa) = conexao_ativa.as_mut()
-                    && let Err(motivo) = escrever_comando(&mut ativa.escrita, &comando)
-                {
+                Ok(Sinal::Comando(comando)) => {
+                    let Some(ativa) = conexao_ativa.as_mut() else {
+                        continue;
+                    };
+                    let Err(motivo) = escrever_comando(&mut ativa.escrita, &comando) else {
+                        continue;
+                    };
                     emitir(
                         &tx_msg,
                         &despertar,
                         MensagemTransporte::ComandoNaoEnviado(comando, motivo.clone()),
                     );
-                    if !tratar_queda_com_backoff(
-                        &mut conexao_ativa,
-                        &mut tentativa,
-                        &mut espera_atual,
-                        backoff_inicial,
-                        backoff_maximo,
-                        motivo,
-                        &rx_sinal,
-                        &tx_msg,
-                        &despertar,
-                    ) {
-                        break;
-                    }
+                    motivo
                 }
             }
+        };
+        if !tratar_queda_com_backoff(
+            &mut conexao_ativa,
+            &mut tentativa,
+            &mut espera_atual,
+            backoff_inicial,
+            backoff_maximo,
+            motivo,
+            &rx_sinal,
+            &tx_msg,
+            &despertar,
+        ) {
+            break;
+        }
+        if tentativa == 0 {
+            inicio_solicitado = false;
         }
     }
 
@@ -304,23 +304,48 @@ fn tratar_queda_com_backoff(
             motivo,
         }),
     );
-    if !aguardar_backoff(rx_sinal, tx_msg, despertar, *espera_atual) {
+    if !aguardar_backoff(rx_sinal, tx_msg, despertar, *espera_atual, tentativa) {
         return false;
     }
-    *espera_atual = espera_atual.saturating_mul(2).min(backoff_maximo);
+    *espera_atual = if *tentativa == 0 {
+        backoff_inicial
+    } else {
+        espera_atual.saturating_mul(2).min(backoff_maximo)
+    };
     true
 }
 
+/// Somente o socket padrão pertence ao serviço systemd do usuário.
+/// Outros diretórios podem conter sessões de desenvolvimento isoladas.
+pub(crate) fn socket_da_sessao() -> PathBuf {
+    let uid = rustix::process::getuid().as_raw();
+    PathBuf::from(format!("/run/user/{uid}/agi/daemon.sock"))
+}
+
+fn deve_iniciar_servico(caminho: &Path, erro: std::io::ErrorKind) -> bool {
+    matches!(
+        erro,
+        std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+    ) && caminho == socket_da_sessao()
+}
+
+fn solicitar_inicio() {
+    // O supervisor continua tentando mesmo se o systemd estiver indisponível.
+    let _ = std::thread::spawn(|| {
+        let _ = std::process::Command::new("systemctl")
+            .args(["--user", "--no-block", "start", "agi-daemon.service"])
+            .status();
+    });
+}
+
 fn abrir_conexao(
-    caminho_socket: &PathBuf,
+    mut escrita: UnixStream,
     ultima_seq: &AtomicU64,
     geracao_atual: &mut u64,
     tx_msg: &mpsc::Sender<MensagemTransporte>,
     tx_sinal: &mpsc::Sender<Sinal>,
     despertar: &Arc<dyn Fn() + Send + Sync>,
 ) -> Result<ConexaoAtiva, String> {
-    let mut escrita = UnixStream::connect(caminho_socket)
-        .map_err(|e| format!("falha ao conectar em {}: {e}", caminho_socket.display()))?;
     let desde = Sequencia(ultima_seq.load(Ordering::Acquire));
     escrever_comando(&mut escrita, &Comando::Assinar { desde })?;
     let leitura = escrita
@@ -380,6 +405,7 @@ fn aguardar_backoff(
     tx_msg: &mpsc::Sender<MensagemTransporte>,
     despertar: &Arc<dyn Fn() + Send + Sync>,
     espera: Duration,
+    tentativa: &mut u32,
 ) -> bool {
     let prazo = Instant::now() + espera;
     loop {
@@ -389,14 +415,23 @@ fn aguardar_backoff(
         }
         match rx_sinal.recv_timeout(restante) {
             Ok(Sinal::Encerrar) | Err(mpsc::RecvTimeoutError::Disconnected) => return false,
-            Ok(Sinal::ReconectarAgora) | Err(mpsc::RecvTimeoutError::Timeout) => return true,
+            Ok(Sinal::ReconectarAgora) => {
+                *tentativa = 0;
+                emitir(
+                    tx_msg,
+                    despertar,
+                    MensagemTransporte::Conexao(EstadoConexao::Conectando),
+                );
+                return true;
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => return true,
             Ok(Sinal::Comando(comando)) => {
                 emitir(
                     tx_msg,
                     despertar,
                     MensagemTransporte::ComandoNaoEnviado(
                         comando,
-                        "Comando não enviado porque o daemon está desconectado.".into(),
+                        "Comando não enviado. Aguarde a conexão e tente novamente.".into(),
                     ),
                 );
             }
@@ -721,4 +756,17 @@ mod testes {
         let msgs: Vec<_> = rx_msg.try_iter().collect();
         assert_eq!(msgs, vec![MensagemTransporte::Evento(ev)]);
     }
+}
+
+#[test]
+fn inicio_automatico_respeita_isolamento_e_permissoes() {
+    use std::io::ErrorKind::{ConnectionRefused, NotFound, PermissionDenied};
+    let padrao = socket_da_sessao();
+    assert!(deve_iniciar_servico(&padrao, NotFound));
+    assert!(deve_iniciar_servico(&padrao, ConnectionRefused));
+    assert!(!deve_iniciar_servico(&padrao, PermissionDenied));
+    assert!(!deve_iniciar_servico(
+        Path::new("/tmp/teste/agi/daemon.sock"),
+        NotFound
+    ));
 }

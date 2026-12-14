@@ -21,6 +21,11 @@ static CONTADOR_BACKUP: AtomicU64 = AtomicU64::new(1);
 /// Deve ser chamada com o `agi-daemon` parado antes de iniciar uma versão nova
 /// que possa migrar o esquema SQLite. Devolve `Ok(None)` se o banco ainda não
 /// existir.
+///
+/// # Errors
+///
+/// Falha se não for possível criar o diretório, copiar o banco ou verificar a integridade
+/// da cópia.
 pub fn fazer_backup_antes_migracao(
     caminho_banco: &Path,
     dir_backups: &Path,
@@ -72,6 +77,10 @@ pub fn fazer_backup_antes_migracao(
 
 /// Restaura `backup` sobre `caminho_banco` de forma atômica, removendo arquivos
 /// `-wal` e `-shm` pós-migração para impedir replay incompatível.
+///
+/// # Errors
+///
+/// Falha se a cópia estiver ausente ou inválida ou se não for possível substituir o banco.
 pub fn restaurar_backup_banco(backup: &Path, caminho_banco: &Path) -> Result<(), ErroAtualizacao> {
     if !backup.exists() {
         return Err(ErroAtualizacao::BackupBancoFalhou(format!(
@@ -120,6 +129,10 @@ pub fn restaurar_backup_banco(backup: &Path, caminho_banco: &Path) -> Result<(),
 }
 
 /// Remove backups antigos em `dir_backups`, mantendo apenas os `manter` mais recentes.
+///
+/// # Errors
+///
+/// Falha ao listar o diretório ou consultar os metadados. Erros de remoção são ignorados.
 pub fn limpar_backups_antigos(dir_backups: &Path, manter: usize) -> Result<(), ErroAtualizacao> {
     if !dir_backups.exists() {
         return Ok(());

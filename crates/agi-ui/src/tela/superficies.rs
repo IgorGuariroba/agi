@@ -1,7 +1,8 @@
 //! Ferramentas laterais. Uma aba por ferramenta, com estado independente.
 mod arquivos;
-mod navegador;
-pub(super) mod terminal;
+pub(super) mod navegador;
+pub(super) mod terminais;
+mod terminal;
 use super::{AppUi, Icone, TransporteDaemon, visual};
 use agi_protocolo::ThreadId;
 use eframe::egui::{self, Key, Ui};
@@ -56,15 +57,33 @@ pub(super) struct Painel {
     ampliado: bool,
     area: Option<egui::Rect>,
     abas: Vec<Aba>,
+    fechadas: Vec<Aba>,
     ativa: Option<Aba>,
     pasta: Option<PathBuf>,
     arquivos: arquivos::Explorador,
     diff: arquivos::Mudancas,
-    terminal: terminal::Terminal,
+    pub(super) terminal: terminais::Terminais,
     web: navegador::Navegador,
     conversas: std::collections::HashMap<ThreadId, ThreadId>,
 }
 impl Painel {
+    pub(super) fn navegador_ativo(&self) -> bool {
+        self.aberto && self.ativa == Some(Web)
+    }
+    pub(super) fn atalho_web(&mut self, acao: crate::atalhos::AcaoAtalho) {
+        self.web.atalho(acao);
+    }
+    pub(super) fn visualizar(&mut self, raiz: PathBuf, caminho: PathBuf) {
+        self.abrir_arquivos();
+        if self.pasta.as_ref() != Some(&raiz) {
+            self.diff = arquivos::Mudancas::default();
+        }
+        self.pasta = Some(raiz);
+        self.arquivos = arquivos::Explorador::novo(caminho);
+    }
+    pub(super) fn foco_terminal(&self, ctx: &egui::Context) -> bool {
+        self.aberto && self.ativa == Some(Terminal) && self.terminal.tem_foco(ctx)
+    }
     pub(super) fn tem_foco(&self, ctx: &egui::Context) -> bool {
         self.aberto
             && ctx
@@ -84,11 +103,12 @@ impl Painel {
             return;
         };
         self.abas.remove(i);
+        self.fechadas.push(aba);
         if self.ativa == Some(aba) {
             self.ativa = self.abas.get(i).or(self.abas.last()).copied();
         }
         match aba {
-            Terminal => self.terminal = terminal::Terminal::default(),
+            Terminal => self.terminal = terminais::Terminais::default(),
             Web => self.web = navegador::Navegador::default(),
             Arquivos => self.arquivos = arquivos::Explorador::default(),
             Diff => self.diff = arquivos::Mudancas::default(),
@@ -235,14 +255,14 @@ impl<T: TransporteDaemon> AppUi<T> {
                     match aba {
                         Arquivos => painel.arquivos.desenhar(ui, pasta),
                         Diff => painel.diff.desenhar(ui, pasta, self.estado.ultima_seq),
-                        Terminal => painel.terminal.desenhar(ui, pasta),
+                        Terminal if painel.terminal.desenhar(ui, pasta) => painel.fechar(Terminal),
                         _ => {}
                     }
                 }
             }
         });
     }
-    fn chat_paralelo(&mut self, ui: &mut Ui) {
+    fn threads_do_chat_paralelo(&mut self) -> (agi_protocolo::ThreadId, agi_protocolo::ThreadId) {
         let origem = self
             .estado
             .thread_ativa
@@ -255,12 +275,18 @@ impl<T: TransporteDaemon> AppUi<T> {
             .entry(origem.clone())
             .or_insert_with(|| self.estado.criar_thread_em_segundo_plano(projeto))
             .clone();
+        (origem, id)
+    }
+
+    fn chat_paralelo(&mut self, ui: &mut Ui) {
+        let (origem, id) = self.threads_do_chat_paralelo();
         let conectado = self.estado.conectado();
         let Some(t) = self.estado.threads.get_mut(&id) else {
             return;
         };
         let mut decisao = None;
         let mut adicionar = None;
+        let mut resposta_clicada = None;
         ui.horizontal(|ui| {
             ui.strong("Chat paralelo");
             if let Some(turno) = t.turnos.last().filter(|t| !t.resposta.is_empty())
@@ -274,14 +300,36 @@ impl<T: TransporteDaemon> AppUi<T> {
             .auto_shrink([false, false])
             .stick_to_bottom(true)
             .show(ui, |ui| {
-                for turno in &t.turnos {
-                    super::desenhar_turno(ui, turno, conectado, &mut decisao);
+                for (indice, turno) in t.turnos.iter().enumerate() {
+                    let ouvindo = self
+                        .voz
+                        .as_ref()
+                        .is_some_and(|v| v.thread == id && v.numero == turno.numero);
+                    let mut acao = None;
+                    super::desenhar_turno(ui, turno, conectado, &mut decisao, ouvindo, &mut acao);
+                    if let Some(acao) = acao {
+                        resposta_clicada = Some((indice, acao));
+                    }
                 }
                 for pedido in &t.pedidos_aguardando_inicio {
                     ui.weak(pedido);
                 }
                 super::desenhar_fila(ui, t);
             });
+        if let Some((indice, acao)) = resposta_clicada {
+            self.acao_resposta(&id, indice, acao);
+            return;
+        }
+        if let Some(a) = t
+            .aprovacao_pendente_ativa()
+            .filter(|a| a.ferramenta == "requestUserInput")
+        {
+            let id = a.id.clone();
+            if let Some(d) = super::perguntas::formulario(ui, a, conectado, |_, _| {}) {
+                self.enviar_decisao(&id, d);
+            }
+            return;
+        }
         ui.add(
             egui::TextEdit::multiline(&mut t.rascunho)
                 .desired_width(f32::INFINITY)
@@ -306,7 +354,7 @@ impl<T: TransporteDaemon> AppUi<T> {
                 self.estado.esforco,
             )
         {
-            self.despachar(&cmd);
+            self.despachar(cmd);
         }
         if let Some((id, d)) = decisao {
             self.enviar_decisao(&id, d);
@@ -326,6 +374,39 @@ impl<T: TransporteDaemon> AppUi<T> {
 }
 
 impl Painel {
+    pub(super) fn alternar(&mut self, acao: crate::atalhos::AcaoAtalho) {
+        use crate::atalhos::AcaoAtalho as A;
+        match acao {
+            A::Ampliar => self.ampliado = !self.ampliado,
+            A::NovoPainel => self.ativa = None,
+            A::FecharPainel => {
+                if let Some(aba) = self.ativa {
+                    self.fechar(aba);
+                    self.aberto = !self.abas.is_empty();
+                } else {
+                    self.aberto = false;
+                }
+            }
+            A::Reabrir => {
+                if let Some(aba) = self.fechadas.pop() {
+                    self.aberto = true;
+                    self.abrir(aba);
+                }
+            }
+            A::Arquivos | A::Navegador | A::Diff => {
+                let aba = match acao {
+                    A::Arquivos => Arquivos,
+                    A::Navegador => Web,
+                    _ => Diff,
+                };
+                self.aberto = !self.aberto || self.ativa != Some(aba);
+                if self.aberto {
+                    self.abrir(aba);
+                }
+            }
+            _ => {}
+        }
+    }
     pub(super) fn abrir_arquivos(&mut self) {
         self.aberto = true;
         self.abrir(Arquivos);

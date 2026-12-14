@@ -61,6 +61,12 @@ fn ler(raiz: &Path, caminho: &Path) -> Result<Conteudo, String> {
     ))
 }
 impl Explorador {
+    pub(super) fn novo(caminho: PathBuf) -> Self {
+        Self {
+            caminho,
+            ..Self::default()
+        }
+    }
     pub(super) fn desenhar(&mut self, ui: &mut Ui, raiz: &Path) {
         let mut atualizar = false;
         ui.horizontal(|ui| {
@@ -318,4 +324,77 @@ fn superficies_diff_de_subpasta_e_arquivos_novos() -> Result<(), Box<dyn std::er
     assert!(ler(&raiz, Path::new("bin")).is_err());
     assert!(ler(&raiz, Path::new("..")).is_err());
     Ok(())
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+    use egui_kittest::{Harness, kittest::Queryable as _};
+
+    #[test]
+    fn explorador_ordena_filtra_e_limita_a_previa() {
+        let dir = tempfile::tempdir().unwrap();
+        let raiz = dir.path();
+        std::fs::create_dir(raiz.join("pasta")).unwrap();
+        std::fs::write(raiz.join("a.txt"), "a".repeat(300_000)).unwrap();
+        std::os::unix::fs::symlink("..", raiz.join("fora")).unwrap();
+        assert!(ler(raiz, Path::new("fora")).is_err());
+        let lista = ler(raiz, Path::new("")).unwrap();
+        let Conteudo::Pasta(itens) = &lista else {
+            panic!("esperava pasta")
+        };
+        assert_eq!(
+            itens,
+            &[
+                (PathBuf::from("pasta"), true),
+                (PathBuf::from("a.txt"), false)
+            ]
+        );
+        let mut explorador = Explorador::novo(PathBuf::new());
+        explorador.conteudo = Some(Ok(lista));
+        let mut tela = Harness::new_ui_state(|ui, e| e.desenhar(ui, raiz), explorador);
+        assert!(tela.query_by_label("pasta").is_some());
+        tela.state_mut().filtro = "TXT".into();
+        tela.step();
+        assert!(tela.query_by_label("pasta").is_none());
+        tela.get_by_label("a.txt").click();
+        tela.step();
+        assert_eq!(tela.state().caminho, Path::new("a.txt"));
+        assert_eq!(tela.state().filtro, "");
+        let Conteudo::Texto(texto) = ler(raiz, Path::new("a.txt")).unwrap() else {
+            panic!("esperava texto")
+        };
+        assert!(texto.len() < 257_000 && texto.ends_with("prévia limitada a 256 kB"));
+    }
+
+    #[test]
+    fn nova_consulta_descarta_diff_antigo_e_trata_falha() {
+        let dir = tempfile::tempdir().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let painel = Mudancas {
+            versao: Some(Sequencia(1)),
+            consulta: Some(rx),
+            aberto: Some(" M antigo".into()),
+            ..Mudancas::default()
+        };
+        tx.send(Ok(" M atual\0".into())).unwrap();
+        let mut tela =
+            Harness::new_ui_state(|ui, p| p.desenhar(ui, dir.path(), Sequencia(1)), painel);
+        assert!(tela.state().aberto.is_none());
+        assert_eq!(tela.state().lista, [" M atual"]);
+        let (tx, rx) = std::sync::mpsc::channel();
+        tela.state_mut().aberto = Some(" M atual".into());
+        tela.state_mut().trecho = Some(rx);
+        tx.send(Ok("@@ teste\n-antigo\n+novo".into())).unwrap();
+        tela.step();
+        assert!(tela.query_by_label("+1  −1").is_some());
+        assert!(tela.query_by_label("+novo").is_some());
+        let (tx, rx) = std::sync::mpsc::channel();
+        tela.state_mut().consulta = Some(rx);
+        tx.send(Err("Consulta indisponível".into())).unwrap();
+        tela.step();
+        assert!(tela.state().aberto.is_none());
+        assert_eq!(tela.state().lista, Vec::<String>::new());
+        assert!(tela.query_by_label("Consulta indisponível").is_some());
+    }
 }

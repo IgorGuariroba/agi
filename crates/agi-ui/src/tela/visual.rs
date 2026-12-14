@@ -113,20 +113,54 @@ pub fn rotulo(r: &egui::Response, nome: &str) {
 
 pub fn coluna(ui: &mut Ui, conteudo: impl FnOnce(&mut Ui)) {
     let mut area = ui.available_rect_before_wrap();
-    let margem = ((area.width() - 960.) / 2.).max(0.);
+    let margem = ((area.width() - 1152.) / 2.).max(0.);
     area.min.x += margem;
     area.max.x -= margem;
     ui.scope_builder(egui::UiBuilder::new().max_rect(area), conteudo);
 }
 
-pub fn inicio(ui: &mut Ui) {
-    ui.add_space((ui.available_height() * 0.42 - 42.).max(0.));
+pub fn inicio(ui: &mut Ui, projeto: Option<&str>, longo: bool) -> bool {
+    let titulo = projeto.map_or_else(
+        || "Em que vamos trabalhar?".to_owned(),
+        |nome| {
+            if longo {
+                "O que vamos construir?".to_owned()
+            } else {
+                format!("O que vamos construir em {nome}?")
+            }
+        },
+    );
     ui.vertical_centered(|ui| {
-        ui.add(Icone::Inicio.imagem(36.).tint(ui.visuals().hyperlink_color));
-        ui.heading("Em que vamos trabalhar?");
-        ui.weak("Abra um projeto ou escreva seu primeiro pedido.");
-    });
+        let mut fonte = egui::FontId::monospace(28.);
+        let largura = ui.fonts_mut(|f| {
+            f.layout_no_wrap(titulo.clone(), fonte.clone(), ui.visuals().text_color())
+                .size()
+                .x
+        });
+        fonte.size *= (ui.available_width() / largura).clamp(0.72, 1.);
+        ui.add(egui::Label::new(egui::RichText::new(titulo).font(fonte)).wrap());
+        if let Some(nome) = projeto {
+            if longo {
+                ui.add(egui::Label::new(egui::RichText::new(nome).size(16.)).truncate())
+                    .on_hover_text(nome);
+            }
+            ui.add(
+                egui::Button::new(
+                    egui::RichText::new("ou comece sem projeto")
+                        .size(14.)
+                        .weak(),
+                )
+                .frame_when_inactive(false),
+            )
+            .clicked()
+        } else {
+            ui.weak("Abra um projeto ou comece sem projeto");
+            false
+        }
+    })
+    .inner
 }
+
 pub fn lateral(ctx: &egui::Context) -> egui::Frame {
     egui::Frame::NONE
         .fill(ctx.style().visuals.window_fill)
@@ -141,7 +175,7 @@ pub fn resposta(ui: &mut Ui, texto: &str) {
     {
         let (antes, bloco) = restante.split_at(inicio);
         if !antes.trim().is_empty() {
-            ui.label(antes.trim_end());
+            super::midia::texto(ui, antes.trim_end());
         }
         let Some((linguagem, corpo)) = bloco[3..].split_once('\n') else {
             ui.label(bloco);
@@ -171,6 +205,6 @@ pub fn resposta(ui: &mut Ui, texto: &str) {
         restante = depois.trim_start_matches('\n');
     }
     if !restante.is_empty() {
-        ui.label(restante);
+        super::midia::texto(ui, restante);
     }
 }

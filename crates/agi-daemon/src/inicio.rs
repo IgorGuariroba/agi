@@ -28,20 +28,30 @@ pub struct Iniciado {
 /// Ela só cobre o mesmo socket: contra um daemon antigo com outro
 /// `XDG_RUNTIME_DIR`, o diário segura o flock do próprio `legado` enquanto
 /// vive (ver [`Diario::abrir_importando`]).
+///
+/// # Errors
+///
+/// Falha ao obter a trava da instância, preparar o diário ou abrir o socket do daemon.
 pub async fn iniciar(
     sock: &Path,
     arquivo: &Path,
     legado: &Path,
 ) -> Result<Iniciado, Box<dyn std::error::Error>> {
-    let instancia = ouvinte::travar(sock)?;
-    if let Some(dir) = arquivo.parent() {
-        std::fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(dir)?;
-    }
-    // Importa o diário JSON Lines de versões anteriores antes de aceitar conexões.
-    let publicador = Publicador::new(Diario::abrir_importando(arquivo, legado, &instancia)?);
+    let (sock, arquivo, legado) = (sock.to_owned(), arquivo.to_owned(), legado.to_owned());
+    let (instancia, diario) = tokio::task::spawn_blocking(move || {
+        let instancia = ouvinte::travar(&sock)?;
+        if let Some(dir) = arquivo.parent() {
+            std::fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(dir)?;
+        }
+        // Importa o diário JSON Lines de versões anteriores antes de aceitar conexões.
+        let diario = Diario::abrir_importando(&arquivo, &legado, &instancia)?;
+        Ok::<_, crate::diario::ErroDiario>((instancia, diario))
+    })
+    .await??;
+    let publicador = Publicador::new(diario);
     let (ouvinte, guarda) = ouvinte::abrir_com(instancia).await?;
     Ok(Iniciado {
         publicador,

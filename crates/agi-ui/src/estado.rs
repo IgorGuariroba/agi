@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::preferencias::{Escolha, Escopo, Padroes, Preferencias};
 use agi_protocolo::{
     AprovacaoId, Comando, ComandoId, CorpoEvento, Decisao, Evento, Sequencia, ThreadId,
 };
@@ -151,6 +152,12 @@ pub enum EstadoTurno {
 /// Um **Turno** visível na linha do tempo da **Thread**.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TurnoUi {
+    destino: Option<agi_protocolo::Destino>,
+    esforco: Option<agi_protocolo::Esforco>,
+    pub(crate) inicio_unix_s: Option<u64>,
+    pub(crate) duracao_s: Option<u64>,
+    pub(crate) renovacao: Option<(u64, String)>,
+    pub modelo: Option<String>,
     pub uso: Option<(u64, u64)>,
     pub janela: Option<u64>,
     pub cache: Option<u64>,
@@ -158,9 +165,70 @@ pub struct TurnoUi {
     pub agente: Option<agi_protocolo::Agente>,
     pub numero: u64,
     pub pedido: Option<String>,
+    pub(crate) anexos: Vec<agi_protocolo::Anexo>,
     pub resposta: String,
     pub aprovacoes: Vec<AprovacaoUi>,
     pub estado: EstadoTurno,
+}
+
+// O CLI omite a data quando a renovação é hoje ou amanhã.
+// O relógio do início do turno evita deslocar o prazo no replay.
+fn renovacao(motivo: &str, inicio: u64) -> Option<(u64, String)> {
+    let (_, detalhe) = motivo.split_once("resets ")?;
+    let (horario, zona) = detalhe.trim().strip_suffix(')')?.split_once(" (")?;
+    let (hora, ajuste) = horario
+        .strip_suffix("am")
+        .map(|h| (h, 0))
+        .or_else(|| horario.strip_suffix("pm").map(|h| (h, 12)))?;
+    let (h, m) = hora.split_once(':').unwrap_or((hora, "0"));
+    let h = h.parse::<i8>().ok()?;
+    let m = m.parse::<i8>().ok()?;
+    if !(1..=12).contains(&h) || !(0..60).contains(&m) {
+        return None;
+    }
+    let h = h % 12 + ajuste;
+    let agora = jiff::Timestamp::from_second(inicio.try_into().ok()?)
+        .ok()?
+        .in_tz(zona)
+        .ok()?;
+    let amanha = (h, m) <= (agora.hour(), agora.minute());
+    let data = if amanha {
+        agora.date().tomorrow().ok()?
+    } else {
+        agora.date()
+    };
+    let instante = data
+        .at(h, m, 0, 0)
+        .in_tz(zona)
+        .ok()?
+        .timestamp()
+        .as_second();
+    let dia = if amanha { " amanhã" } else { "" };
+    Some((
+        instante.try_into().ok()?,
+        format!("Renova{dia} às {h}:{m:02}"),
+    ))
+}
+
+impl TurnoUi {
+    pub(crate) fn limite(&self) -> Option<&str> {
+        let EstadoTurno::Falhou { motivo } = &self.estado else {
+            return None;
+        };
+        if self.renovacao.is_some() {
+            return Some(motivo);
+        }
+        (self.agente == Some(agi_protocolo::Agente::Claude)
+            && [
+                "You've hit your weekly limit",
+                "You've hit your session limit",
+                "You've hit your limit",
+                "Claude AI usage limit reached",
+            ]
+            .iter()
+            .any(|prefixo| motivo.starts_with(prefixo)))
+        .then_some(motivo)
+    }
 }
 
 /// Pedido local ainda editável, com as opções escolhidas no envio.
@@ -258,6 +326,8 @@ pub(crate) const fn id_do_pedido(comando: &Comando) -> Option<(&ComandoId, &Thre
 /// Estado completo de uma **Thread** aberta ou observada pelo daemon.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EstadoThread {
+    pub(crate) retomar_em: Option<u64>,
+    pub permissao: agi_protocolo::Permissao,
     pub agente: Option<agi_protocolo::Agente>,
     pub id: ThreadId,
     pub projeto: ProjetoId,
@@ -283,15 +353,60 @@ pub struct EstadoThread {
 
 impl EstadoThread {
     /// Associa o envio em voo ao **Turno** que será criado em seguida.
-    fn atribuir_envio(&mut self) {
+    fn atribuir_envio(&mut self) -> Vec<agi_protocolo::Anexo> {
         const RECENTES: usize = 16;
+        let mut enviados = Vec::new();
+        self.retomar_em = None;
         if let Some(comando) = self.envio.take() {
+            if let Comando::EnviarMultimodal { anexos, .. } = &comando {
+                enviados.clone_from(anexos);
+            }
             self.envios_atribuidos
                 .push_back((comando, self.turnos.len()));
             if self.envios_atribuidos.len() > RECENTES {
                 self.envios_atribuidos.pop_front();
             }
         }
+        enviados
+    }
+
+    fn duracao_local(&self) -> Option<u64> {
+        let inicio = self.turno_iniciado_unix_s?;
+        self.turno_local()
+            .then(|| agora_unix_s().saturating_sub(inicio))
+    }
+
+    pub(crate) fn turno_local(&self) -> bool {
+        self.envios_atribuidos
+            .back()
+            .is_some_and(|(_, i)| i + 1 == self.turnos.len())
+    }
+
+    pub(crate) fn pode_retomar(&self) -> bool {
+        self.turnos.last().is_some_and(|turno| {
+            turno.limite().is_some()
+                && self.agente == turno.agente
+                && self.fila.is_empty()
+                && self.envio.is_none()
+                && turno.destino.is_some()
+                && turno
+                    .pedido
+                    .as_deref()
+                    .is_some_and(|texto| !texto.contains("[Anexo: "))
+        })
+    }
+
+    fn pedido_limitado(&self) -> Option<PedidoNaFila> {
+        if !self.pode_retomar() {
+            return None;
+        }
+        let turno = self.turnos.last()?;
+        let mut pedido =
+            PedidoNaFila::novo(turno.pedido.clone()?, turno.modelo.clone(), turno.esforco);
+        let mut destino = turno.destino.clone()?;
+        destino.permissao = self.permissao;
+        pedido.destino = Some(destino);
+        Some(pedido)
     }
 
     fn nova(id: ThreadId, projeto: ProjetoId) -> Self {
@@ -299,11 +414,13 @@ impl EstadoThread {
             id,
             projeto,
             titulo: None,
+            permissao: agi_protocolo::Permissao::Padrao,
             agente: None,
             turnos: Vec::new(),
             fila: VecDeque::new(),
             fila_pausada: false,
             envio: None,
+            retomar_em: None,
             envios_atribuidos: VecDeque::new(),
             pedidos_aguardando_inicio: VecDeque::new(),
             rascunho: String::new(),
@@ -486,6 +603,9 @@ pub struct ResumoUso {
 /// Estado agregado da aplicação na UI.
 #[derive(Debug)]
 pub struct EstadoApp {
+    pub(crate) dispositivo: crate::dispositivo::Dispositivo,
+    pub(crate) preferencias: Preferencias,
+    pub(crate) alternativa_ativa: Option<(Escolha, u64, String)>,
     pub ultima_seq: Sequencia,
     pub conexao: EstadoConexao,
     pub avisos: VecDeque<String>,
@@ -499,6 +619,8 @@ pub struct EstadoApp {
     pub historico_navegacao: Vec<ThreadId>,
     pub indice_historico: Option<usize>,
     pub(crate) metadados_pendentes: BTreeMap<String, MetadadosBarraThread>,
+    pub(crate) permissao_inicial: agi_protocolo::Permissao,
+    pub(crate) agente_inicial: Option<agi_protocolo::Agente>,
     pub rascunho_inicial: String,
     pub modelo: String,
     pub esforco: Option<agi_protocolo::Esforco>,
@@ -526,6 +648,9 @@ impl EstadoApp {
             caminho: None,
         };
         Self {
+            dispositivo: crate::dispositivo::Dispositivo::default(),
+            preferencias: Preferencias::default(),
+            alternativa_ativa: None,
             ultima_seq: Sequencia(0),
             conexao: EstadoConexao::Conectando,
             avisos: VecDeque::new(),
@@ -539,6 +664,8 @@ impl EstadoApp {
             historico_navegacao: Vec::new(),
             indice_historico: None,
             metadados_pendentes: BTreeMap::new(),
+            permissao_inicial: agi_protocolo::Permissao::Padrao,
+            agente_inicial: None,
             rascunho_inicial: String::new(),
             modelo: String::new(),
             esforco: None,
@@ -602,17 +729,83 @@ impl EstadoApp {
         }
     }
 
+    pub(crate) fn padroes(&self, projeto: Option<&ProjetoId>) -> Padroes {
+        self.preferencias.resolver(&self.escopo(projeto))
+    }
+
+    pub(crate) fn escopo(&self, projeto: Option<&ProjetoId>) -> Escopo {
+        Escopo {
+            projeto: Some(projeto.cloned().unwrap_or_else(ProjetoId::padrao).0),
+            ambiente: Some(self.preferencias.ambiente.clone()),
+        }
+    }
+
+    fn limite_ativo(&self, agente: agi_protocolo::Agente) -> Option<(u64, String)> {
+        self.threads
+            .values()
+            .flat_map(|t| &t.turnos)
+            .filter(|t| t.agente == Some(agente))
+            .filter_map(|t| t.renovacao.as_ref())
+            .filter(|(fim, _)| *fim > agora_unix_s())
+            .max_by_key(|(fim, _)| *fim)
+            .cloned()
+    }
+
+    pub(crate) fn aplicar_padroes(&mut self, projeto: Option<&ProjetoId>) {
+        let p = self.padroes(projeto);
+        self.alternativa_ativa = None;
+        let modelo = if p.principal.agente != p.alternativo.agente
+            && let Some((fim, legenda)) = self.limite_ativo(p.principal.agente)
+            && self.limite_ativo(p.alternativo.agente).is_none()
+        {
+            self.alternativa_ativa = Some((p.principal, fim, legenda));
+            p.alternativo
+        } else {
+            p.principal
+        };
+        self.modelo = modelo.modelo;
+        self.esforco = Some(modelo.esforco);
+        if let Some(t) = self
+            .thread_ativa
+            .as_ref()
+            .and_then(|id| self.threads.get_mut(id))
+        {
+            t.agente = Some(modelo.agente);
+            t.permissao = p.permissao;
+        } else {
+            self.agente_inicial = Some(modelo.agente);
+            self.permissao_inicial = p.permissao;
+        }
+    }
+
+    pub(crate) fn atualizar_nova_thread(&mut self) {
+        if self
+            .thread_ativa()
+            .is_some_and(|t| !t.turnos.is_empty() || !t.fila.is_empty() || t.envio.is_some())
+        {
+            return;
+        }
+        let projeto = self.thread_ativa().map(|t| t.projeto.clone());
+        self.aplicar_padroes(projeto.as_ref());
+    }
+
     /// Cria uma **Thread** local na barra lateral e a seleciona imediatamente.
     pub fn criar_thread_local(&mut self, projeto: Option<ProjetoId>) -> ThreadId {
+        let redefinir = !self.preferencias.ambiente.is_empty()
+            && (self.thread_ativa.is_some() || projeto.is_some());
         let id = self.criar_thread_em_segundo_plano(projeto);
         if self.thread_ativa.is_none()
-            && !self.rascunho_inicial.is_empty()
             && let Some(nova) = self.threads.get_mut(&id)
         {
+            nova.permissao = std::mem::take(&mut self.permissao_inicial);
+            nova.agente = self.agente_inicial.take();
             nova.rascunho = std::mem::take(&mut self.rascunho_inicial);
         }
         self.registrar_selecao_historico(&id);
         self.thread_ativa = Some(id.clone());
+        if redefinir {
+            self.atualizar_nova_thread();
+        }
         id
     }
     pub(crate) fn criar_thread_em_segundo_plano(&mut self, projeto: Option<ProjetoId>) -> ThreadId {
@@ -636,16 +829,41 @@ impl EstadoApp {
             }
         };
         self.ordem_threads.push(id.clone());
-        self.threads
-            .insert(id.clone(), EstadoThread::nova(id.clone(), projeto_id));
+        let mut nova = EstadoThread::nova(id.clone(), projeto_id);
+        if !self.preferencias.ambiente.is_empty() {
+            nova.permissao = self.padroes(Some(&nova.projeto)).permissao;
+        }
+        self.threads.insert(id.clone(), nova);
         id
+    }
+
+    fn ativar_existente(&mut self, id: &ThreadId) {
+        if self.thread_ativa.as_ref() == Some(id) {
+            return;
+        }
+        self.thread_ativa = Some(id.clone());
+        self.alternativa_ativa = None;
+        if !self.preferencias.ambiente.is_empty()
+            && self.threads.get(id).is_some_and(|t| t.turnos.is_empty())
+        {
+            self.atualizar_nova_thread();
+            return;
+        }
+        let ultimo = self.threads.get(id).and_then(|t| t.turnos.last());
+        self.modelo = ultimo.and_then(|t| t.modelo.clone()).unwrap_or_default();
+        self.esforco = ultimo.and_then(|t| t.esforco);
+        if let Some(t) = self.threads.get_mut(id)
+            && let Some(turno) = t.turnos.last()
+        {
+            t.agente = turno.agente;
+        }
     }
 
     /// Seleciona uma **Thread** existente como ativa.
     pub fn selecionar_thread(&mut self, thread: &ThreadId) -> bool {
         if self.threads.contains_key(thread) {
             self.registrar_selecao_historico(thread);
-            self.thread_ativa = Some(thread.clone());
+            self.ativar_existente(thread);
             true
         } else {
             false
@@ -698,7 +916,7 @@ impl EstadoApp {
             .find(|&i| self.thread_navegavel(&self.historico_navegacao[i]))?;
         self.indice_historico = Some(destino);
         let id = self.historico_navegacao[destino].clone();
-        self.thread_ativa = Some(id.clone());
+        self.ativar_existente(&id);
         Some(id)
     }
 
@@ -709,7 +927,7 @@ impl EstadoApp {
             .find(|&i| self.thread_navegavel(&self.historico_navegacao[i]))?;
         self.indice_historico = Some(destino);
         let id = self.historico_navegacao[destino].clone();
-        self.thread_ativa = Some(id.clone());
+        self.ativar_existente(&id);
         Some(id)
     }
 
@@ -790,7 +1008,7 @@ impl EstadoApp {
         };
         let escolhido = visiveis[proximo_idx].clone();
         self.registrar_selecao_historico(&escolhido);
-        self.thread_ativa = Some(escolhido.clone());
+        self.ativar_existente(&escolhido);
         Some(escolhido)
     }
 
@@ -858,7 +1076,8 @@ impl EstadoApp {
             .filter(|t| {
                 (!t.concluida_na_barra || t.total_aprovacoes_pendentes() > 0)
                     && !t.esta_adiada(agora_s)
-                    && t.situacao() != SituacaoThread::EmAndamento
+                    && (!self.dispositivo.trabalhando
+                        || t.situacao() != SituacaoThread::EmAndamento)
                     && self.thread_passa_filtros(t, &consulta)
             })
             .collect();
@@ -873,6 +1092,9 @@ impl EstadoApp {
     /// **Threads** atualmente em execução (seção `Trabalhando`).
     #[must_use]
     pub fn threads_trabalhando(&self) -> Vec<&EstadoThread> {
+        if !self.dispositivo.trabalhando {
+            return Vec::new();
+        }
         let consulta = self.busca.trim().to_lowercase();
         let mut lista: Vec<&EstadoThread> = self
             .ordem_threads
@@ -1061,20 +1283,39 @@ impl EstadoApp {
     fn ultimo_turno(&mut self, id: &ThreadId) -> Option<&mut TurnoUi> {
         self.threads.get_mut(id)?.turnos.last_mut()
     }
-    fn iniciar_turno(&mut self, id: &ThreadId, dados: Option<(agi_protocolo::Destino, String)>) {
+    fn iniciar_turno(
+        &mut self,
+        id: &ThreadId,
+        dados: Option<(agi_protocolo::Destino, String)>,
+        modelo: Option<String>,
+        inicio_unix_s: Option<u64>,
+        esforco: Option<agi_protocolo::Esforco>,
+    ) {
         if let Some(pasta) = dados.as_ref().and_then(|(d, _)| d.pasta.clone()) {
             let projeto = self.incluir_pasta(pasta);
             self.associar_thread_projeto(id, projeto);
         }
         if let Some(t) = self.threads.get_mut(id) {
-            t.atribuir_envio();
+            let anexos = t.atribuir_envio();
             let local = t.pedidos_aguardando_inicio.pop_front();
             let agente = dados.as_ref().and_then(|(d, _)| d.agente);
             if dados.is_some() {
                 t.agente = agente;
+                if self.thread_ativa.as_ref() == Some(id) {
+                    self.alternativa_ativa = None;
+                    self.modelo = modelo.clone().unwrap_or_default();
+                    self.esforco = esforco;
+                }
             }
             t.turno_iniciado_unix_s = Some(agora_unix_s());
             t.turnos.push(TurnoUi {
+                anexos,
+                esforco,
+                destino: dados.as_ref().map(|(d, _)| d.clone()),
+                inicio_unix_s,
+                duracao_s: None,
+                renovacao: None,
+                modelo,
                 uso: None,
                 janela: None,
                 cache: None,
@@ -1105,7 +1346,7 @@ impl EstadoApp {
         let decisao_enviada = self
             .decisoes_em_voo
             .get(&aprovacao.0)
-            .map(|(_, cmd, dec)| (cmd.clone(), *dec));
+            .map(|(_, cmd, dec)| (cmd.clone(), dec.clone()));
         if let Some(t) = self.threads.get_mut(thread_id) {
             let turno = turno_ativo_ou_novo(t);
             turno.aprovacoes.push(AprovacaoUi {
@@ -1116,12 +1357,48 @@ impl EstadoApp {
             });
         }
     }
+    fn registrar_falha(&mut self, id: &ThreadId, motivo: String, limite_ate: Option<u64>) {
+        if let Some(t) = self.threads.get_mut(id) {
+            let turno = turno_ativo_ou_novo(t);
+            turno.estado = EstadoTurno::Falhou { motivo };
+            turno.renovacao = limite_ate
+                .and_then(|ate| {
+                    let hora = jiff::Timestamp::from_second(ate.try_into().ok()?)
+                        .ok()?
+                        .to_zoned_datetime(jiff::tz::TimeZone::system());
+                    Some((
+                        ate,
+                        format!("Renova em {}", hora.strftime("%d/%m às %H:%M")),
+                    ))
+                })
+                .or_else(|| {
+                    turno
+                        .limite()
+                        .and_then(|m| renovacao(m, turno.inicio_unix_s?))
+                });
+            t.turno_iniciado_unix_s = None;
+            t.fila_pausada = !t.fila.is_empty();
+        }
+    }
+
     fn aplicar_corpo_evento(&mut self, thread_id: ThreadId, corpo: CorpoEvento) {
         match corpo {
-            CorpoEvento::TurnoNoProjeto { destino, pedido } => {
-                self.iniciar_turno(&thread_id, Some((destino, pedido)));
+            CorpoEvento::TurnoNoProjeto {
+                esforco,
+                inicio_unix_s,
+                destino,
+                pedido,
+                modelo,
+            } => {
+                self.iniciar_turno(
+                    &thread_id,
+                    Some((destino, pedido)),
+                    modelo,
+                    inicio_unix_s,
+                    esforco,
+                );
             }
-            CorpoEvento::TurnoIniciado => self.iniciar_turno(&thread_id, None),
+            CorpoEvento::TurnoIniciado => self.iniciar_turno(&thread_id, None, None, None, None),
             CorpoEvento::Uso {
                 entrada,
                 saida,
@@ -1184,7 +1461,9 @@ impl EstadoApp {
             }
             CorpoEvento::TurnoConcluido => {
                 if let Some(t) = self.threads.get_mut(&thread_id) {
+                    let duracao = t.duracao_local();
                     let turno = turno_ativo_ou_novo(t);
+                    turno.duracao_s = duracao;
                     turno.estado = EstadoTurno::Concluido;
                     t.turno_iniciado_unix_s = None;
                 }
@@ -1197,13 +1476,8 @@ impl EstadoApp {
                     t.fila_pausada = !t.fila.is_empty();
                 }
             }
-            CorpoEvento::TurnoFalhou { motivo } => {
-                if let Some(t) = self.threads.get_mut(&thread_id) {
-                    let turno = turno_ativo_ou_novo(t);
-                    turno.estado = EstadoTurno::Falhou { motivo };
-                    t.turno_iniciado_unix_s = None;
-                    t.fila_pausada = !t.fila.is_empty();
-                }
+            CorpoEvento::TurnoFalhou { motivo, limite_ate } => {
+                self.registrar_falha(&thread_id, motivo, limite_ate);
             }
         }
     }
@@ -1257,12 +1531,14 @@ impl EstadoApp {
             .and_then(|p| p.caminho.clone());
         let mut pedido = PedidoNaFila::novo(texto_limpo.to_owned(), modelo, esforco);
         pedido.anexos = anexos;
-        if pasta.is_some() || t.agente.is_some() {
+        if pasta.is_some() || t.agente.is_some() || !t.permissao.padrao() {
             pedido.destino = Some(agi_protocolo::Destino {
+                permissao: t.permissao,
                 pasta,
                 agente: t.agente,
             });
         }
+        t.retomar_em = None;
         t.fila.push_back(pedido);
         t.rascunho.clear();
         t.anexos.clear();
@@ -1291,6 +1567,7 @@ impl EstadoApp {
             // O Turno que começou era de outro cliente ou de uma retomada.
             if let Some(turno) = t.turnos.get_mut(turno) {
                 turno.pedido = None;
+                turno.anexos.clear();
             }
             c
         } else {
@@ -1305,7 +1582,16 @@ impl EstadoApp {
     }
 
     pub(crate) fn proximo_da_fila(&mut self, id: &ThreadId) -> Option<Comando> {
+        self.proximo_em(id, agora_unix_s())
+    }
+    fn proximo_em(&mut self, id: &ThreadId, agora: u64) -> Option<Comando> {
         let t = self.threads.get_mut(id)?;
+        if t.retomar_em.is_some_and(|quando| quando <= agora) {
+            t.retomar_em = None;
+            if let Some(pedido) = t.pedido_limitado() {
+                t.fila.push_back(pedido);
+            }
+        }
         if t.turno_em_andamento() || t.fila_pausada || !t.pedidos_aguardando_inicio.is_empty() {
             return None;
         }
@@ -1429,12 +1715,12 @@ impl EstadoApp {
             && let Some(aprov) = buscar_aprovacao_mut(t, aprovacao)
         {
             aprov.estado = EstadoAprovacao::Pendente {
-                decisao_enviada: Some((comando.clone(), decisao)),
+                decisao_enviada: Some((comando.clone(), decisao.clone())),
             };
         }
         self.decisoes_em_voo.insert(
             aprovacao.0.clone(),
-            (aprovacao.clone(), comando.clone(), decisao),
+            (aprovacao.clone(), comando.clone(), decisao.clone()),
         );
         Some(Comando::Decidir {
             comando,
@@ -1452,7 +1738,7 @@ impl EstadoApp {
             .map(|(aprovacao, comando, decisao)| Comando::Decidir {
                 comando: comando.clone(),
                 aprovacao: aprovacao.clone(),
-                decisao: *decisao,
+                decisao: decisao.clone(),
             })
             .collect()
     }
@@ -1550,10 +1836,17 @@ fn turno_ativo_ou_novo(thread: &mut EstadoThread) -> &mut TurnoUi {
         .last()
         .is_some_and(|t| matches!(t.estado, EstadoTurno::EmAndamento { .. }));
     if precisa_novo {
-        thread.atribuir_envio();
+        let anexos = thread.atribuir_envio();
         let pedido = thread.pedidos_aguardando_inicio.pop_front();
         let numero = thread.turnos.len() as u64 + 1;
         thread.turnos.push(TurnoUi {
+            anexos,
+            destino: None,
+            esforco: None,
+            inicio_unix_s: None,
+            duracao_s: None,
+            renovacao: None,
+            modelo: None,
             uso: None,
             janela: None,
             cache: None,
@@ -1611,6 +1904,56 @@ mod testes {
             thread: ThreadId(thread.into()),
             corpo,
         }
+    }
+
+    #[test]
+    fn retomada_do_haiku_respeita_fuso_e_reenvia_uma_vez() {
+        let mut app = EstadoApp::new();
+        let id = app.criar_thread_local(None);
+        let destino = agi_protocolo::Destino {
+            agente: Some(agi_protocolo::Agente::Claude),
+            ..Default::default()
+        };
+        let modelo = Some("haiku".to_string());
+        app.threads.get_mut(&id).unwrap().envio = Some(Comando::EnviarNoProjeto {
+            comando: ComandoId("pedido".into()),
+            thread: id.clone(),
+            destino: destino.clone(),
+            texto: "lembrar".into(),
+            modelo: modelo.clone(),
+            esforco: Some(agi_protocolo::Esforco::Low),
+        });
+        app.aplicar_evento(ev(
+            1,
+            &id.0,
+            CorpoEvento::TurnoNoProjeto {
+                esforco: Some(agi_protocolo::Esforco::Low),
+                inicio_unix_s: Some(1_797_184_800),
+                destino,
+                modelo,
+                pedido: "lembrar".into(),
+            },
+        ));
+        app.aplicar_evento(ev(
+            2,
+            &id.0,
+            CorpoEvento::TurnoFalhou {
+                limite_ate: None,
+                motivo: "You've hit your weekly limit · resets 9am (America/Sao_Paulo)".into(),
+            },
+        ));
+        let ate = 1_797_249_600;
+        assert_eq!(
+            app.threads[&id].turnos[0].renovacao,
+            Some((ate, "Renova amanhã às 9:00".into()))
+        );
+        assert!(app.proximo_em(&id, ate).is_none());
+        app.threads.get_mut(&id).unwrap().retomar_em = Some(ate);
+        assert!(app.proximo_em(&id, ate - 1).is_none());
+        assert!(
+            matches!(app.proximo_em(&id,ate),Some(Comando::EnviarNoProjeto{modelo:Some(m),texto,esforco:Some(agi_protocolo::Esforco::Low),..}) if m=="haiku" && texto=="lembrar")
+        );
+        assert!(app.proximo_em(&id, ate + 1).is_none());
     }
 
     fn pend(id: &str, ferramenta: &str) -> CorpoEvento {
@@ -1791,6 +2134,7 @@ mod testes {
             3,
             "t2",
             CorpoEvento::TurnoFalhou {
+                limite_ate: None,
                 motivo: "erro no compilador".into(),
             },
         ));

@@ -23,6 +23,10 @@ use crate::tipos::{AtividadeDaemon, ResumoComunicacao};
 pub trait SondaDaemon: fmt::Debug + Send + Sync {
     /// Consulta um retrato atual da atividade do daemon; devolve `Ok(None)` se o
     /// daemon estiver parado (socket ausente ou recusando conexão).
+    ///
+    /// # Errors
+    ///
+    /// Falha se a consulta expirar ou ocorrer um erro de comunicação com o daemon em execução.
     fn atividade_atual(
         &self,
         timeout: Duration,
@@ -30,6 +34,10 @@ pub trait SondaDaemon: fmt::Debug + Send + Sync {
 
     /// Aguarda até o daemon ficar sem **Turnos** em andamento nem **Aprovações
     /// pendentes**, respeitando `cancelar` e `timeout` opcional.
+    ///
+    /// # Errors
+    ///
+    /// Falha se a espera for cancelada, o prazo expirar ou a consulta de atividade falhar.
     fn aguardar_ocioso(
         &self,
         cancelar: &AtomicBool,
@@ -38,6 +46,10 @@ pub trait SondaDaemon: fmt::Debug + Send + Sync {
     ) -> Result<(), ErroAtualizacao>;
 
     /// Verifica a comunicação real com o daemon pelo protocolo v1 até `timeout`.
+    ///
+    /// # Errors
+    ///
+    /// Falha se o daemon não responder corretamente pelo protocolo esperado dentro do prazo.
     fn verificar_comunicacao(
         &self,
         timeout: Duration,

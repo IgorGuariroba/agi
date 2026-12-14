@@ -149,7 +149,7 @@ pub struct Diario {
     indeterminado: Option<Sequencia>,
     /// `diario.jsonl` antigo com flock exclusivo, mantido enquanto o diário
     /// viver (só em [`Diario::abrir_importando`]).
-    _legado: Option<File>,
+    _legado: Option<crate::Trava>,
     /// Costura de teste: a próxima gravação persiste e mesmo assim devolve
     /// erro, como um `fsync` que falha depois de os quadros irem para o WAL.
     #[cfg(test)]
@@ -157,6 +157,8 @@ pub struct Diario {
     /// Costura de teste: toda leitura de eventos do banco falha.
     #[cfg(test)]
     pub(crate) falhar_leitura: bool,
+    #[cfg(test)]
+    pub(crate) ultima_leitura: std::cell::Cell<Option<std::thread::ThreadId>>,
 }
 
 pub use agi_protocolo::{EdicaoHarness, ErroValidacaoHarness, RegistroEdicaoHarness};
@@ -386,6 +388,10 @@ impl From<ErroDecisao> for ErroDiario {
 
 impl Diario {
     /// Acrescenta uma tentativa validada e devolve sua ordem persistida.
+    ///
+    /// # Errors
+    ///
+    /// Falha se a edição for inválida ou não puder ser gravada no banco.
     pub fn registrar_edicao_harness(
         &mut self,
         registro: &EdicaoHarness,
@@ -404,6 +410,10 @@ impl Diario {
     /// Lê uma página do histórico em ordem persistida, depois da sequência
     /// `depois_de`. O `bool` diz se há mais. Sem `split`, só `evolve`: as
     /// observações `held-out` não podem orientar edições (ADR 0011).
+    ///
+    /// # Errors
+    ///
+    /// Falha se os filtros forem inválidos ou se a consulta ao banco falhar.
     pub fn edicoes_harness(
         &self,
         problema_id: Option<&str>,
@@ -446,6 +456,10 @@ impl Diario {
     }
 
     /// Diário num SQLite só em memória (testes; nada sobrevive ao processo).
+    ///
+    /// # Errors
+    ///
+    /// Falha se o SQLite não conseguir criar ou inicializar o banco em memória.
     pub fn em_memoria() -> Result<Self, ErroDiario> {
         let banco = Connection::open_in_memory()?;
         Self::carregar(banco, None)
@@ -455,6 +469,10 @@ impl Diario {
     /// sequência e estado das aprovações. Falha com [`ErroDiario::EmUso`] se
     /// outra instância já o tem aberto, e com [`ErroDiario::Corrompido`] se
     /// um evento gravado for ilegível ou estiver fora de sequência.
+    ///
+    /// # Errors
+    ///
+    /// Falha ao abrir ou migrar o banco ou ao reconstruir o estado a partir dos eventos.
     pub fn abrir(caminho: &Path) -> Result<Self, ErroDiario> {
         Self::abrir_com(caminho, None)
     }
@@ -475,6 +493,10 @@ impl Diario {
     /// antigo toma esse flock antes de gravar e, sem ele, encerra sem gravar.
     /// Exige também a guarda de instância, que quem chama mantém até
     /// encerrar.
+    ///
+    /// # Errors
+    ///
+    /// Falha ao abrir o banco, importar o diário legado ou reconstruir o estado dos eventos.
     pub fn abrir_importando(
         caminho: &Path,
         legado: &Path,
@@ -530,7 +552,10 @@ impl Diario {
 
     /// Cria o esquema se o banco for novo, importa o diário antigo se o banco
     /// estiver vazio e reaplica os eventos gravados.
-    fn carregar(mut banco: Connection, mut legado: Option<File>) -> Result<Self, ErroDiario> {
+    fn carregar(
+        mut banco: Connection,
+        mut legado: Option<crate::Trava>,
+    ) -> Result<Self, ErroDiario> {
         let tx = banco.transaction_with_behavior(rusqlite::TransactionBehavior::Exclusive)?;
         if conferir_esquema(tx.pragma_query_value(None, "user_version", |r| r.get(0))?)? {
             tx.execute_batch(CRIAR_ESQUEMA)?;
@@ -547,7 +572,7 @@ impl Diario {
             )?;
             if !feita {
                 if vazio {
-                    importar_legado(&tx, legado)?;
+                    importar_legado(&tx, &mut legado.0)?;
                 }
                 // Na mesma transação: a conclusão vale mesmo sem linhas
                 // importadas (arquivo ausente, vazio ou só com cauda
@@ -570,6 +595,8 @@ impl Diario {
             falhar_apos_gravar: false,
             #[cfg(test)]
             falhar_leitura: false,
+            #[cfg(test)]
+            ultima_leitura: std::cell::Cell::new(None),
         };
         // Todas as linhas, inclusive `seq <= 0`, que o replay nunca lê.
         for evento in ler_todos(&diario.banco)? {
@@ -585,6 +612,10 @@ impl Diario {
     }
 
     /// Anexa um evento com a próxima sequência (a primeira é 1).
+    ///
+    /// # Errors
+    ///
+    /// Falha se o evento violar as regras de aprovação ou não puder ser gravado no diário.
     pub fn anexar(
         &mut self,
         thread: ThreadId,
@@ -681,7 +712,13 @@ impl Diario {
     /// memória ([`Diario::ultima`]). Uma linha que o `INSERT` persistiu mas
     /// que a gravação devolveu como [`ErroDiario::Indeterminado`] fica de fora
     /// até a reabertura reconciliar pelo banco.
+    ///
+    /// # Errors
+    ///
+    /// Falha se não for possível ler ou decodificar os eventos após a sequência indicada.
     pub fn desde(&self, seq: Sequencia) -> Result<Vec<Evento>, ErroDiario> {
+        #[cfg(test)]
+        self.ultima_leitura.set(Some(std::thread::current().id()));
         #[cfg(test)]
         if self.falhar_leitura {
             return Err(io::Error::other("leitura simulada falhou").into());
@@ -692,6 +729,11 @@ impl Diario {
 
     /// Registra a decisão de uma aprovação. Só a primeira vale (ADR 0010):
     /// as seguintes, com qualquer comando ou decisão, são [`Resultado::Repetida`].
+    ///
+    /// # Errors
+    ///
+    /// Falha se a aprovação for desconhecida ou estiver cancelada ou se a gravação da decisão
+    /// falhar.
     pub fn decidir(
         &mut self,
         comando: ComandoId,
@@ -746,6 +788,10 @@ impl Diario {
     /// anterior desse mesmo Provedor. Serve só para o `--resume`; o histórico
     /// continua nos eventos. Recusado com [`ErroDiario::Indeterminado`]
     /// enquanto o diário estiver travado por uma gravação indeterminada.
+    ///
+    /// # Errors
+    ///
+    /// Falha se o banco não puder salvar a sessão do provedor para a thread.
     pub fn guardar_sessao_cli(
         &mut self,
         thread: &ThreadId,
@@ -763,6 +809,10 @@ impl Diario {
 
     /// Guarda **Modelo** e **Esforço** do **Turno** que vai começar na Thread,
     /// substituindo os do anterior. Só a retomada os lê.
+    ///
+    /// # Errors
+    ///
+    /// Falha se o banco não puder gravar as opções do turno.
     pub fn guardar_opcoes_turno(
         &mut self,
         thread: &ThreadId,
@@ -779,6 +829,10 @@ impl Diario {
     }
 
     /// Opções do último Turno da Thread; padrão se nenhuma foi guardada.
+    ///
+    /// # Errors
+    ///
+    /// Falha ao consultar as opções no banco. Uma thread sem opções usa os valores padrão.
     pub fn opcoes_turno(&self, thread: &ThreadId) -> Result<OpcoesTurno, ErroDiario> {
         let linha: Option<(Option<String>, Option<String>)> = self
             .banco
@@ -790,13 +844,17 @@ impl Diario {
             .optional()?;
         let (modelo, esforco) = linha.unwrap_or_default();
         // Nível desconhecido (banco de versão mais nova) vira o padrão do Agente.
-        let esforco = [Esforco::Low, Esforco::Medium, Esforco::High]
+        let esforco = Esforco::TODOS
             .into_iter()
             .find(|e| Some(e.nome()) == esforco.as_deref());
         Ok(OpcoesTurno { modelo, esforco })
     }
 
     /// Id de sessão do CLI do Provedor guardado para a Thread, se houver.
+    ///
+    /// # Errors
+    ///
+    /// Falha ao consultar a sessão no banco. A ausência de sessão produz `Ok(None)`.
     pub fn sessao_cli(
         &self,
         thread: &ThreadId,
@@ -929,7 +987,7 @@ impl Diario {
 /// serializa threads do mesmo processo; fechar este descritor não afeta os
 /// locks POSIX do banco, que é outro inode. O arquivo não é removido
 /// (apagá-lo reabriria a corrida).
-fn travar_abertura(caminho: &Path) -> io::Result<File> {
+fn travar_abertura(caminho: &Path) -> io::Result<crate::Trava> {
     let mut nome = caminho.as_os_str().to_owned();
     nome.push(".abertura");
     let arquivo = OpenOptions::new()
@@ -939,7 +997,7 @@ fn travar_abertura(caminho: &Path) -> io::Result<File> {
         .mode(0o600)
         .open(Path::new(&nome))?;
     arquivo.lock()?;
-    Ok(arquivo)
+    Ok(crate::Trava(arquivo))
 }
 
 /// Abre o `diario.jsonl` antigo (criando-o vazio, com 0600, se faltar) e
@@ -947,7 +1005,7 @@ fn travar_abertura(caminho: &Path) -> io::Result<File> {
 /// de ler ou gravar: preso por outro processo é [`ErroDiario::EmUso`]. O
 /// arquivo precisa existir para o lock valer contra um daemon antigo que o
 /// criaria. Nunca é gravado nem truncado aqui.
-fn travar_legado(caminho: &Path) -> Result<File, ErroDiario> {
+fn travar_legado(caminho: &Path) -> Result<crate::Trava, ErroDiario> {
     // Abre só para leitura quando o arquivo existe: um legado 0400 precisa
     // travar mesmo assim. A criação com escrita vale só para o arquivo ausente
     // (que o `.abertura` serializa).
@@ -967,7 +1025,7 @@ fn travar_legado(caminho: &Path) -> Result<File, ErroDiario> {
         TryLockError::WouldBlock => ErroDiario::EmUso,
         TryLockError::Error(e) => ErroDiario::Io(e),
     })?;
-    Ok(arquivo)
+    Ok(crate::Trava(arquivo))
 }
 
 /// `true` se o banco é novo (`user_version` 0) e precisa do esquema;
@@ -1114,6 +1172,19 @@ mod testes {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn legado_libera_trava_mesmo_com_descritor_herdado() -> Result<(), ErroDiario> {
+        let dir = DirTemp::novo("herdado");
+        let caminho = dir.0.join("diario.jsonl");
+        let guarda = travar_legado(&caminho)?;
+        // try_clone compartilha a descrição de arquivo como um fork antes do exec.
+        let _herdado = guarda.0.try_clone()?;
+        assert!(matches!(travar_legado(&caminho), Err(ErroDiario::EmUso)));
+        drop(guarda);
+        let _reaberto = travar_legado(&caminho)?;
+        Ok(())
     }
 
     /// Falha de sincronização depois de o evento ir para o disco: o

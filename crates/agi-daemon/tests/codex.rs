@@ -1,6 +1,7 @@
 //! Testes determinísticos do adaptador Codex contra app-server JSON-RPC falso.
 #![expect(
     clippy::expect_used,
+    clippy::panic,
     reason = "auxiliares de teste fora de #[test]; falhar com mensagem é o desejado"
 )]
 
@@ -36,6 +37,7 @@ fn projeto(dir: &DirTemp) -> PathBuf {
 
 fn pedido(projeto: PathBuf, texto: &str, sessao: Option<&str>) -> PedidoTurno {
     PedidoTurno {
+        permissao: agi_protocolo::Permissao::Padrao,
         anexos: Vec::new(),
         projeto,
         texto: texto.into(),
@@ -113,12 +115,13 @@ with open({log:?}, "w") as f:
     assert_eq!(provedor.id(), ProvedorId("codex".into()));
     let mut turno = provedor
         .iniciar_turno(PedidoTurno {
+            permissao: agi_protocolo::Permissao::Edicao,
             anexos: vec![
                 agi_protocolo::Anexo::novo("imagem.png".into(), b"\x89PNG\r\n\x1a\n").expect("png"),
                 agi_protocolo::Anexo::novo("som.wav".into(), b"RIFF1234WAVE").expect("wav"),
             ],
             modelo: Some("modelo-teste".into()),
-            esforco: Some(agi_protocolo::Esforco::High),
+            esforco: Some(agi_protocolo::Esforco::XHigh),
             ..pedido(projeto.clone(), "olá", None)
         })
         .expect("inicia");
@@ -131,16 +134,29 @@ with open({log:?}, "w") as f:
     );
     let mensagens = jsonl(&log);
     assert!(mensagens.iter().any(|m| m["method"] == "thread/start"
+        && m["params"]["sandbox"] == "workspace-write"
+        && m["params"]["approvalPolicy"] == "on-request"
+        && m["params"]["approvalsReviewer"] == "user"
         && m["params"]["cwd"] == projeto.to_string_lossy().as_ref()));
     assert!(mensagens.iter().any(|m| m["method"] == "turn/start"
         && m["params"]["model"] == "modelo-teste"
-        && m["params"]["effort"] == "high"
+        && m["params"]["effort"] == "xhigh"
         && m["params"]["threadId"] == "thread-1"
         && m["params"]["input"][0]["text"] == "olá"
         && m["params"]["input"][1]
             == serde_json::json!({"type":"image","url":"data:image/png;base64,iVBORw0KGgo="})
         && m["params"]["input"][2]
             == serde_json::json!({"type":"audio","url":"data:audio/wav;base64,UklGRjEyMzRXQVZF"})));
+    let mut auto = provedor
+        .iniciar_turno(PedidoTurno {
+            permissao: agi_protocolo::Permissao::Auto,
+            ..pedido(projeto, "auto", None)
+        })
+        .expect("auto");
+    todos(&mut auto).await;
+    assert!(jsonl(&log).iter().any(|m| m["method"] == "thread/start"
+        && m["params"]["sandbox"] == "workspace-write"
+        && m["params"]["approvalsReviewer"] == "auto_review"));
 }
 
 #[tokio::test]
@@ -192,6 +208,11 @@ while True:
 async fn testar_decisao(tipo: &str, decisao: Decisao, esperado: &str) {
     let dir = DirTemp::novo();
     let respostas = dir.caminho("respostas.jsonl");
+    let metodo = if tipo == "requestUserInput" {
+        "item/tool/requestUserInput".to_owned()
+    } else {
+        format!("item/{tipo}/requestApproval")
+    };
     let script = app_server_falso(
         &dir,
         "codex-approval",
@@ -204,7 +225,7 @@ while True:
     if msg.get("method") == "thread/start": emit({{"id":msg["id"],"result":{{"thread":{{"id":"thread-a"}}}}}})
     elif msg.get("method") == "turn/start":
         emit({{"id":msg["id"],"result":{{"turn":{{"id":"t-a"}}}}}})
-        emit({{"id":"request-1","method":"item/{tipo}/requestApproval","params":{{"threadId":"thread-a","turnId":"t-a","itemId":"cmd-1","command":["echo","hi"],"cwd":"/tmp"}}}})
+        emit({{"id":"request-1","method":"{metodo}","params":{{"questions":[{{"id":"cor","question":"Cor?"}},{{"id":"ritmo","question":"Ritmo?"}}],"threadId":"thread-a","turnId":"t-a","itemId":"cmd-1","command":["echo","hi"],"cwd":"/tmp"}}}})
         answer = read()
         with open({respostas:?}, "w") as f: f.write(json.dumps(answer)+"\n")
         emit({{"method":"turn/completed","params":{{"threadId":"thread-a","turn":{{"id":"t-a","status":"completed"}}}}}})
@@ -245,7 +266,30 @@ while True:
     );
     let respostas = jsonl(&respostas);
     assert_eq!(respostas[0]["id"], "request-1");
-    assert_eq!(respostas[0]["result"]["decision"], esperado);
+    if tipo == "requestUserInput" {
+        assert_eq!(
+            respostas[0]["result"],
+            serde_json::json!({"answers":{"cor":{"answers":["Azul"]},"ritmo":{"answers":["Moderado"]}}})
+        );
+    } else {
+        assert_eq!(respostas[0]["result"]["decision"], esperado);
+    }
+}
+
+#[tokio::test]
+async fn responde_perguntas_por_id() {
+    testar_decisao(
+        "requestUserInput",
+        Decisao::Responder(
+            [
+                ("cor".into(), "Azul".into()),
+                ("ritmo".into(), "Moderado".into()),
+            ]
+            .into(),
+        ),
+        "",
+    )
+    .await;
 }
 
 #[tokio::test]
@@ -396,4 +440,30 @@ async fn rejeita_resposta_invalida_na_inicializacao() {
             Some(EventoProvedor::TurnoFalhou { .. })
         ));
     }
+}
+
+#[tokio::test]
+async fn cota_do_codex_informa_renovacao_da_janela_esgotada() {
+    let dir = DirTemp::novo();
+    let script=app_server_falso(&dir,"quota",&[HANDSHAKE,r#"
+while True:
+    msg=read()
+    if msg is None: break
+    if msg.get("method")=="thread/start":
+        emit({"id":msg["id"],"result":{"thread":{"id":"t"}}})
+    elif msg.get("method")=="turn/start":
+        emit({"id":msg["id"],"result":{"turn":{"id":"a"}}})
+        emit({"method":"account/rateLimits/updated","params":{"rateLimits":{"primary":{"usedPercent":100,"resetsAt":2000000000},"secondary":{"usedPercent":20,"resetsAt":2100000000}}}})
+        emit({"method":"turn/completed","params":{"threadId":"t","turn":{"id":"a","status":"failed","error":{"codexErrorInfo":"usageLimitExceeded"}}}})
+"#].concat());
+    let mut turno = Codex::new(script)
+        .iniciar_turno(pedido(projeto(&dir), "oi", None))
+        .expect("turno");
+    assert!(matches!(
+        todos(&mut turno).await.last(),
+        Some(EventoProvedor::LimiteAtingido {
+            ate: 2_000_000_000,
+            ..
+        })
+    ));
 }

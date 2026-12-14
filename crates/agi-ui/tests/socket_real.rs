@@ -427,3 +427,21 @@ fn conecta_apos_daemon_subir_e_resiste_a_linha_invalida_e_versao_incompativel() 
     assert!(inicio_drop.elapsed() < Duration::from_secs(1));
     servidor.join().expect("servidor simulado");
 }
+
+#[test]
+fn fechar_sessao_libera_callback_do_supervisor() {
+    let dir = DirTemp::novo();
+    for _ in 0..10 {
+        let dono = Arc::new(());
+        let observador = Arc::downgrade(&dono);
+        let transporte = TransporteSocket::conectar(
+            ConfigConexao::padrao(dir.caminho("ausente.sock")),
+            Arc::new(move || {
+                std::hint::black_box(&dono);
+            }),
+        );
+        assert!(observador.upgrade().is_some());
+        drop(transporte);
+        assert!(observador.upgrade().is_none());
+    }
+}

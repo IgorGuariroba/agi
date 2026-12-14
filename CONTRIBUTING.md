@@ -8,11 +8,13 @@ Em emergência, prefixe apenas o comando necessário com `AGI_HOOKS_EMERGENCIA=1
 
 ## Qualidade de código
 
+Para aplicar a formatação, rode `cargo fmt --all` e `cargo fmt --manifest-path fuzz/Cargo.toml`. O pacote `fuzz` fica fora do workspace. Acrescente `--check` a cada comando para verificar sem alterar arquivos.
+
 Lints do workspace (`[workspace.lints]` no `Cargo.toml`): `clippy::pedantic`, `unsafe_code` proibido, `unwrap`/`expect` só em testes. O CI trata todo aviso como erro.
 
 | Verificação | Local (hook) | CI |
 | --- | --- | --- |
-| Formatação (`cargo fmt`) | pre-commit | `rust` |
+| Rustfmt (workspace e `fuzz`) | pre-commit | `rust` |
 | Clippy + pedantic, `-D warnings` | pre-push | `rust` |
 | Testes (`cargo-nextest` + `cargo test --doc`) | pre-push (fallback `cargo test`) | `rust` |
 | Dependências não usadas (`cargo shear`) | pre-push | `qualidade` |
@@ -24,10 +26,29 @@ Lints do workspace (`[workspace.lints]` no `Cargo.toml`): `clippy::pedantic`, `u
 | Markdown (`markdownlint`) e links locais (`lychee --offline`) | — | `qualidade` |
 | Segurança dos workflows (`zizmor`) | — | `seguranca` |
 | Testes de mutação em módulos críticos (`cargo-mutants`, `.cargo/mutants.toml`) | — | semanal (`mutants.yml`) |
-| Fuzzing no parser do protocolo (`cargo-fuzz`, `fuzz/`) | — | PR do protocolo e semanal (`fuzz.yml`) |
+| Fuzzing no parser do protocolo (`cargo-fuzz`, `fuzz/`) | — | todo PR e semanal (`fuzz.yml`) |
+| Concorrência e reabertura do SQLite | `bash scripts/testar_concorrencia.sh` | `rust` |
+| Alocações por quadro e liberação de recursos | suíte de testes | `rust` |
+| Benchmarks Criterion | `python3 scripts/verificar_desempenho.py HEAD` | `desempenho` em todo PR |
 | Links externos (`lychee`) | — | semanal (`links.yml`) |
 | Segredos (`gitleaks`) | pre-commit | `seguranca` |
 | Vulnerabilidades, licenças, banidos (`cargo deny`) | — | `seguranca` |
+
+### Prevenção de regressões
+
+O [guia para agentes](AGENTS.md) descreve as regras de implementação. O Clippy verifica panics, clones, guardas síncronas atravessando `.await`, futures grandes e usos inadequados de mutexes. Os auxiliares de teste com falha intencional usam `#[expect]` com justificativa local.
+
+O teste `cargo test -p agi-daemon --test bloqueios` analisa chamadas diretas em funções e blocos assíncronos do daemon. Reconhece importações explícitas e distingue closures de `spawn_blocking`. A revisão humana cobre macros, tipos de receptores, chamadas indiretas e trabalho de CPU. A suíte de concorrência roda cinco vezes e para na primeira falha. O teste de memória compara quadros com 100 diffs recolhidos de 1 byte e 64 KiB, com margem de 512 KiB por quadro. Testes de referências fracas verificam o fim da assinatura do diário e do supervisor de conexão.
+
+Para executar os dois alvos de fuzzing, instale `rustup toolchain install nightly-2026-12-11 --profile minimal` e `cargo +nightly-2026-12-11 install --locked cargo-fuzz --version 0.13.2`. Rode `bash scripts/testar_fuzz.sh 30` para usar 30 segundos por alvo, como nos PRs.
+
+### Medições de desempenho
+
+Rode `cargo bench --locked -p agi-ui --bench desempenho` para medir serialização, leitura do protocolo, validação de anexo de 1 MiB, gravação em SQLite, replay de 1.000 eventos, entrega a 16 assinantes e quadros de 100, 1.000 e 10.000 turnos. A UI roda sem GPU e usa transporte em memória.
+
+Use `python3 scripts/verificar_desempenho.py origin/master` com a referência local desejada. O script extrai a base em um diretório temporário, sem alterar o checkout. O CI compara a base do PR e o resultado proposto na mesma máquina. Quando a base ainda não contém o benchmark, o CI exige a execução de todos os cenários e informa a medição inicial. Para comparar pelo script de CI local, defina `AGI_BASE_BENCH` (padrão `HEAD`).
+
+O teste falha quando o limite inferior do intervalo de confiança de 95% da mediana atual supera em mais de 25% o limite superior da base. O critério conservador reduz o efeito de oscilações do executor. Investigue a carga da máquina e o cenário antes de alterar o limite. Para tornar os resultados obrigatórios para merge, configure na proteção da branch os checks `rust`, `qualidade`, `seguranca`, `desempenho` e `fuzz`.
 
 ### E2E com Agentes reais
 

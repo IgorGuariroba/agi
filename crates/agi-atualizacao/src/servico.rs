@@ -19,12 +19,24 @@ pub trait ControladorServico: fmt::Debug + Send + Sync {
     }
 
     /// Informa se o serviço do daemon está ativo neste momento.
+    ///
+    /// # Errors
+    ///
+    /// Falha se não for possível consultar o estado do serviço.
     fn esta_ativo(&self) -> Result<bool, ErroAtualizacao>;
 
     /// Para o serviço do daemon com segurança e aguarda a saída do processo.
+    ///
+    /// # Errors
+    ///
+    /// Falha se não for possível parar o serviço ou confirmar a saída do daemon.
     fn parar(&self) -> Result<(), ErroAtualizacao>;
 
     /// Recarrega definições de unidade e (re)inicia o serviço do daemon.
+    ///
+    /// # Errors
+    ///
+    /// Falha se o gerenciador não conseguir recarregar as unidades ou iniciar o serviço.
     fn recarregar_e_iniciar(&self) -> Result<(), ErroAtualizacao>;
 }
 

@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
 
-use agi_protocolo::{AprovacaoId, Decisao};
+use agi_protocolo::{AprovacaoId, Decisao, Permissao};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, Command};
@@ -79,6 +79,7 @@ impl Provedor for Codex {
                 pedido,
                 seq: 0,
                 thread: None,
+                limite_ate: None,
                 turno: None,
                 pendentes: HashMap::new(),
                 interrompido: false,
@@ -91,6 +92,7 @@ impl Provedor for Codex {
 }
 
 struct Pendente {
+    pergunta: bool,
     rpc: Value,
     estado: Estado,
 }
@@ -109,6 +111,7 @@ struct Ator {
     pedido: PedidoTurno,
     seq: u64,
     thread: Option<String>,
+    limite_ate: Option<u64>,
     turno: Option<String>,
     pendentes: HashMap<AprovacaoId, Pendente>,
     interrompido: bool,
@@ -198,8 +201,19 @@ impl Ator {
             self.finish(false, "falha no initialized").await;
             return;
         }
+        let (approval, sandbox) = match self.pedido.permissao {
+            Permissao::Leitura => ("never", "read-only"),
+            Permissao::Edicao | Permissao::Auto => ("on-request", "workspace-write"),
+            Permissao::Padrao => ("untrusted", "read-only"),
+            Permissao::Total => ("never", "danger-full-access"),
+        };
         let mut params =
-            json!({"cwd":self.pedido.projeto,"approvalPolicy":"untrusted","sandbox":"read-only"});
+            json!({"cwd":self.pedido.projeto,"approvalPolicy":approval,"sandbox":sandbox});
+        params["approvalsReviewer"] = json!(if self.pedido.permissao == Permissao::Auto {
+            "auto_review"
+        } else {
+            "user"
+        });
         let method = if let Some(sessao) = &self.pedido.sessao {
             params["threadId"] = json!(sessao.0);
             "thread/resume"
@@ -299,6 +313,16 @@ impl Ator {
             return;
         };
         let p = &msg["params"];
+        if method == "account/rateLimits/updated" {
+            let limites = &p["rateLimits"];
+            self.limite_ate = ["primary", "secondary"]
+                .iter()
+                .map(|k| &limites[*k])
+                .filter(|janela| janela["usedPercent"].as_f64().is_some_and(|p| p >= 100.))
+                .filter_map(|janela| janela["resetsAt"].as_u64())
+                .max();
+            return;
+        }
         if !self.do_turno(p) {
             return;
         }
@@ -337,7 +361,13 @@ impl Ator {
                     .pointer("/turn/status")
                     .and_then(Value::as_str)
                     .unwrap_or("");
-                self.finish(status == "completed", status).await;
+                let erro = &p["turn"]["error"];
+                let motivo = if erro["codexErrorInfo"] == "usageLimitExceeded" {
+                    "Limite de uso do Codex atingido"
+                } else {
+                    erro["message"].as_str().unwrap_or(status)
+                };
+                self.finish(status == "completed", motivo).await;
                 self.done = true;
             }
             _ => {}
@@ -353,14 +383,26 @@ impl Ator {
                 == self.turno.as_deref()
     }
     async fn server_request(&mut self, id: Value, method: &str, params: Value) {
-        if self.interrompido || !self.do_turno(&params) || !rpc::eh_pedido_aprovacao(method) {
+        let pergunta = method == "item/tool/requestUserInput"
+            && params["questions"].as_array().is_some_and(|qs| {
+                !qs.is_empty()
+                    && qs.iter().all(|q| {
+                        q["id"].is_string() && q["question"].is_string() && q["isSecret"] != true
+                    })
+            });
+        if self.interrompido
+            || !self.do_turno(&params)
+            || !(pergunta || rpc::eh_pedido_aprovacao(method))
+        {
             let _ = self
                 .write(rpc::erro(id, -32601, "pedido não suportado"))
                 .await;
             return;
         }
         let approval = gerar_aprovacao_id(ID);
-        let (tool, input) = if method == "item/commandExecution/requestApproval" {
+        let (tool, input) = if pergunta {
+            ("requestUserInput", params)
+        } else if method == "item/commandExecution/requestApproval" {
             ("commandExecution", params)
         } else {
             ("fileChange", params)
@@ -368,6 +410,7 @@ impl Ator {
         self.pendentes.insert(
             approval.clone(),
             Pendente {
+                pergunta,
                 rpc: id,
                 estado: Estado::Pendente,
             },
@@ -399,10 +442,18 @@ impl Ator {
             return Err(ErroProvedor::AprovacaoCancelada);
         }
         let rpc = p.rpc.clone();
-        let accept = decision == Decisao::Aprovar;
-        self.write(rpc::resposta_aprovacao(rpc, accept))
-            .await
-            .map_err(ErroProvedor::Escrita)?;
+        let mensagem = if p.pergunta {
+            let mut answers = serde_json::Map::new();
+            if let Decisao::Responder(respostas) = decision {
+                for (id, texto) in respostas {
+                    answers.insert(id, json!({"answers":[texto]}));
+                }
+            }
+            rpc::resposta(rpc, json!({"answers":answers}))
+        } else {
+            rpc::resposta_aprovacao(rpc, decision == Decisao::Aprovar)
+        };
+        self.write(mensagem).await.map_err(ErroProvedor::Escrita)?;
         if let Some(p) = self.pendentes.get_mut(id) {
             p.estado = Estado::Decidida;
         }
@@ -441,6 +492,13 @@ impl Ator {
             EventoProvedor::TurnoInterrompido
         } else if success {
             EventoProvedor::TurnoConcluido
+        } else if let Some(ate) = self.limite_ate
+            && (reason == "Limite de uso do Codex atingido" || reason.contains("usage limit"))
+        {
+            EventoProvedor::LimiteAtingido {
+                motivo: reason.into(),
+                ate,
+            }
         } else {
             EventoProvedor::TurnoFalhou {
                 motivo: reason.into(),

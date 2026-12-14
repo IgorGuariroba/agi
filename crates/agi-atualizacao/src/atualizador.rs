@@ -52,11 +52,19 @@ pub struct Atualizador {
 
 impl Atualizador {
     /// Constrói o atualizador com dependências reais do ambiente XDG e systemd.
+    ///
+    /// # Errors
+    ///
+    /// Falha se os caminhos, a configuração ou a fonte de atualizações forem inválidos.
     pub fn padrao() -> Result<Self, ErroAtualizacao> {
         Self::com_sem_systemd(false)
     }
 
     /// Constrói o atualizador permitindo desativar chamadas ao `systemctl --user`.
+    ///
+    /// # Errors
+    ///
+    /// Falha se os caminhos, a configuração ou a fonte de atualizações forem inválidos.
     pub fn com_sem_systemd(sem_systemd: bool) -> Result<Self, ErroAtualizacao> {
         let caminhos = CaminhosInstalacao::do_ambiente()?;
         let cfg = carregar_configuracao_em(&caminhos)?;
@@ -119,11 +127,19 @@ impl Atualizador {
     }
 
     /// Lê a configuração persistida em `atualizacao.json` (ou o padrão se ausente).
+    ///
+    /// # Errors
+    ///
+    /// Falha se não for possível ler ou validar a configuração de atualização.
     pub fn carregar_configuracao(&self) -> Result<ConfiguracaoAtualizacao, ErroAtualizacao> {
         carregar_configuracao_em(&self.caminhos)
     }
 
     /// Atualiza e persiste o canal selecionado (`estavel` ou `alfa`).
+    ///
+    /// # Errors
+    ///
+    /// Falha se não for possível ler a configuração atual ou gravar o novo canal.
     pub fn definir_canal(&self, canal: Canal) -> Result<ConfiguracaoAtualizacao, ErroAtualizacao> {
         let mut cfg = ler_config_arquivo(&self.caminhos)?;
         cfg.canal = canal;
@@ -133,6 +149,10 @@ impl Atualizador {
     }
 
     /// Lê o registro da versão instalada, se já existir no estado do usuário.
+    ///
+    /// # Errors
+    ///
+    /// Falha se o registro existir, mas não puder ser lido ou decodificado.
     pub fn registro_instalado(&self) -> Result<Option<VersaoInstalada>, ErroAtualizacao> {
         let path = self.caminhos.arquivo_versao_instalada();
         if !path.exists() {
@@ -144,6 +164,10 @@ impl Atualizador {
     }
 
     /// Versão instalada efetiva (registro persistido ou versão embutida no binário).
+    ///
+    /// # Errors
+    ///
+    /// Propaga erros de leitura do registro instalado. Na ausência dele, usa a versão embutida.
     pub fn versao_atual(&self) -> Result<String, ErroAtualizacao> {
         if let Some(reg) = self.registro_instalado()? {
             return Ok(reg.versao);
@@ -152,6 +176,11 @@ impl Atualizador {
     }
 
     /// Carrega a atualização agendada aguardando conclusão de Turno, se houver.
+    ///
+    /// # Errors
+    ///
+    /// Falha se o arquivo de atualização pendente existir, mas não puder ser lido ou
+    /// decodificado.
     pub fn carregar_pendente(&self) -> Result<Option<AtualizacaoPendente>, ErroAtualizacao> {
         let path = self.caminhos.arquivo_pendente();
         if !path.exists() {
@@ -163,6 +192,11 @@ impl Atualizador {
     }
 
     /// Retorna o panorama local completo (versão, canal, pendente e atividade do daemon).
+    ///
+    /// # Errors
+    ///
+    /// Falha ao ler os registros locais, carregar a configuração ou consultar a atividade do
+    /// daemon.
     pub fn status(&self) -> Result<StatusInstalacao, ErroAtualizacao> {
         let registro = self.registro_instalado()?;
         let versao_atual = registro
@@ -183,6 +217,10 @@ impl Atualizador {
     }
 
     /// Consulta os releases do canal configurado e informa se há atualização disponível.
+    ///
+    /// # Errors
+    ///
+    /// Falha ao consultar o estado local, listar ou selecionar versões ou sondar o daemon.
     pub fn verificar(&self) -> Result<ResultadoVerificacao, ErroAtualizacao> {
         let cfg = self.carregar_configuracao()?;
         let versao_atual = self.versao_atual()?;
@@ -203,6 +241,11 @@ impl Atualizador {
     }
 
     /// Consulta a versão mais recente do canal, valida o pacote e aplica ou agenda conforme `politica`.
+    ///
+    /// # Errors
+    ///
+    /// Falha se não conseguir obter a trava, verificar, baixar, validar, agendar ou instalar a
+    /// atualização.
     pub fn atualizar(
         &self,
         politica: PoliticaExecucao,
@@ -248,10 +291,11 @@ impl Atualizador {
         let arquivo_sha = temp_dl.join(format!("{}.sha256", release.nome_pacote));
         self.fonte
             .baixar_arquivo(&release.url_checksum, &arquivo_sha, 4096)?;
-        self.fonte.baixar_arquivo(
+        self.fonte.baixar_com_progresso(
             &release.url_pacote,
             &arquivo_tar,
             LIMITE_PACOTE_DESCOMPRIMIDO_BYTES,
+            &mut |percentual| progresso(EtapaAtualizacao::ProgressoDownload { percentual }),
         )?;
 
         progresso(EtapaAtualizacao::VerificandoIntegridade {
@@ -271,6 +315,11 @@ impl Atualizador {
     }
 
     /// Valida um pacote `.tar.gz` local (com `.sha256` obrigatório) e aplica ou agenda conforme `politica`.
+    ///
+    /// # Errors
+    ///
+    /// Falha se não conseguir obter a trava, ler ou validar o pacote local, agendar ou concluir
+    /// a instalação.
     pub fn atualizar_de_pacote_local(
         &self,
         arquivo_pacote: &Path,
@@ -313,6 +362,11 @@ impl Atualizador {
     }
 
     /// Aplica imediatamente (ou conforme `politica`) a atualização preparada em `pendente.json`.
+    ///
+    /// # Errors
+    ///
+    /// Falha se não houver atualização pendente ou se a trava, a validação ou a aplicação
+    /// falhar.
     pub fn aplicar_pendente(
         &self,
         politica: PoliticaExecucao,
@@ -331,6 +385,11 @@ impl Atualizador {
 
     /// Aguarda o **Turno** ou **Aprovação pendente** em andamento terminar no socket
     /// do daemon e aplica a atualização preparada automaticamente assim que ficar ocioso.
+    ///
+    /// # Errors
+    ///
+    /// Falha se a espera for cancelada ou expirar, se a pendência desaparecer ou se houver erro
+    /// na consulta ao daemon, na trava, na validação ou na instalação.
     pub fn aguardar_e_aplicar_pendente(
         &self,
         cancelar: &AtomicBool,
@@ -379,6 +438,10 @@ impl Atualizador {
     }
 
     /// Cancela e limpa a atualização agendada em `pendente.json`, se existir.
+    ///
+    /// # Errors
+    ///
+    /// Falha se não conseguir obter a trava ou remover o registro da atualização pendente.
     pub fn cancelar_pendente(&self) -> Result<bool, ErroAtualizacao> {
         let _trava = self.adquirir_trava()?;
         let path = self.caminhos.arquivo_pendente();
@@ -511,33 +574,24 @@ impl Atualizador {
         preparado: PreparadoStaging,
         progresso: &mut dyn FnMut(EtapaAtualizacao),
     ) -> Result<ResultadoAtualizacao, ErroAtualizacao> {
-        if politica != PoliticaExecucao::ForcarAgora {
-            progresso(EtapaAtualizacao::VerificandoAtividadeDaemon);
-            if let Some(atividade) = self.sonda.atividade_atual(TIMEOUT_SONDA_CURTA)?
-                && atividade.ocupado()
-            {
-                return match politica {
-                    PoliticaExecucao::Agora => {
-                        let _ = fs::remove_dir_all(&preparado.pendente.dir_preparado);
-                        Err(ErroAtualizacao::DaemonOcupado(atividade))
-                    }
-                    PoliticaExecucao::QuandoTerminar => {
-                        let json = serde_json::to_vec_pretty(&preparado.pendente)?;
-                        gravar_arquivo_atomico(
-                            &self.caminhos.arquivo_pendente(),
-                            &json,
-                            0o600,
-                            0o700,
-                        )?;
-                        progresso(EtapaAtualizacao::Concluida);
-                        Ok(ResultadoAtualizacao::Agendada {
-                            pendente: preparado.pendente,
-                            atividade,
-                        })
-                    }
-                    PoliticaExecucao::ForcarAgora => unreachable!(),
-                };
+        if politica == PoliticaExecucao::ForcarAgora {
+            return self.aplicar_transacao(&preparado, progresso);
+        }
+        progresso(EtapaAtualizacao::VerificandoAtividadeDaemon);
+        if let Some(atividade) = self.sonda.atividade_atual(TIMEOUT_SONDA_CURTA)?
+            && atividade.ocupado()
+        {
+            if politica == PoliticaExecucao::Agora {
+                let _ = fs::remove_dir_all(&preparado.pendente.dir_preparado);
+                return Err(ErroAtualizacao::DaemonOcupado(atividade));
             }
+            let json = serde_json::to_vec_pretty(&preparado.pendente)?;
+            gravar_arquivo_atomico(&self.caminhos.arquivo_pendente(), &json, 0o600, 0o700)?;
+            progresso(EtapaAtualizacao::Concluida);
+            return Ok(ResultadoAtualizacao::Agendada {
+                pendente: preparado.pendente,
+                atividade,
+            });
         }
 
         self.aplicar_transacao(&preparado, progresso)

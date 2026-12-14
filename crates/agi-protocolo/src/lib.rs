@@ -70,6 +70,10 @@ fn split_harness_valido(split: &str) -> bool {
 }
 
 /// Valida os filtros opcionais de consulta do histórico de edições de harness.
+///
+/// # Errors
+///
+/// Falha se `problema_id` estiver presente e vazio ou se `split` for inválido.
 pub fn validar_filtro_harness(
     problema_id: Option<&str>,
     split: Option<&str>,
@@ -91,6 +95,11 @@ pub fn validar_filtro_harness(
 
 impl EdicaoHarness {
     /// Valida os limites do schema JSON e a data civil em UTC.
+    ///
+    /// # Errors
+    ///
+    /// Falha se um campo obrigatório estiver vazio ou se a decisão, o `split` ou a data UTC
+    /// forem inválidos.
     pub fn validar(&self) -> Result<(), ErroValidacaoHarness> {
         for (nome, valor) in [
             ("problema_id", &self.problema_id),
@@ -226,6 +235,10 @@ struct EnvelopeEntrada<T> {
 ///
 /// Devolve `Result` porque o serde não prova em tipo que a serialização é
 /// infalível; quem chama decide o que fazer em vez de o protocolo entrar em pânico.
+///
+/// # Errors
+///
+/// Falha se a mensagem não puder ser serializada em JSON.
 pub fn codificar<T: Mensagem>(mensagem: &T) -> Result<String, ErroProtocolo> {
     let envelope = EnvelopeSaida {
         v: VERSAO,
@@ -238,6 +251,10 @@ pub fn codificar<T: Mensagem>(mensagem: &T) -> Result<String, ErroProtocolo> {
 
 /// Decodifica uma linha. A versão é conferida antes do conteúdo, então uma
 /// linha de outra versão é recusada mesmo que `dados` tenha outro formato.
+///
+/// # Errors
+///
+/// Falha se a versão for incompatível ou se o JSON não representar a mensagem esperada.
 pub fn decodificar<T: Mensagem>(linha: &str) -> Result<T, ErroProtocolo> {
     let Cabecalho { v } = serde_json::from_str(linha)?;
     if v != VERSAO {
@@ -294,21 +311,38 @@ pub struct AprovacaoId(pub String);
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ComandoId(pub String);
 
-/// Níveis de esforço comuns aos dois provedores.
+/// Níveis de esforço anunciados pelos provedores.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Esforco {
     Low,
     Medium,
     High,
+    XHigh,
+    Max,
+    Ultra,
+    Persistent,
 }
 impl Esforco {
+    pub const TODOS: [Self; 7] = [
+        Self::Low,
+        Self::Medium,
+        Self::High,
+        Self::XHigh,
+        Self::Max,
+        Self::Ultra,
+        Self::Persistent,
+    ];
     #[must_use]
     pub const fn nome(self) -> &'static str {
         match self {
             Self::Low => "low",
             Self::Medium => "medium",
             Self::High => "high",
+            Self::XHigh => "xhigh",
+            Self::Max => "max",
+            Self::Ultra => "ultra",
+            Self::Persistent => "persistent",
         }
     }
 }
@@ -320,8 +354,27 @@ pub enum Agente {
     Codex,
 }
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Permissao {
+    Leitura,
+    Edicao,
+    #[default]
+    Padrao,
+    Auto,
+    Total,
+}
+impl Permissao {
+    #[must_use]
+    pub fn padrao(&self) -> bool {
+        *self == Self::Padrao
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Destino {
+    #[serde(default, skip_serializing_if = "Permissao::padrao")]
+    pub permissao: Permissao,
     pub pasta: Option<std::path::PathBuf>,
     pub agente: Option<Agente>,
 }
@@ -394,11 +447,12 @@ pub enum Comando {
     },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Decisao {
     Aprovar,
     Recusar,
+    Responder(std::collections::BTreeMap<String, String>),
 }
 
 /// daemon → UI. Sempre persistido antes de publicado.
@@ -415,6 +469,12 @@ pub struct Evento {
 pub enum CorpoEvento {
     TurnoIniciado,
     TurnoNoProjeto {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        esforco: Option<Esforco>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        inicio_unix_s: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        modelo: Option<String>,
         destino: Destino,
         pedido: String,
     },
@@ -450,6 +510,8 @@ pub enum CorpoEvento {
     TurnoConcluido,
     TurnoInterrompido,
     TurnoFalhou {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        limite_ate: Option<u64>,
         motivo: String,
     },
 }

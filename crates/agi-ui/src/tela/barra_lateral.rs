@@ -8,6 +8,7 @@
 //! - Prateleiras recolhíveis ancoradas na base (`Trabalhando`, `Adiadas` e `Concluídas`)
 //! - Rodapé fixo com atalhos para Configurações, Mudanças no Projeto, Filtros, Uso e Atualizações
 
+use crate::dispositivo::Ordem;
 use std::path::PathBuf;
 
 use agi_protocolo::{Agente, ThreadId};
@@ -36,6 +37,7 @@ pub(super) enum AcaoBarra {
     AlternarAmbiente,
     AbrirAtualizacoes,
     Reconectar,
+    AdicionarProjeto,
     ProjetoAberto,
 }
 
@@ -67,7 +69,7 @@ impl Default for PrateleirasAbertas {
 #[derive(Debug)]
 pub(super) struct BarraLateral {
     popover: Option<PopoverBarra>,
-    mostrar_adicionar_projeto: bool,
+    focar_busca_projetos: bool,
     busca_projetos: String,
     caminho_novo_projeto: String,
     prateleiras: PrateleirasAbertas,
@@ -77,13 +79,14 @@ pub(super) struct BarraLateral {
     ancora_projetos: Option<Rect>,
     ancora_filtros: Option<Rect>,
     ancora_uso: Option<Rect>,
+    pub(super) indicador: super::atualizacoes::Indicador,
 }
 
 impl Default for BarraLateral {
     fn default() -> Self {
         Self {
             popover: None,
-            mostrar_adicionar_projeto: false,
+            focar_busca_projetos: false,
             busca_projetos: String::new(),
             caminho_novo_projeto: String::new(),
             prateleiras: PrateleirasAbertas::default(),
@@ -93,19 +96,27 @@ impl Default for BarraLateral {
             ancora_projetos: None,
             ancora_filtros: None,
             ancora_uso: None,
+            indicador: super::atualizacoes::Indicador::default(),
         }
     }
 }
 
 #[derive(Clone)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "Propriedades independentes do cartão e da preferência de confirmação."
+)]
 struct ResumoCartao {
+    confirmar_arquivo: bool,
     id: ThreadId,
     projeto_id: ProjetoId,
     projeto_curto: String,
     projeto_caminho: Option<PathBuf>,
     titulo: String,
     situacao: SituacaoThread,
+    limitada: bool,
     pendentes: usize,
+    pergunta: bool,
     agente: Option<Agente>,
     ultima_atividade_unix_s: u64,
     turno_iniciado_unix_s: Option<u64>,
@@ -130,6 +141,9 @@ struct PreviaCartao {
 }
 
 impl BarraLateral {
+    pub(super) fn alternar_uso(&mut self) {
+        self.alternar_popover(PopoverBarra::Uso);
+    }
     fn alternar_popover(&mut self, alvo: PopoverBarra) {
         self.popover = if self.popover == Some(alvo) {
             None
@@ -161,7 +175,7 @@ impl BarraLateral {
         );
 
         let resp_painel = egui::SidePanel::left("barra_lateral")
-            .default_width(256.0)
+            .default_width(248.0)
             .min_width(220.0)
             .max_width(largura_max)
             .show_separator_line(false)
@@ -182,7 +196,7 @@ impl BarraLateral {
 
                 egui::TopBottomPanel::bottom("rodape_barra_lateral")
                     .show_separator_line(false)
-                    .exact_height(42.0)
+                    .exact_height(46.0)
                     .frame(egui::Frame::NONE.inner_margin(Margin::symmetric(8, 4)))
                     .show_inside(ui, |ui| {
                         self.desenhar_rodape(ui, estado, ambiente_aberto, &mut acoes);
@@ -220,6 +234,7 @@ impl BarraLateral {
 
         let x_borda_direita = resp_painel.response.rect.right();
         if let Some(previa) = previa_hover
+            && estado.dispositivo.previa
             && self.popover.is_none()
             && self.renomeando.is_none()
             && !egui::Popup::is_any_open(ctx)
@@ -250,22 +265,27 @@ impl BarraLateral {
         acoes: &mut Vec<AcaoBarra>,
     ) {
         egui::Frame::NONE
-            .inner_margin(Margin::symmetric(10, 4))
+            .inner_margin(Margin {left:15,right:8,top:4,bottom:4})
             .show(ui, |ui| {
                 ui.allocate_ui_with_layout(
                     Vec2::new(ui.available_width(), 28.0),
                     egui::Layout::left_to_right(egui::Align::Center),
                     |ui| {
-                        ui.spacing_mut().item_spacing.x = 4.0;
+                        ui.spacing_mut().item_spacing.x = 0.;
                         Icone::Busca.mostrar(ui);
+                        ui.add_space(5.);
 
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let resp_nova = Icone::Nova
-                                .controle(ui, "Nova conversa", true, false)
+                            let resp_nova = ui.add(egui::Button::image(Icone::Nova.imagem(16.))
+                                .image_tint_follows_text_color(true)
+                                .frame_when_inactive(false)
+                                .min_size(Vec2::splat(28.)))
                                 .on_hover_text(format!(
-                                    "Nova Thread ({})\nShift+clique: nova Thread no projeto atual",
-                                    atalhos.combinacao(AcaoAtalho::NovaThread)
+                                    "Nova thread ({})\nNova thread no projeto atual:\nShift+clique ({})",
+                                    atalhos.combinacao(AcaoAtalho::NovaAlternativa),
+                                    atalhos.combinacao(AcaoAtalho::NovaLocal)
                                 ));
+                            visual::rotulo(&resp_nova, "Nova conversa");
                             if resp_nova.clicked() {
                                 let shift = ui.input(|i| i.modifiers.shift);
                                 acoes.push(AcaoBarra::NovaThread {
@@ -274,11 +294,7 @@ impl BarraLateral {
                             }
 
                             let proj_aberto = self.popover == Some(PopoverBarra::Projetos);
-                            let icone_proj = if proj_aberto {
-                                Icone::Pasta
-                            } else {
-                                Icone::PastaFechada
-                            };
+                            let icone_proj = Icone::PastaFechada;
                             let resp_proj = icone_proj.controle(
                                 ui,
                                 "Projetos",
@@ -288,6 +304,10 @@ impl BarraLateral {
                             self.ancora_projetos = Some(resp_proj.rect);
                             if resp_proj.clicked() {
                                 self.alternar_popover(PopoverBarra::Projetos);
+                                if self.popover.is_some() {
+                                    self.busca_projetos.clear();
+                                    self.focar_busca_projetos = true;
+                                }
                             }
 
                             if !estado.busca.is_empty()
@@ -301,6 +321,7 @@ impl BarraLateral {
                                 egui::TextEdit::singleline(&mut estado.busca)
                                     .id_salt("busca_threads")
                                     .frame(false)
+                                    .font(egui::FontId::monospace(14.))
                                     .hint_text("Pesquisar")
                                     .desired_width(largura),
                             );
@@ -327,6 +348,15 @@ impl BarraLateral {
         let cartoes: Vec<ResumoCartao> = estado
             .threads_entrada(agora_s)
             .into_iter()
+            .filter(|t| {
+                t.ultima_atividade_seq.0 != 0
+                    || t.titulo.is_some()
+                    || !t.turnos.is_empty()
+                    || !t.rascunho.is_empty()
+                    || !t.anexos.is_empty()
+                    || !t.fila.is_empty()
+                    || t.envio.is_some()
+            })
             .map(|t| montar_resumo(estado, t, agora_s))
             .collect();
         let ativa = estado.thread_ativa.as_ref();
@@ -341,7 +371,13 @@ impl BarraLateral {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 if cartoes.is_empty() {
-                    if tem_filtro && sem_prateleiras && !estado.threads.is_empty() {
+                    if tem_filtro
+                        && sem_prateleiras
+                        && estado
+                            .threads
+                            .values()
+                            .any(|t| t.ultima_atividade_seq.0 != 0 || t.titulo.is_some())
+                    {
                         ui.add_space(12.0);
                         ui.horizontal(|ui| {
                             ui.add_space(6.0);
@@ -620,49 +656,49 @@ impl BarraLateral {
         acoes: &mut Vec<AcaoBarra>,
     ) {
         ui.horizontal_centered(|ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
+            ui.spacing_mut().item_spacing.x = 10.0;
 
             if Icone::Configuracao
-                .controle(ui, "Atalhos", true, false)
+                .controle(ui, "Configurações", true, false)
                 .on_hover_text("Configurações e atalhos")
                 .clicked()
             {
                 acoes.push(AcaoBarra::AbrirConfiguracoes);
             }
 
-            if Icone::PullRequest
-                .controle(ui, "Mudanças no Projeto", true, ambiente_aberto)
-                .clicked()
+            if estado.dispositivo.navegacao[0]
+                && Icone::PullRequest
+                    .controle(ui, "Mudanças no Projeto", true, ambiente_aberto)
+                    .clicked()
             {
                 acoes.push(AcaoBarra::AlternarAmbiente);
             }
 
-            let filtro_ativo = estado.filtro_estado != FiltroEstado::Todas
-                || estado.contar_por_filtro(FiltroEstado::AguardandoAprovacao) > 0;
-            let resp_filtros = Icone::CirculoPonto.controle(
-                ui,
-                "Filtros de estado",
-                true,
-                self.popover == Some(PopoverBarra::Filtros) || filtro_ativo,
-            );
-            self.ancora_filtros = Some(resp_filtros.rect);
-            if resp_filtros.clicked() {
-                self.alternar_popover(PopoverBarra::Filtros);
+            if estado.dispositivo.navegacao[1] {
+                let filtro_ativo = estado.filtro_estado != FiltroEstado::Todas
+                    || estado.contar_por_filtro(FiltroEstado::AguardandoAprovacao) > 0;
+                let resp_filtros = Icone::CirculoPonto.controle(
+                    ui,
+                    "Filtros de estado",
+                    true,
+                    self.popover == Some(PopoverBarra::Filtros) || filtro_ativo,
+                );
+                self.ancora_filtros = Some(resp_filtros.rect);
+                if resp_filtros.clicked() {
+                    self.alternar_popover(PopoverBarra::Filtros);
+                }
             }
-
-            let resp_uso =
-                Icone::Uso.controle(ui, "Uso", true, self.popover == Some(PopoverBarra::Uso));
-            self.ancora_uso = Some(resp_uso.rect);
-            if resp_uso.clicked() {
-                self.alternar_popover(PopoverBarra::Uso);
+            if estado.dispositivo.navegacao[2] {
+                let resp_uso =
+                    Icone::Uso.controle(ui, "Uso", true, self.popover == Some(PopoverBarra::Uso));
+                self.ancora_uso = Some(resp_uso.rect);
+                if resp_uso.clicked() {
+                    self.alternar_popover(PopoverBarra::Uso);
+                }
             }
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if Icone::Atualizar
-                    .controle(ui, "Atualizações", true, false)
-                    .on_hover_text("Verificar atualizações")
-                    .clicked()
-                {
+                if self.indicador.botao(ui) {
                     acoes.push(AcaoBarra::AbrirAtualizacoes);
                 }
             });
@@ -759,9 +795,9 @@ impl BarraLateral {
         let pos = Pos2::new(
             ancora
                 .left()
-                .min(ctx.content_rect().width() - 270.0)
+                .min(ctx.content_rect().width() - 296.0)
                 .max(8.0),
-            ancora.bottom() + 6.0,
+            ancora.bottom() + 4.0,
         );
         let mut fechar = false;
 
@@ -770,13 +806,16 @@ impl BarraLateral {
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
                 egui::Frame::popup(ui.style())
-                    .fill(ui.visuals().window_fill)
-                    .stroke(ui.visuals().window_stroke)
-                    .corner_radius(CornerRadius::same(9))
-                    .inner_margin(Margin::same(8))
+                    .fill(ui.visuals().panel_fill)
+                    .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
+                    .corner_radius(CornerRadius::same(6))
+                    .inner_margin(Margin::same(6))
                     .show(ui, |ui| {
-                        ui.set_width(248.0);
-                        ui.spacing_mut().item_spacing.y = 4.0;
+                        ui.set_width(274.0);
+                        ui.style_mut()
+                            .text_styles
+                            .insert(egui::TextStyle::Button, egui::FontId::monospace(14.));
+                        ui.spacing_mut().item_spacing.y = 0.0;
                         fechar = self.conteudo_popover_projetos(ui, estado, acoes);
                     });
             });
@@ -794,30 +833,40 @@ impl BarraLateral {
     ) -> bool {
         let mut fechar = false;
         ui.horizontal(|ui| {
+            ui.set_height(36.);
+            ui.add_space(5.);
+            ui.spacing_mut().item_spacing.x = 2.;
             Icone::Busca.mostrar(ui);
             let resp_busca = ui.add(
                 egui::TextEdit::singleline(&mut self.busca_projetos)
-                    .id_salt("busca_projetos_popover")
+                    .id(egui::Id::new("busca_projetos_popover"))
                     .frame(false)
-                    .hint_text("Pesquisar projetos…")
+                    .font(egui::FontId::monospace(14.))
+                    .hint_text("Pesquisar projetos...")
                     .desired_width(ui.available_width()),
             );
             visual::rotulo(&resp_busca, "Pesquisar projetos");
+            if self.focar_busca_projetos && !ui.is_sizing_pass() {
+                resp_busca.request_focus();
+                self.focar_busca_projetos = false;
+            }
         });
-        ui.separator();
+        let (linha, _) =
+            ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.), Sense::hover());
+        let linha = linha.shrink2(egui::vec2(6., 0.));
+        ui.painter()
+            .rect_filled(linha, 0., ui.visuals().hyperlink_color);
+        ui.add_space(4.);
 
         let resp_add = ui.add(
             egui::Button::image_and_text(Icone::PastaNova.imagem(15.0), "Adicionar projeto")
                 .image_tint_follows_text_color(true)
                 .frame_when_inactive(false)
-                .min_size(Vec2::new(ui.available_width(), 28.0)),
+                .min_size(Vec2::new(0., 32.0)),
         );
         if resp_add.clicked() {
-            self.mostrar_adicionar_projeto = !self.mostrar_adicionar_projeto;
-        }
-
-        if self.mostrar_adicionar_projeto {
-            fechar |= self.form_adicionar_projeto(ui, estado, acoes);
+            acoes.push(AcaoBarra::AdicionarProjeto);
+            return true;
         }
 
         if item_menu_projeto(
@@ -830,28 +879,73 @@ impl BarraLateral {
             fechar = true;
         }
 
+        if let Some(id) = self.lista_projetos(ui, estado) {
+            estado.filtro_projeto = Some(id);
+            fechar = true;
+        }
+        fechar
+    }
+
+    fn lista_projetos(&self, ui: &mut egui::Ui, estado: &EstadoApp) -> Option<ProjetoId> {
         let filtro = self.busca_projetos.trim().to_lowercase();
-        let projetos = estado.projetos.clone();
+        let mut escolha = None;
+        let local = ProjetoId::padrao();
+        let mut projetos: Vec<_> = estado.projetos.iter().collect();
+
+        match estado.dispositivo.ordem {
+            Ordem::Criacao => (),
+            Ordem::Manual => projetos.sort_by_key(|p| {
+                estado
+                    .dispositivo
+                    .manual
+                    .iter()
+                    .position(|v| *v == p.id.0)
+                    .unwrap_or(usize::MAX)
+            }),
+            Ordem::Recente => projetos.sort_by_key(|p| {
+                std::cmp::Reverse(
+                    estado
+                        .threads
+                        .values()
+                        .filter(|t| t.projeto == p.id)
+                        .map(|t| t.ultima_atividade_seq.0)
+                        .max()
+                        .unwrap_or(0),
+                )
+            }),
+        }
+        if estado.dispositivo.ordem != Ordem::Manual {
+            projetos.sort_by_key(|p| p.id == local);
+        }
         egui::ScrollArea::vertical()
             .id_salt("lista_projetos_popover")
-            .max_height(260.0)
+            .min_scrolled_height(248.)
+            .max_height(248.)
             .show(ui, |ui| {
-                for proj in &projetos {
-                    let curto = estado.nome_curto_projeto(&proj.id).to_owned();
+                let mut encontrou = false;
+                for proj in projetos {
+                    let curto = if proj.id == local {
+                        "Nenhum projeto"
+                    } else {
+                        estado.nome_curto_projeto(&proj.id)
+                    };
                     if !filtro.is_empty()
                         && !curto.to_lowercase().contains(&filtro)
                         && !proj.nome.to_lowercase().contains(&filtro)
                     {
                         continue;
                     }
+                    encontrou = true;
                     let selecionado = estado.filtro_projeto.as_ref() == Some(&proj.id);
-                    if item_menu_projeto(ui, Some(&curto), &curto, selecionado) {
-                        estado.filtro_projeto = (!selecionado).then(|| proj.id.clone());
-                        fechar = true;
+                    if item_menu_projeto(ui, Some(curto), curto, selecionado) {
+                        escolha = Some(proj.id.clone());
                     }
                 }
+                if !encontrou && !filtro.is_empty() {
+                    ui.weak("Nenhum projeto encontrado");
+                }
             });
-        fechar
+        escolha
     }
 
     pub(super) fn form_adicionar_projeto(
@@ -860,7 +954,26 @@ impl BarraLateral {
         estado: &mut EstadoApp,
         acoes: &mut Vec<AcaoBarra>,
     ) -> bool {
-        let mut abriu = false;
+        let Some(pasta) = self.escolher_pasta(ui, estado, "Abrir em nova Thread") else {
+            return false;
+        };
+        estado.abrir_projeto(pasta);
+        acoes.push(AcaoBarra::ProjetoAberto);
+        true
+    }
+    pub(super) fn escolher_pasta(
+        &mut self,
+        ui: &mut egui::Ui,
+        estado: &mut EstadoApp,
+        rotulo: &str,
+    ) -> Option<PathBuf> {
+        let mut escolha = None;
+        let inicio = estado.padroes(None).pasta;
+        let inicio = if inicio.is_empty() { "~/" } else { &inicio };
+        let home = std::env::var("HOME").unwrap_or_default();
+        let base = inicio
+            .strip_prefix("~/")
+            .map_or_else(|| PathBuf::from(inicio), |p| PathBuf::from(&home).join(p));
         egui::Frame::NONE
             .fill(ui.visuals().faint_bg_color)
             .corner_radius(CornerRadius::same(6))
@@ -868,25 +981,26 @@ impl BarraLateral {
             .show(ui, |ui| {
                 let campo = ui.add(
                     egui::TextEdit::singleline(&mut self.caminho_novo_projeto)
-                        .hint_text("/caminho/do/projeto")
+                        .hint_text(inicio)
                         .desired_width(ui.available_width()),
                 );
                 visual::rotulo(&campo, "Caminho do projeto");
                 let enter = campo.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                if ui.button("Abrir em nova Thread").clicked() || enter {
-                    match std::fs::canonicalize(&self.caminho_novo_projeto) {
+                if ui.button(rotulo).clicked() || enter {
+                    let caminho = self.caminho_novo_projeto.trim();
+                    let pasta = caminho
+                        .strip_prefix("~/")
+                        .map_or_else(|| base.join(caminho), |p| PathBuf::from(&home).join(p));
+                    match std::fs::canonicalize(pasta) {
                         Ok(pasta) if pasta.is_dir() => {
-                            estado.abrir_projeto(pasta);
+                            escolha = Some(pasta);
                             self.caminho_novo_projeto.clear();
-                            self.mostrar_adicionar_projeto = false;
-                            acoes.push(AcaoBarra::ProjetoAberto);
-                            abriu = true;
                         }
                         _ => estado.registrar_aviso("Escolha uma pasta existente."),
                     }
                 }
             });
-        abriu
+        escolha
     }
 
     fn desenhar_popover_filtros(
@@ -934,19 +1048,17 @@ impl BarraLateral {
                         }
                         ui.separator();
                         let (cor_dot, texto_conexao) = match &estado.conexao {
-                            EstadoConexao::Conectado => (
-                                Color32::from_rgb(80, 200, 140),
-                                format!("Daemon conectado · seq {}", estado.ultima_seq.0),
-                            ),
-                            EstadoConexao::Conectando => {
-                                (ui.visuals().warn_fg_color, "Conectando ao daemon…".into())
+                            EstadoConexao::Conectado => {
+                                (Color32::from_rgb(80, 200, 140), "Conectado")
                             }
-                            EstadoConexao::Reconectando { tentativa, .. } => (
-                                ui.visuals().warn_fg_color,
-                                format!("Reconectando (#{tentativa})…"),
-                            ),
+                            EstadoConexao::Conectando => {
+                                (ui.visuals().warn_fg_color, "Conectando…")
+                            }
+                            EstadoConexao::Reconectando { .. } => {
+                                (ui.visuals().warn_fg_color, "Reconectando…")
+                            }
                             EstadoConexao::ErroConfiguracao(_) => {
-                                (ui.visuals().error_fg_color, "Daemon indisponível".into())
+                                (ui.visuals().error_fg_color, "Sem conexão")
                             }
                         };
                         ui.horizontal(|ui| {
@@ -1117,7 +1229,7 @@ fn desenhar_cabecalho(
         .inner_margin(Margin::symmetric(8, 0))
         .show(ui, |ui| {
             ui.allocate_ui_with_layout(
-                Vec2::new(ui.available_width(), 42.0),
+                Vec2::new(ui.available_width(), 51.0),
                 egui::Layout::left_to_right(egui::Align::Center),
                 |ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
@@ -1304,13 +1416,24 @@ fn montar_resumo(estado: &EstadoApp, t: &EstadoThread, agora_s: u64) -> ResumoCa
         .find(|p| p.id == t.projeto)
         .and_then(|p| p.caminho.clone());
     ResumoCartao {
+        confirmar_arquivo: estado.dispositivo.confirmar_arquivo,
         id: t.id.clone(),
         projeto_id: t.projeto.clone(),
         projeto_curto: estado.nome_curto_projeto(&t.projeto).to_owned(),
         projeto_caminho,
         titulo: t.titulo_exibido(),
         situacao: t.situacao(),
+        limitada: t.turnos.last().is_some_and(|turno| {
+            turno.limite().is_some()
+                && turno
+                    .renovacao
+                    .as_ref()
+                    .is_none_or(|(ate, _)| *ate > agora_s)
+        }),
         pendentes: t.total_aprovacoes_pendentes(),
+        pergunta: t
+            .aprovacao_pendente_ativa()
+            .is_some_and(|a| a.ferramenta == "requestUserInput"),
         agente: t.agente,
         ultima_atividade_unix_s: t.ultima_atividade_unix_s,
         turno_iniciado_unix_s: t.turno_iniciado_unix_s,
@@ -1477,7 +1600,9 @@ fn desenhar_status_cartao(ui: &mut egui::Ui, cartao: &ResumoCartao, agora_s: u64
             desenhar_anel_trabalhando(ui, ui.visuals().hyperlink_color, agora_s);
         }
         SituacaoThread::AguardandoAprovacao => {
-            let texto = if cartao.pendentes > 1 {
+            let texto = if cartao.pergunta {
+                "Resposta".into()
+            } else if cartao.pendentes > 1 {
                 format!("Aprovação ({})", cartao.pendentes)
             } else {
                 "Aprovação".into()
@@ -1485,6 +1610,13 @@ fn desenhar_status_cartao(ui: &mut egui::Ui, cartao: &ResumoCartao, agora_s: u64
             ui.label(
                 RichText::new(texto)
                     .size(11.0)
+                    .color(ui.visuals().warn_fg_color),
+            );
+        }
+        SituacaoThread::Falhou if cartao.limitada => {
+            ui.label(
+                RichText::new("Limitada")
+                    .size(11.)
                     .color(ui.visuals().warn_fg_color),
             );
         }
@@ -1590,7 +1722,25 @@ fn menu_contexto_thread(
         }
     });
     ui.separator();
-    if ui.button("Arquivar").clicked() {
+    let chave = ui.make_persistent_id(("confirmar_arquivo", &cartao.id.0));
+    let confirmar = cartao.confirmar_arquivo
+        && ui
+            .data(|d| d.get_temp::<f64>(chave))
+            .is_some_and(|ate| ui.input(|i| i.time) < ate);
+    if ui
+        .button(if confirmar {
+            "Confirmar arquivamento"
+        } else {
+            "Arquivar"
+        })
+        .clicked()
+    {
+        if cartao.confirmar_arquivo && !confirmar {
+            let ate = ui.input(|i| i.time) + 5.;
+            ui.data_mut(|d| d.insert_temp(chave, ate));
+            return;
+        }
+        ui.data_mut(|d| d.remove::<f64>(chave));
         acoes.push(AcaoCartao::Arquivar(cartao.id.clone()));
         ui.close();
     }
@@ -1603,21 +1753,18 @@ fn item_menu_projeto(
     selecionado: bool,
 ) -> bool {
     let (rect, resp) =
-        ui.allocate_exact_size(Vec2::new(ui.available_width(), 28.0), Sense::click());
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), 32.0), Sense::click());
     resp.ctx.accesskit_node_builder(resp.id, |n| {
         n.set_role(egui::accesskit::Role::Button);
         n.set_label(rotulo);
     });
     if selecionado {
-        ui.painter().rect_filled(
-            rect,
-            CornerRadius::same(6),
-            ui.visuals().widgets.active.bg_fill,
-        );
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(2), ui.visuals().faint_bg_color);
     } else if resp.hovered() {
         ui.painter().rect_filled(
             rect,
-            CornerRadius::same(6),
+            CornerRadius::same(2),
             ui.visuals().widgets.hovered.bg_fill,
         );
     }
@@ -1626,8 +1773,11 @@ fn item_menu_projeto(
         |ui| {
             ui.horizontal_centered(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
-                if let Some(nome) = selo {
-                    desenhar_selo_projeto(ui, nome, 18.0, false);
+                let pos = ui.cursor().min;
+                if selo == Some("Nenhum projeto") {
+                    Icone::SemProjeto.mostrar(ui);
+                } else if let Some(nome) = selo {
+                    desenhar_selo_projeto(ui, nome, 16.0, false);
                 } else {
                     ui.add(
                         Icone::PastaFechada
@@ -1635,11 +1785,19 @@ fn item_menu_projeto(
                             .tint(ui.visuals().weak_text_color()),
                     );
                 }
-                ui.add(egui::Label::new(rotulo).truncate());
+                ui.add(egui::Label::new(RichText::new(rotulo).size(14.)).truncate());
                 if selecionado {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.add(Icone::Check.imagem(14.0).tint(ui.visuals().hyperlink_color));
-                    });
+                    let centro = Pos2::new(pos.x + 14., rect.center().y + 6.);
+                    ui.painter().circle(
+                        centro,
+                        6.,
+                        Color32::from_rgb(209, 154, 232),
+                        Stroke::new(1.5_f32, ui.visuals().panel_fill),
+                    );
+                    Icone::Check
+                        .imagem(10.)
+                        .tint(ui.visuals().panel_fill)
+                        .paint_at(ui, Rect::from_center_size(centro, Vec2::splat(10.)));
                 }
             });
         },
@@ -1754,11 +1912,11 @@ pub(super) fn cor_projeto(nome: &str) -> Color32 {
     const PALETA: [Color32; 8] = [
         Color32::from_rgb(16, 163, 127),
         Color32::from_rgb(59, 130, 246),
-        Color32::from_rgb(192, 38, 211),
-        Color32::from_rgb(217, 119, 6),
         Color32::from_rgb(225, 29, 72),
-        Color32::from_rgb(8, 145, 178),
+        Color32::from_rgb(217, 119, 6),
         Color32::from_rgb(139, 92, 246),
+        Color32::from_rgb(8, 145, 178),
+        Color32::from_rgb(13, 148, 136),
         Color32::from_rgb(5, 150, 105),
     ];
     let mut hash: usize = 5381;

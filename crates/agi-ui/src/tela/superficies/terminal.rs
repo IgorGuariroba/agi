@@ -9,6 +9,7 @@ use std::{
 #[derive(Default, Debug)]
 pub(in crate::tela) struct Terminal {
     sessao: Option<Sessao>,
+    foco: Option<egui::Id>,
     entrada: String,
     erro: Option<String>,
 }
@@ -51,7 +52,7 @@ impl Sessao {
         let entrada = pty.master.take_writer().map_err(|e| e.to_string())?;
         let processo = pty.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
         let tela = Arc::new(Mutex::new(vt100::Parser::new(32, 90, 1000)));
-        let parser = tela.clone();
+        let parser = Arc::clone(&tela);
         let ctx = ctx.clone();
         std::thread::spawn(move || {
             let mut buf = [0; 8192];
@@ -78,7 +79,10 @@ impl Terminal {
     pub(in crate::tela) fn preencher(&mut self, cmd: String) {
         self.entrada = cmd;
     }
-    pub(in crate::tela) fn desenhar(&mut self, ui: &mut Ui, pasta: &Path) {
+    pub(super) fn tem_foco(&self, ctx: &egui::Context) -> bool {
+        self.foco.is_some_and(|id| ctx.memory(|m| m.has_focus(id)))
+    }
+    pub(super) fn desenhar(&mut self, ui: &mut Ui, pasta: &Path, focar: bool) {
         if self.sessao.is_none() && self.erro.is_none() {
             match Sessao::iniciar(
                 ui.ctx(),
@@ -126,6 +130,10 @@ impl Terminal {
                 .desired_width(f32::INFINITY)
                 .hint_text("Comando"),
         );
+        self.foco = Some(campo.id);
+        if focar {
+            campo.request_focus();
+        }
         ui.horizontal(|ui| {
             let dados = if ui.button("Executar").clicked()
                 || campo.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))

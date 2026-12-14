@@ -123,3 +123,34 @@ async fn informa_se_ha_assinantes_ativos() {
     drop(assinatura);
     assert!(!publicador.tem_assinantes());
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn produtores_concorrentes_entregam_a_mesma_ordem_a_todos_os_assinantes() {
+    let p = Publicador::com_capacidade(Diario::em_memoria().expect("diário"), 2);
+    let mut a = p.assinar(Sequencia(0)).await.expect("assinatura");
+    let mut b = p.assinar(Sequencia(0)).await.expect("assinatura");
+    let mut produtores = tokio::task::JoinSet::new();
+    for i in 0..4 {
+        let publicador = p.clone();
+        produtores.spawn(async move {
+            for j in 0..16 {
+                publicador
+                    .anexar(thread(), texto(&format!("{i}/{j}")))
+                    .await
+                    .expect("commit");
+            }
+        });
+    }
+    while let Some(resultado) = produtores.join_next().await {
+        resultado.expect("produtor");
+    }
+    let historico = p.historico().await.expect("replay");
+    assert_eq!(historico.len(), 64);
+    drop(p);
+    for esperado in historico {
+        assert_eq!(proximo(&mut a).await.as_ref(), Some(&esperado));
+        assert_eq!(proximo(&mut b).await.as_ref(), Some(&esperado));
+    }
+    assert_eq!(proximo(&mut a).await, None);
+    assert_eq!(proximo(&mut b).await, None);
+}

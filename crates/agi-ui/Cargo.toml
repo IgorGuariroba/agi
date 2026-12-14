@@ -5,8 +5,18 @@ version.workspace = true
 publish.workspace = true
 
 [dependencies]
+base64 = "0.22"
+rustix = { version = "1", features = ["process"] }
+jiff = { version = "1", default-features = false, features = [
+  "std",
+  "tzdb-zoneinfo",
+  "tz-system",
+] }
 agi-protocolo.workspace = true
-egui_extras = { version = "0.33", default-features = false, features = ["svg"] }
+egui_extras = { version = "0.33", default-features = false, features = [
+  "svg",
+  "image",
+] }
 agi-atualizacao = { path = "../agi-atualizacao" }
 eframe = { version = "0.33", default-features = false, features = [
   "wgpu",
@@ -16,10 +26,16 @@ eframe = { version = "0.33", default-features = false, features = [
 ] }
 serde.workspace = true
 serde_json.workspace = true
+url.workspace = true
 tempfile = "3"
 portable-pty = "0.9"
 vt100 = "0.16"
-image = { version = "0.25", default-features = false, features = ["png"] }
+image = { version = "0.25", default-features = false, features = [
+  "png",
+  "jpeg",
+  "webp",
+  "gif",
+] }
 # eframe sem default-features não liga nenhum backend do wgpu; Vulkan no Linux.
 wgpu = { version = "27", default-features = false, features = [
   "vulkan",
@@ -27,6 +43,10 @@ wgpu = { version = "27", default-features = false, features = [
 ] }
 
 [dev-dependencies]
+criterion = { version = "0.8.2", default-features = false, features = [
+  "cargo_bench_support",
+] }
+stats_alloc = "0.1.10"
 agi-daemon = { path = "../agi-daemon" }
 egui_kittest = { version = "0.33.3", default-features = false, features = [
   "eframe",
@@ -39,3 +59,7 @@ workspace = true
 # wgpu só liga o backend Vulkan via features; não é usado diretamente no código.
 [package.metadata.cargo-shear]
 ignored = ["wgpu"]
+
+[[bench]]
+name = "desempenho"
+harness = false

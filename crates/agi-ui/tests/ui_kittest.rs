@@ -31,6 +31,8 @@ fn pendente(id: &str, ferramenta: &str, arquivo: &str) -> CorpoEvento {
 fn criar_harness() -> Harness<'static, AppUi<TransporteMemoria>> {
     let app = AppUi::new(TransporteMemoria::new(true), MapaAtalhos::default(), None);
     Harness::builder()
+        // O carregamento assíncrono de imagens pode coincidir com o foco de um campo.
+        .with_max_steps(8)
         .with_size(egui::vec2(1120.0, 720.0))
         .build_state(|ctx, app| app.desenhar(ctx), app)
 }
@@ -70,12 +72,7 @@ fn streaming_mostra_texto_parcial_antes_do_fim_do_turno() {
             .accesskit_node()
             .is_disabled()
     );
-    assert!(
-        harness
-            .get_by_label("Enviar")
-            .accesskit_node()
-            .is_disabled()
-    );
+    assert!(harness.query_by_label("Enviar").is_none());
 
     harness.state_mut().transporte_mut().empurrar_evento(ev(
         3,
@@ -96,6 +93,55 @@ fn streaming_mostra_texto_parcial_antes_do_fim_do_turno() {
     assert!(harness.query_by_label("Interromper").is_none());
     assert!(harness.query_by_label("Concluído").is_some());
     assert_eq!(harness.state().estado().ultima_seq, Sequencia(4));
+}
+
+#[test]
+fn acoes_de_resposta_preservam_a_origem_e_limitam_o_fork() {
+    let mut h = criar_harness();
+    for (i, texto) in ["primeira", "posterior"].into_iter().enumerate() {
+        for (j, corpo) in [
+            CorpoEvento::TurnoIniciado,
+            CorpoEvento::TextoParcial {
+                texto: texto.into(),
+            },
+            CorpoEvento::TurnoConcluido,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            h.state_mut()
+                .transporte_mut()
+                .empurrar_evento(ev((i * 3 + j + 1) as u64, "t1", corpo));
+        }
+    }
+    h.run();
+    for nome in ["Copiar mensagem", "Ler em voz alta"] {
+        assert_eq!(h.query_all_by_label(nome).count(), 2);
+    }
+    h.query_all_by_label("Responder a esta resposta")
+        .next()
+        .unwrap()
+        .click();
+    h.run();
+    assert_eq!(
+        h.state().estado().thread_ativa().unwrap().rascunho,
+        "> primeira\n\n"
+    );
+    h.query_all_by_label("Criar fork a partir desta resposta")
+        .next()
+        .unwrap()
+        .click();
+    h.run_steps(5);
+    let nova = h.state().estado().thread_ativa().unwrap();
+    assert_ne!(nova.id.0, "t1");
+    assert!(nova.rascunho.contains("primeira"));
+    assert!(!nova.rascunho.contains("posterior"));
+    assert_eq!(
+        h.state().estado().threads[&ThreadId("t1".into())]
+            .turnos
+            .len(),
+        2
+    );
 }
 
 #[test]
@@ -307,6 +353,29 @@ fn recusar_pendencia_envia_decisao_recusar() {
 }
 
 #[test]
+fn falha_persistente_oferece_recuperacao_sem_detalhes_tecnicos() {
+    let mut harness = criar_harness();
+    harness
+        .state_mut()
+        .transporte_mut()
+        .empurrar_conexao(EstadoConexao::Reconectando {
+            tentativa: 6,
+            motivo: "/tmp/teste/agi/daemon.sock".into(),
+        });
+    harness.run();
+    assert!(harness.query_by_label_contains("daemon.sock").is_none());
+    harness.get_by_label("Tentar novamente").click();
+    harness.run();
+    assert_eq!(harness.state().transporte().reconexoes_solicitadas(), 1);
+    harness
+        .state_mut()
+        .transporte_mut()
+        .empurrar_conexao(EstadoConexao::Conectado);
+    harness.run();
+    assert!(harness.query_by_label("Tentar novamente").is_none());
+}
+
+#[test]
 fn reconexao_e_replay_sem_duplicata_e_aprovacao_unica() {
     let mut harness = criar_harness();
     harness
@@ -345,7 +414,7 @@ fn reconexao_e_replay_sem_duplicata_e_aprovacao_unica() {
     };
     harness.state_mut().transporte_mut().limpar_comandos();
 
-    // Queda simulada preserva rascunho e exibe faixa de reconexão.
+    // Queda breve preserva o rascunho sem interromper a conversa.
     harness
         .state_mut()
         .transporte_mut()
@@ -354,11 +423,8 @@ fn reconexao_e_replay_sem_duplicata_e_aprovacao_unica() {
             motivo: "queda simulada".into(),
         });
     harness.run();
-    assert!(
-        harness
-            .query_by_label_contains("Desconectado do daemon")
-            .is_some()
-    );
+    assert!(harness.query_by_label("Tentar novamente").is_none());
+    assert!(harness.query_by_label_contains("queda simulada").is_none());
     assert_eq!(
         harness
             .get_by_role_and_label(Role::MultilineTextInput, "Pedido")
@@ -393,6 +459,7 @@ fn reconexao_e_replay_sem_duplicata_e_aprovacao_unica() {
     ));
     harness.run();
 
+    assert!(harness.query_by_label("Tentar novamente").is_none());
     assert!(harness.query_by_label("Parte 1 Parte 2").is_some());
     assert_eq!(harness.query_all_by_label("Aprovar").count(), 1);
     assert_eq!(
@@ -463,6 +530,7 @@ fn barra_lateral_multiplas_threads_busca_e_filtros_de_estado() {
             5,
             "t3",
             CorpoEvento::TurnoFalhou {
+                limite_ate: None,
                 motivo: "erro no teste".into(),
             },
         ),
@@ -537,10 +605,28 @@ fn barra_lateral_multiplas_threads_busca_e_filtros_de_estado() {
     // Botão + Nova thread.
     harness.get_by_label("Nova conversa").click();
     harness.run();
+    assert_eq!(harness.state().estado().ordem_threads.len(), 4);
+    harness.key_press(egui::Key::Enter);
+    harness.run();
     assert_eq!(harness.state().estado().ordem_threads.len(), 5);
 }
 
 fn editar_atalho(harness: &mut Harness<'_, AppUi<TransporteMemoria>>, rotulo: &str, novo: &str) {
+    if harness
+        .query_by_role_and_label(Role::TextInput, rotulo)
+        .is_none()
+    {
+        harness
+            .get_by_role_and_label(Role::TextInput, "Pesquisar atalhos de teclado")
+            .click();
+        harness.run();
+        harness
+            .get_by_role_and_label(Role::TextInput, "Pesquisar atalhos de teclado")
+            .type_text(rotulo);
+        harness.run();
+        harness.get_by_label(&format!("Editar {rotulo}")).click();
+        harness.run();
+    }
     harness
         .get_by_role_and_label(Role::TextInput, rotulo)
         .click();
@@ -556,7 +642,32 @@ fn editar_atalho(harness: &mut Harness<'_, AppUi<TransporteMemoria>>, rotulo: &s
 }
 
 #[test]
-fn atalhos_padrao_e_reconfiguracao_na_janela_de_atalhos() {
+fn atalhos_integrados_mantem_navegacao_e_filtram_por_teclas() {
+    let mut h = criar_harness();
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Comma);
+    h.run();
+    assert!(h.state().editor_atalhos_aberto());
+    h.get_by_role_and_label(Role::TextInput, "Pesquisar atalhos de teclado")
+        .click();
+    h.run();
+    h.get_by_role_and_label(Role::TextInput, "Pesquisar atalhos de teclado")
+        .type_text("ctrl+k");
+    h.run();
+    assert!(h.query_by_label("Editar Paleta de comandos").is_some());
+    assert!(h.query_by_label("Editar Voltar no histórico").is_none());
+    h.get_by_label("Geral").click();
+    h.run();
+    assert!(!h.state().editor_atalhos_aberto());
+    h.get_by_label("Atalhos de teclado").click();
+    h.run();
+    assert!(h.state().editor_atalhos_aberto());
+    h.key_press(egui::Key::Escape);
+    h.run();
+    assert!(!h.state().editor_atalhos_aberto());
+}
+
+#[test]
+fn atalhos_padrao_e_reconfiguracao_nas_configuracoes() {
     let mut harness = criar_harness();
 
     // Ctrl+N cria Thread local e foca compositor.
@@ -607,7 +718,7 @@ fn atalhos_padrao_e_reconfiguracao_na_janela_de_atalhos() {
         Some(Comando::Interromper { thread, .. }) if thread == &tid
     ));
 
-    // Ctrl+Shift+A aprova pendência ativa.
+    // Ctrl+Shift+Y aprova pendência ativa.
     harness.state_mut().transporte_mut().empurrar_evento(ev(
         2,
         &tid.0,
@@ -616,7 +727,7 @@ fn atalhos_padrao_e_reconfiguracao_na_janela_de_atalhos() {
     harness.run();
     harness.key_press_modifiers(
         egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
-        egui::Key::A,
+        egui::Key::Y,
     );
     harness.run();
     assert!(matches!(
@@ -628,7 +739,9 @@ fn atalhos_padrao_e_reconfiguracao_na_janela_de_atalhos() {
     ));
 
     // Abre janela de configuração de atalhos e rejeita conflito.
-    harness.get_by_label("Atalhos").click();
+    harness.get_by_label("Configurações").click();
+    harness.run();
+    harness.get_by_label("Atalhos de teclado").click();
     harness.run();
     assert!(harness.state().editor_atalhos_aberto());
 
@@ -640,11 +753,11 @@ fn atalhos_padrao_e_reconfiguracao_na_janela_de_atalhos() {
             .is_some()
     );
 
-    // Reconfigura Nova Thread para Ctrl+Shift+N.
-    editar_atalho(&mut harness, rotulo_nova, "Ctrl+Shift+N");
+    // Reconfigura Nova Thread para Ctrl+Shift+I.
+    editar_atalho(&mut harness, rotulo_nova, "Ctrl+Shift+I");
     assert!(harness.query_by_label("Atalhos aplicados.").is_some());
 
-    harness.get_by_label("Fechar").click();
+    harness.get_by_label("Fechar configurações").click();
     harness.run();
     assert!(!harness.state().editor_atalhos_aberto());
 
@@ -655,7 +768,7 @@ fn atalhos_padrao_e_reconfiguracao_na_janela_de_atalhos() {
 
     harness.key_press_modifiers(
         egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
-        egui::Key::N,
+        egui::Key::I,
     );
     harness.run();
     assert_eq!(harness.state().estado().ordem_threads.len(), antes + 1);
@@ -697,18 +810,22 @@ fn atalhos_persistem_ao_reabrir_e_restaurar_padroes() {
             .build_state(|ctx, app| app.desenhar(ctx), app)
     };
     let mut janela = abrir();
-    janela.get_by_label("Atalhos").click();
+    janela.get_by_label("Configurações").click();
     janela.run();
-    editar_atalho(&mut janela, AcaoAtalho::NovaThread.rotulo(), "Ctrl+Shift+N");
+    janela.get_by_label("Atalhos de teclado").click();
+    janela.run();
+    editar_atalho(&mut janela, AcaoAtalho::NovaThread.rotulo(), "Ctrl+Shift+I");
     drop(janela);
     let mut janela = abrir();
     janela.key_press_modifiers(
         egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
-        egui::Key::N,
+        egui::Key::I,
     );
     janela.run();
     assert_eq!(janela.state().estado().ordem_threads.len(), 1);
-    janela.get_by_label("Atalhos").click();
+    janela.get_by_label("Configurações").click();
+    janela.run();
+    janela.get_by_label("Atalhos de teclado").click();
     janela.run();
     janela.get_by_label("Restaurar padrões").click();
     janela.run();
@@ -782,6 +899,7 @@ fn fila_pausa_em_falha_e_permite_reordenar_excluir_e_retomar() {
         2,
         "fila",
         CorpoEvento::TurnoFalhou {
+            limite_ate: None,
             motivo: "erro".into(),
         },
     ));
@@ -1019,15 +1137,39 @@ fn recusa_de_envio_ja_atribuido_sobrevive_a_envios_seguintes() {
 }
 
 #[test]
+fn busca_modelo_e_seleciona_agente_no_primeiro_pedido() {
+    let mut h = criar_harness();
+    h.get_by_label("Modelo e esforço").click();
+    h.run();
+    h.get_by_role_and_label(Role::TextInput, "Pesquisar modelos")
+        .type_text("sonn");
+    h.run();
+    assert!(h.query_by_label("haiku").is_none());
+    h.get_by_label("sonnet").click();
+    h.run();
+    h.get_by_label("medium").click();
+    h.run();
+    let comando = enviar_um_pedido(&mut h);
+    assert!(
+        matches!(comando, Comando::EnviarNoProjeto {destino,modelo:Some(m),esforco:Some(agi_protocolo::Esforco::Medium),..} if destino.agente==Some(agi_protocolo::Agente::Claude) && m=="sonnet")
+    );
+}
+
+#[test]
 fn controles_de_modelo_e_esforco_definem_o_pedido() {
     let mut h = criar_harness();
+    h.get_by_label("Modelo e esforço").click();
+    h.run();
+    h.get_by_label("Adicionar modelo").click();
+    h.run();
     h.get_by_role_and_label(Role::TextInput, "Modelo").click();
     h.run();
     h.get_by_role_and_label(Role::TextInput, "Modelo")
         .type_text("opus");
     h.run();
-    h.get_by_role_and_label(Role::ComboBox, "Esforço").click();
+    h.get_by_label("Usar modelo").click();
     h.run();
+
     h.get_by_label("high").click();
     h.run();
     let comando = enviar_um_pedido(&mut h);
@@ -1077,7 +1219,11 @@ fn ambiente_e_diff_reconstroem_dados_do_turno() {
         (
             1,
             CorpoEvento::TurnoNoProjeto {
+                esforco: None,
+                inicio_unix_s: None,
+                modelo: None,
                 destino: agi_protocolo::Destino {
+                    permissao: agi_protocolo::Permissao::Padrao,
                     pasta: Some("/tmp".into()),
                     agente: Some(agi_protocolo::Agente::Claude),
                 },
@@ -1146,10 +1292,32 @@ fn icone_de_pasta_alterna_a_abertura_de_projeto() {
     assert!(h.query_by_label("Adicionar projeto").is_some());
     h.get_by_label("Adicionar projeto").click();
     h.run();
-    assert!(h.query_by_label("Abrir em nova Thread").is_some());
-    h.get_by_label("Adicionar projeto").click();
+    assert!(h.query_by_label("Ambientes").is_some());
+    h.key_press(egui::Key::Enter);
     h.run();
-    assert!(h.query_by_label("Abrir em nova Thread").is_none());
+    assert!(h.query_by_label("Fontes").is_some());
+    for fonte in [
+        "Novo projeto",
+        "Pasta local",
+        "URL do Git",
+        "Repositório do GitHub",
+    ] {
+        assert!(h.query_by_role_and_label(Role::Button, fonte).is_some());
+    }
+    h.key_press(egui::Key::Enter);
+    h.run();
+    h.event(egui::Event::Text("projeto-teste".into()));
+    h.run();
+    assert!(h.query_by_label("projeto-teste").is_some());
+    h.get_by_label("Voltar no seletor").click();
+    h.run();
+    assert!(h.query_by_label("Fontes").is_some());
+    h.key_press(egui::Key::Backspace);
+    h.run();
+    assert!(h.query_by_label("Ambientes").is_some());
+    h.key_press(egui::Key::Escape);
+    h.run();
+    assert!(h.query_by_label("Ambientes").is_none());
 }
 
 #[test]
@@ -1264,8 +1432,23 @@ fn barra_lateral_v2_projetos_adiar_reabrir_chips_e_rodape() {
     h.run();
     h.get_by_label("Adicionar projeto").click();
     h.run();
-    digitar_em(&mut h, Role::TextInput, "Caminho do projeto", &caminho);
-    h.get_by_label("Abrir em nova Thread").click();
+    h.key_press(egui::Key::Enter);
+    h.run();
+    h.key_press(egui::Key::ArrowDown);
+    h.run();
+    h.key_press(egui::Key::Enter);
+    h.run();
+    assert!(h.query_by_label("Diretórios").is_some());
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    h.run();
+    h.event(egui::Event::Text(caminho));
+    h.run();
+    h.get_by_role_and_label(Role::Button, "Adicionar Enter")
+        .click();
+    let limite = std::time::Instant::now() + Duration::from_secs(3);
+    while h.state().estado().filtro_projeto.is_none() && std::time::Instant::now() < limite {
+        h.run_steps(1);
+    }
     h.run();
     assert!(h.state().estado().filtro_projeto.is_some());
 
@@ -1281,6 +1464,12 @@ fn barra_lateral_v2_projetos_adiar_reabrir_chips_e_rodape() {
     h.run();
     assert!(h.state().estado().filtro_projeto.is_none());
 
+    // O cartão aparece quando a conversa deixa de ser um rascunho vazio.
+    let ativa = h.state().estado().thread_ativa.clone().unwrap();
+    h.state_mut()
+        .estado_mut()
+        .renomear_thread(&ativa, "Tarefa do projeto");
+    h.run();
     // Adiar via botão rápido no hover move a thread para a prateleira Adiadas.
     let tid = h.state().estado().thread_ativa.clone().expect("ativa");
     let titulo = h
@@ -1539,4 +1728,564 @@ fn seletor_de_aplicativos_move_atalho_para_a_escolha_atual() {
     h.get_by_label_contains("Zed").click();
     h.run_steps(5);
     assert!(h.query_by_label("Abrir no Zed").is_some());
+}
+
+#[test]
+fn compositor_enter_envia_shift_enter_quebra_linha() {
+    let mut h = criar_harness();
+    digitar_em(&mut h, Role::MultilineTextInput, "Pedido", "primeira");
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::Enter);
+    h.run();
+    h.get_by_label("Pedido").type_text("segunda");
+    h.run();
+    assert_eq!(h.state().transporte().comandos_enviados(), []);
+    h.key_press(egui::Key::Enter);
+    h.run();
+    assert!(
+        matches!(h.state().transporte().comandos_enviados(),[Comando::EnviarPedido{texto,..}] if texto=="primeira\nsegunda")
+    );
+}
+
+#[test]
+fn seletor_filtra_sem_trocar_de_agente_e_aplica_atalho() {
+    let mut h = criar_harness();
+    h.get_by_label("Modelo e esforço").click();
+    h.run();
+    h.get_by_label("Claude").click();
+    h.run();
+    assert_eq!(h.state().estado().modelo, "");
+    assert!(h.query_by_label("sonnet").is_some());
+    h.key_press_modifiers(egui::Modifiers::CTRL, egui::Key::Num2);
+    h.run();
+    assert_eq!(h.state().estado().modelo, "sonnet");
+    assert!(h.query_by_label("Pesquisar modelos").is_none());
+}
+
+#[test]
+fn permissao_do_compositor_exige_confirmacao_e_acompanha_apenas_a_conversa() {
+    use agi_protocolo::Permissao;
+    let mut h = criar_harness();
+    h.get_by_label("Permissões da conversa").click();
+    h.run();
+    assert!(h.query_all_by_label("Supervisionado").next().is_some());
+    assert!(h.query_by_label("Auto").is_some());
+    h.get_by_label("Acesso total").click();
+    h.run();
+    h.get_by_label("Cancelar").click();
+    h.run();
+    h.get_by_label("Aceitar edições automaticamente").click();
+    h.run();
+    h.key_press(egui::Key::Escape);
+    h.run();
+    let cmd = enviar_um_pedido(&mut h);
+    assert!(h.query_by_label("Permissões da conversa").is_none());
+    assert!(
+        matches!(cmd,Comando::EnviarNoProjeto{destino,..} if destino.permissao==Permissao::Edicao)
+    );
+    h.state_mut().estado_mut().criar_thread_local(None);
+    assert_eq!(
+        h.state().estado().thread_ativa().expect("nova").permissao,
+        Permissao::Padrao
+    );
+}
+
+#[test]
+fn luna_para_haiku_mostra_transferencia_e_um_unico_aviso_de_limite() {
+    use agi_protocolo::{Agente, Destino};
+    let mut h = criar_harness();
+    let inicio = |agente, modelo: &str, pedido: &str| CorpoEvento::TurnoNoProjeto {
+        esforco: None,
+        inicio_unix_s: None,
+        destino: Destino {
+            agente: Some(agente),
+            ..Default::default()
+        },
+        modelo: Some(modelo.into()),
+        pedido: pedido.into(),
+    };
+    for (i, corpo) in [
+        inicio(Agente::Codex, "gpt-6-luna", "Memorize pêssego-731"),
+        CorpoEvento::TextoParcial { texto: "OK".into() },
+        CorpoEvento::TurnoConcluido,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        h.state_mut()
+            .transporte_mut()
+            .empurrar_evento(ev(i as u64 + 1, "troca", corpo));
+    }
+    h.run();
+    h.get_by_label("Modelo e esforço").click();
+    h.run();
+    h.get_by_label("haiku").click();
+    h.run();
+    assert!(
+        h.query_by_label("Transferência de contexto pendente")
+            .is_some()
+    );
+    let motivo = "You've hit your weekly limit · resets 9am (America/Sao_Paulo)";
+    for (i, corpo) in [
+        inicio(Agente::Claude, "haiku", "Qual foi a senha?"),
+        CorpoEvento::TextoParcial {
+            texto: motivo.into(),
+        },
+        CorpoEvento::TurnoFalhou {
+            limite_ate: None,
+            motivo: motivo.into(),
+        },
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        h.state_mut()
+            .transporte_mut()
+            .empurrar_evento(ev(i as u64 + 4, "troca", corpo));
+    }
+    h.run();
+    assert!(
+        h.query_by_label("Transferência de contexto pendente")
+            .is_none()
+    );
+    assert!(h.query_by_label("Transferência de contexto").is_some());
+    assert!(h.query_by_label("Limite de uso atingido").is_some());
+    assert!(h.query_by_label(motivo).is_none());
+    assert_eq!(h.state().estado().threads.len(), 1);
+}
+
+#[test]
+fn configuracoes_de_threads_salvam_modelo_e_esforco_e_restauram_padrao() {
+    let dir = tempfile::tempdir().unwrap();
+    let abrir = || {
+        let app = AppUi::new(
+            TransporteMemoria::new(true),
+            MapaAtalhos::default(),
+            Some(dir.path().join("atalhos.json")),
+        );
+        Harness::builder()
+            .with_size(egui::vec2(1120., 720.))
+            .build_state(|ctx, app| app.desenhar(ctx), app)
+    };
+    let mut h = abrir();
+    assert_eq!(h.state().estado().modelo, "haiku");
+    for nome in [
+        "Configurações",
+        "Threads",
+        "Modelo padrão",
+        "sonnet",
+        "Esforço de Modelo padrão",
+        "High",
+        "Fechar configurações",
+    ] {
+        h.get_by_label(nome).click();
+        h.run();
+    }
+    drop(h);
+    let mut h = abrir();
+    assert_eq!(h.state().estado().modelo, "sonnet");
+    assert_eq!(
+        h.state().estado().esforco,
+        Some(agi_protocolo::Esforco::High)
+    );
+    h.get_by_label("Configurações").click();
+    h.run();
+    h.get_by_label("Threads").click();
+    h.run();
+    h.get_by_label("Restaurar Modelo").click();
+    h.run();
+    assert_eq!(h.state().estado().modelo, "haiku");
+}
+
+#[test]
+fn engrenagem_abre_geral_e_busca_navega_para_threads() {
+    let mut h = criar_harness();
+    h.get_by_label("Configurações").click();
+    h.run();
+    for titulo in [
+        "Notificações",
+        "Barra lateral",
+        "Restaurar padrões do dispositivo",
+        "Agentes",
+        "Código",
+    ] {
+        assert!(h.query_all_by_label(titulo).next().is_some(), "{titulo}");
+    }
+    digitar_em(&mut h, Role::TextInput, "Pesquisar configurações", "modelo");
+    h.get_by_label("Modelo padrão").click();
+    h.run();
+    assert!(h.query_by_label("Novas threads").is_some());
+    h.get_by_label("Fechar configurações").click();
+    h.run();
+    h.get_by_label("Configurações").click();
+    h.run();
+    assert!(h.query_by_label("Notificações").is_some());
+}
+
+#[test]
+fn atalhos_de_paineis_e_modelos_respeitam_o_foco() {
+    use egui::{Key, Modifiers as M};
+    let mut h = criar_harness();
+    let cmd = M::COMMAND;
+    let shift = cmd | M::SHIFT;
+    h.key_press_modifiers(cmd, Key::K);
+    h.run();
+    assert!(h.query_by_label("Pesquisar comandos").is_some());
+    h.key_press(Key::Escape);
+    h.run();
+    assert!(h.query_by_label("Pesquisar comandos").is_none());
+    h.key_press_modifiers(shift, Key::M);
+    h.run();
+    assert!(h.query_by_label("Pesquisar modelos").is_some());
+    h.key_press_modifiers(shift, Key::ArrowUp);
+    h.run();
+    assert!(h.query_by_label("sonnet").is_some());
+    h.key_press_modifiers(cmd, Key::Num2);
+    h.run();
+    assert_eq!(h.state().estado().modelo, "sonnet");
+    h.key_press_modifiers(shift, Key::A);
+    h.run();
+    assert!(
+        h.query_by_label("Aceitar edições automaticamente")
+            .is_some()
+    );
+    h.key_press(Key::Escape);
+    h.run();
+    h.key_press_modifiers(cmd, Key::D);
+    h.run();
+    assert!(h.query_by_label("Fechar Diff").is_some());
+    h.key_press_modifiers(cmd, Key::W);
+    h.run();
+    assert!(h.query_by_label("Fechar Diff").is_none());
+    h.key_press_modifiers(shift, Key::T);
+    h.run();
+    assert!(h.query_by_label("Fechar Diff").is_some());
+}
+
+#[test]
+fn troca_de_projeto_muda_atalhos_sem_afetar_as_outras_threads() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = AppUi::new(
+        TransporteMemoria::new(true),
+        MapaAtalhos::default(),
+        Some(dir.path().join("atalhos.json")),
+    );
+    let projeto = ProjetoId("api".into());
+    app.estado_mut().registrar_projeto(ProjetoResumo {
+        id: projeto.clone(),
+        nome: "Backend".into(),
+        caminho: None,
+    });
+    let outra = app.estado_mut().criar_thread_local(None);
+    let local = app.estado_mut().criar_thread_local(Some(projeto));
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1120., 720.))
+        .build_state(|ctx, app| app.desenhar(ctx), app);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Comma);
+    h.run();
+    h.get_by_label("Projeto das configurações").click();
+    h.run();
+    h.get_all_by_label("Backend").last().unwrap().click();
+    h.run();
+    editar_atalho(&mut h, AcaoAtalho::NovaThread.rotulo(), "Ctrl+I");
+    h.get_by_label("Fechar configurações").click();
+    h.run();
+    assert_eq!(
+        h.state()
+            .atalhos()
+            .combinacao(AcaoAtalho::NovaThread)
+            .to_string(),
+        "Ctrl+I"
+    );
+    h.state_mut().estado_mut().selecionar_thread(&outra);
+    h.run();
+    assert_eq!(
+        h.state()
+            .atalhos()
+            .combinacao(AcaoAtalho::NovaThread)
+            .to_string(),
+        "Ctrl+N"
+    );
+    h.state_mut().estado_mut().selecionar_thread(&local);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::I);
+    h.run();
+    assert_eq!(h.state().estado().threads.len(), 3);
+}
+
+#[test]
+fn pergunta_avanca_volta_e_envia_uma_unica_resposta_por_id() {
+    let mut h = criar_harness();
+    let tx = h.state_mut().transporte_mut();
+    tx.empurrar_evento(ev(1, "luna", CorpoEvento::TurnoIniciado));
+    tx.empurrar_evento(ev(2,"luna",CorpoEvento::AprovacaoPendente{
+        aprovacao:AprovacaoId("perguntas".into()),
+        ferramenta:"requestUserInput".into(),
+        entrada:serde_json::json!({"questions":[
+            {"id":"cor","question":"Qual cor?","options":[{"label":"Azul"},{"label":"Verde"}]},
+            {"id":"ritmo","question":"Qual ritmo?","options":[{"label":"Calmo"},{"label":"Moderado"}]}
+        ]})
+    }));
+    h.run();
+    assert!(h.query_by_label("Aprovar").is_none());
+    h.get_by_label_contains("Verde").click();
+    h.run();
+    h.get_by_label("Anterior").click();
+    h.run();
+    h.get_by_label("Próxima pergunta").click();
+    h.run();
+    assert_eq!(h.state().transporte().comandos_enviados(), &[]);
+    h.get_by_label_contains("Moderado").click();
+    h.run();
+    let [
+        Comando::Decidir {
+            decisao: Decisao::Responder(r),
+            ..
+        },
+    ] = h.state().transporte().comandos_enviados()
+    else {
+        panic!("esperava uma resposta")
+    };
+    assert_eq!(r["cor"], "Verde");
+    assert_eq!(r["ritmo"], "Moderado");
+}
+
+#[test]
+fn voz_abre_conexao_openrouter_e_permite_cancelar() {
+    let mut h = criar_harness();
+    for nome in ["Configurações", "Voz", "Desativado", "OpenRouter"] {
+        h.get_by_label(nome).click();
+        h.run_steps(5);
+    }
+    assert!(h.query_by_label("Entrar com o OpenRouter").is_some());
+    assert!(
+        h.get_by_label("Salvar e ativar")
+            .accesskit_node()
+            .is_disabled()
+    );
+    h.get_by_label("Cancelar").click();
+    h.run_steps(5);
+    assert!(h.query_by_label("Entrar com o OpenRouter").is_none());
+    assert!(h.query_by_label("Desativado").is_some());
+}
+
+#[test]
+fn primeiro_pedido_no_worktree_mantem_thread_e_oculta_seletores() {
+    let dir = tempfile::tempdir().expect("pasta");
+    let raiz = dir.path().join("repo");
+    std::fs::create_dir(&raiz).expect("projeto");
+    for args in [
+        vec!["init", "-q", "-b", "principal"],
+        vec![
+            "-c",
+            "user.name=Teste",
+            "-c",
+            "user.email=a@example.org",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "inicio",
+        ],
+        vec!["branch", "alternativa"],
+    ] {
+        assert!(
+            std::process::Command::new("git")
+                .current_dir(&raiz)
+                .args(args)
+                .status()
+                .expect("git")
+                .success()
+        );
+    }
+    let mut h = criar_harness();
+    h.state_mut().abrir_checkout_inicial(&raiz);
+    let id = h
+        .state()
+        .estado()
+        .thread_ativa
+        .clone()
+        .expect("checkout inicial");
+    for _ in 0..100 {
+        h.step();
+        if h.query_by_label("principal").is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    h.run();
+    h.get_by_label("Checkout atual").click();
+    h.run();
+    h.get_by_label("Novo worktree").click();
+    h.run();
+    h.get_by_label("principal").click();
+    h.run();
+    h.get_by_label("alternativa local").click();
+    h.run();
+    h.get_by_role_and_label(Role::MultilineTextInput, "Pedido")
+        .click();
+    h.run();
+    h.get_by_role_and_label(Role::MultilineTextInput, "Pedido")
+        .type_text("teste");
+    h.run();
+    h.get_by_label("Enviar").click();
+    for _ in 0..100 {
+        h.step();
+        if !h.state().transporte().comandos_enviados().is_empty() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    h.run();
+    assert!(
+        matches!(h.state().transporte().comandos_enviados(),[Comando::EnviarNoProjeto{thread,destino,..}] if thread==&id && destino.pasta.as_ref().is_some_and(|p|p!=&raiz && p.join(".git").is_file()))
+    );
+    for nome in [
+        "Novo worktree",
+        "Checkout atual",
+        "alternativa",
+        "Permissões da conversa",
+    ] {
+        assert!(h.query_by_label(nome).is_none(), "{nome}");
+    }
+}
+
+#[test]
+fn novas_conversas_iniciam_com_acesso_total() {
+    let config = tempfile::tempdir().expect("configuração");
+    let app = AppUi::new(
+        TransporteMemoria::new(true),
+        MapaAtalhos::default(),
+        Some(config.path().join("atalhos.json")),
+    );
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1120., 720.))
+        .build_state(|ctx, app| app.desenhar(ctx), app);
+    h.run();
+    assert!(
+        matches!(enviar_um_pedido(&mut h),Comando::EnviarNoProjeto{destino,..} if destino.permissao==agi_protocolo::Permissao::Total)
+    );
+    h.state_mut().estado_mut().criar_thread_local(None);
+    assert_eq!(
+        h.state().estado().thread_ativa().expect("nova").permissao,
+        agi_protocolo::Permissao::Total
+    );
+}
+
+#[test]
+fn conversa_sem_repositorio_oferece_escolha_de_pasta_no_rodape() {
+    let mut h = criar_harness();
+    h.get_by_label("Checkout atual").click();
+    h.run();
+    assert!(h.query_by_label("Caminho do projeto").is_some());
+    h.key_press(egui::Key::Escape);
+    h.run();
+    h.get_by_label("Escolher branch").click();
+    h.run();
+    assert!(h.query_by_label("Usar nesta conversa").is_some());
+}
+
+#[test]
+fn inicio_sem_projeto_preserva_o_pedido_na_mesma_thread() {
+    let mut h = criar_harness();
+    let id = h.state_mut().estado_mut().abrir_projeto("/tmp".into());
+    h.run_steps(5);
+    assert!(h.query_by_label("O que vamos construir em tmp?").is_some());
+    digitar_em(&mut h, Role::MultilineTextInput, "Pedido", "meu pedido");
+    h.get_by_label("ou comece sem projeto").click();
+    h.run_steps(5);
+    let estado = h.state().estado();
+    assert_eq!(estado.thread_ativa.as_ref(), Some(&id));
+    let thread = estado.thread_ativa().unwrap();
+    assert_eq!(thread.projeto, ProjetoId::padrao());
+    assert_eq!(thread.rascunho, "meu pedido");
+    assert!(estado.filtro_projeto.is_none());
+}
+
+#[test]
+fn menu_de_projetos_recebe_foco_e_reabre_sem_filtro_de_busca() {
+    let mut h = criar_harness();
+    h.get_by_role_and_label(Role::Button, "Projetos").click();
+    h.run();
+    h.event(egui::Event::Text("inexistente".into()));
+    h.run();
+    assert!(h.query_by_label("Nenhum projeto encontrado").is_some());
+    h.key_press(egui::Key::Escape);
+    h.run();
+    assert!(h.query_by_label("Pesquisar projetos").is_none());
+    h.get_by_role_and_label(Role::Button, "Projetos").click();
+    h.run();
+    assert!(h.query_by_label("Pesquisar projetos").is_some());
+    assert!(h.query_by_label("Nenhum projeto encontrado").is_none());
+}
+
+#[test]
+fn atalhos_de_nova_thread_distinguem_projeto_atual_do_filtro() {
+    let mut h = criar_harness();
+    let estado = h.state_mut().estado_mut();
+    estado.abrir_projeto("/tmp".into());
+    estado.filtro_projeto = Some(ProjetoId::padrao());
+    h.run_steps(5);
+    let modificadores = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
+    h.key_press_modifiers(modificadores, egui::Key::N);
+    h.run();
+    assert_eq!(
+        h.state().estado().thread_ativa().unwrap().projeto,
+        ProjetoId("/tmp".into())
+    );
+    h.key_press_modifiers(modificadores, egui::Key::O);
+    h.run();
+    assert_eq!(h.state().estado().ordem_threads.len(), 2);
+    h.get_by_role_and_label(Role::Button, "Nenhum projeto")
+        .click();
+    h.run();
+    assert_eq!(
+        h.state().estado().thread_ativa().unwrap().projeto,
+        ProjetoId::padrao()
+    );
+    assert_eq!(h.state().estado().ordem_threads.len(), 3);
+}
+
+#[test]
+fn destino_de_clone_oferece_pastas_e_preserva_nome_do_repositorio() {
+    let mut h = criar_harness();
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("destino")).unwrap();
+    h.get_by_role_and_label(Role::Button, "Projetos").click();
+    h.run();
+    h.get_by_label("Adicionar projeto").click();
+    h.run();
+    h.key_press(egui::Key::Enter);
+    h.run();
+    h.get_by_role_and_label(Role::Button, "Repositório do GitHub")
+        .click();
+    h.run();
+    h.event(egui::Event::Text("org/exemplo".into()));
+    h.run();
+    h.key_press(egui::Key::Enter);
+    h.run_steps(4);
+    assert!(
+        h.query_by_label("https://github.com/org/exemplo.git")
+            .is_some()
+    );
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    h.run_steps(2);
+    h.event(egui::Event::Text(format!(
+        "{}/exemplo",
+        dir.path().display()
+    )));
+    let limite = std::time::Instant::now() + Duration::from_secs(2);
+    while h.query_by_role_and_label(Role::Button, "destino").is_none()
+        && std::time::Instant::now() < limite
+    {
+        h.run_steps(1);
+    }
+    h.get_by_role_and_label(Role::Button, "destino").click();
+    h.run_steps(4);
+    let caminho = format!("{}/destino/exemplo", dir.path().display());
+    assert_eq!(
+        h.get_by_role_and_label(Role::TextInput, "Caminho do projeto")
+            .value()
+            .as_deref(),
+        Some(caminho.as_str())
+    );
+    assert!(!dir.path().join("destino/exemplo").exists());
 }

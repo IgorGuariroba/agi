@@ -272,6 +272,11 @@ pub enum EtapaAtualizacao {
         /// Tag sendo baixada.
         tag: String,
     },
+    /// Parcela do pacote recebida quando o servidor informa o tamanho.
+    ProgressoDownload {
+        /// Percentual inteiro entre zero e cem.
+        percentual: u8,
+    },
     /// Verificando SHA-256, entradas do tar e formato dos binários.
     VerificandoIntegridade {
         /// Tag sendo validada.

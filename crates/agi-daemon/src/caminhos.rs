@@ -10,6 +10,10 @@ use std::path::PathBuf;
 /// Sem `XDG_RUNTIME_DIR` (ou com valor relativo) falha em vez de cair no
 /// diretório temporário compartilhado, onde outro usuário poderia criar o
 /// caminho antes. A unidade systemd de usuário (M1.9) sempre define a variável.
+///
+/// # Errors
+///
+/// Falha se `XDG_RUNTIME_DIR` estiver ausente ou for relativo.
 pub fn caminho_socket(xdg_runtime_dir: Option<OsString>) -> io::Result<PathBuf> {
     let base = absoluto(xdg_runtime_dir).ok_or_else(|| {
         io::Error::new(
@@ -22,6 +26,10 @@ pub fn caminho_socket(xdg_runtime_dir: Option<OsString>) -> io::Result<PathBuf> 
 }
 
 /// `$XDG_STATE_HOME/agi/diario.sqlite3`, ou `$HOME/.local/state/agi/diario.sqlite3`.
+///
+/// # Errors
+///
+/// Falha se nem `XDG_STATE_HOME` nem `HOME` indicar um caminho absoluto.
 pub fn caminho_diario(
     xdg_state_home: Option<OsString>,
     home: Option<OsString>,
@@ -31,6 +39,10 @@ pub fn caminho_diario(
 
 /// Diário JSON Lines das versões anteriores, ao lado do banco
 /// (`.../agi/diario.jsonl`). Importado na primeira abertura do banco.
+///
+/// # Errors
+///
+/// Falha se nem `XDG_STATE_HOME` nem `HOME` indicar um caminho absoluto.
 pub fn caminho_diario_legado(
     xdg_state_home: Option<OsString>,
     home: Option<OsString>,

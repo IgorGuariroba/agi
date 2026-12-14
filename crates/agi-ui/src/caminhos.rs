@@ -9,6 +9,10 @@ use std::path::PathBuf;
 ///
 /// Sem `XDG_RUNTIME_DIR` absoluto, retorna erro em vez de recorrer a um
 /// diretório compartilhado como `/tmp`.
+///
+/// # Errors
+///
+/// Falha se `XDG_RUNTIME_DIR` estiver ausente ou for relativo.
 pub fn caminho_socket(xdg_runtime_dir: Option<OsString>) -> io::Result<PathBuf> {
     let base = absoluto(xdg_runtime_dir).ok_or_else(|| {
         io::Error::new(
@@ -20,6 +24,10 @@ pub fn caminho_socket(xdg_runtime_dir: Option<OsString>) -> io::Result<PathBuf> 
 }
 
 /// `$XDG_CONFIG_HOME/agi/atalhos.json`, ou `$HOME/.config/agi/atalhos.json`.
+///
+/// # Errors
+///
+/// Falha se nem `XDG_CONFIG_HOME` nem `HOME` indicar um caminho absoluto.
 pub fn caminho_atalhos(
     xdg_config_home: Option<OsString>,
     home: Option<OsString>,

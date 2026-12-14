@@ -2,6 +2,7 @@
 //! sobre socket Unix (ADR 0008, ADR 0009, ADR 0010).
 #![expect(
     clippy::expect_used,
+    clippy::panic,
     reason = "auxiliares de teste fora de #[test]; falhar com mensagem é o desejado"
 )]
 
@@ -74,11 +75,10 @@ impl DaemonTeste {
     async fn derrubar(self) {
         self.servidor.abort();
         let _ = self.servidor.await;
-        drop(self.publicador);
-        drop(self.turnos);
-        for _ in 0..10 {
-            tokio::task::yield_now().await;
-        }
+        // A UI pode receber o evento final antes de a tarefa liberar o diário.
+        tokio::time::timeout(Duration::from_secs(5), self.turnos.encerrar())
+            .await
+            .expect("encerramento dos turnos");
     }
 
     async fn conectar(&self) -> Cliente {
@@ -569,7 +569,11 @@ async fn um_turno_ativo_por_thread_recusa_segundo_pedido_e_permite_outra_thread(
         inicios: AtomicUsize::new(0),
     });
     let publicador = Publicador::new(Diario::em_memoria().expect("diário"));
-    let turnos = Turnos::new(publicador.clone(), provedor.clone(), dir.caminho("."));
+    let turnos = Turnos::new(
+        publicador.clone(),
+        Arc::<ProvedorMemoria>::clone(&provedor),
+        dir.caminho("."),
+    );
 
     turnos
         .enviar_pedido(ThreadId("t1".into()), "primeiro".into())
@@ -649,7 +653,7 @@ else:
     // Turno 1: aprova req-identico.
     let daemon1 = DaemonTeste::subir(
         Diario::abrir(&banco).expect("abre banco"),
-        claude.clone(),
+        Arc::<Claude>::clone(&claude),
         projeto.clone(),
     );
     let mut ui1 = daemon1.conectar().await;
@@ -853,7 +857,7 @@ async fn modelo_e_esforco_do_pedido_chegam_ao_provedor_e_voltam_na_retomada() {
     let provedor = Arc::new(ProvedorQueRegistra(std::sync::Mutex::default()));
     let daemon = DaemonTeste::subir(
         Diario::em_memoria().expect("diário"),
-        provedor.clone(),
+        Arc::<ProvedorQueRegistra>::clone(&provedor),
         PathBuf::new(),
     );
     let mut ui = daemon.conectar().await;
@@ -1116,7 +1120,9 @@ async fn retomada_sem_sessao_cancela_orfa_e_falha_o_turno_sem_lancar_cli() {
             aprovacao: agi_protocolo::AprovacaoId("orfa".into())
         }
     );
-    assert!(matches!(&corpos[3], CorpoEvento::TurnoFalhou { motivo } if motivo.contains("sessão")));
+    assert!(
+        matches!(&corpos[3], CorpoEvento::TurnoFalhou { motivo, .. } if motivo.contains("sessão"))
+    );
     // A Thread ficou livre para um novo pedido.
     assert_eq!(
         turnos_abertos(&publicador.historico().await.expect("histórico")),
@@ -1227,7 +1233,11 @@ async fn troca_de_agente_usa_apenas_contexto_da_thread_e_pasta_escolhida() {
         .anexar(
             thread.clone(),
             CorpoEvento::TurnoNoProjeto {
+                esforco: None,
+                inicio_unix_s: None,
+                modelo: None,
                 destino: agi_protocolo::Destino {
+                    permissao: agi_protocolo::Permissao::Padrao,
                     pasta: Some(pasta.clone()),
                     agente: Some(agi_protocolo::Agente::Claude),
                 },
@@ -1254,7 +1264,11 @@ async fn troca_de_agente_usa_apenas_contexto_da_thread_e_pasta_escolhida() {
             },
         )
         .expect("texto");
-    let daemon = DaemonTeste::subir(diario, provedor.clone(), PathBuf::new());
+    let daemon = DaemonTeste::subir(
+        diario,
+        Arc::<ProvedorQueRegistra>::clone(&provedor),
+        PathBuf::new(),
+    );
     let mut ui = daemon.conectar().await;
     ui.assinar(4).await;
     ui.enviar(&Comando::EnviarNoProjeto {
@@ -1264,6 +1278,7 @@ async fn troca_de_agente_usa_apenas_contexto_da_thread_e_pasta_escolhida() {
         modelo: None,
         esforco: None,
         destino: agi_protocolo::Destino {
+            permissao: agi_protocolo::Permissao::Padrao,
             pasta: Some(pasta.clone()),
             agente: None,
         },
@@ -1288,12 +1303,13 @@ async fn socket_transporta_anexo_sem_publicar_conteudo_no_historico() {
     let provedor = Arc::new(ProvedorQueRegistra(std::sync::Mutex::default()));
     let daemon = DaemonTeste::subir(
         Diario::em_memoria().expect("diário"),
-        provedor.clone(),
+        Arc::<ProvedorQueRegistra>::clone(&provedor),
         dir.caminho("."),
     );
     let mut ui = daemon.conectar().await;
     ui.assinar(0).await;
-    let anexo = agi_protocolo::Anexo::novo("nota.txt".into(), b"conteudo privado").expect("anexo");
+    let anexo = agi_protocolo::Anexo::novo("nota.txt".into(), &b"conteudo privado".repeat(8192))
+        .expect("anexo");
     ui.enviar(&Comando::EnviarMultimodal {
         comando: ComandoId("m".into()),
         thread: ThreadId("t".into()),

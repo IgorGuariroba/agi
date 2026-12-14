@@ -1,6 +1,8 @@
-use super::Icone;
+use super::{Icone, ThreadId};
+mod inicio;
 use crate::estado::EstadoApp;
 use eframe::egui;
+pub(super) use inicio::primeiro;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
@@ -26,9 +28,9 @@ fn git_separa_mudancas_da_copia_isolada() -> Result<(), Box<dyn std::error::Erro
     std::fs::write(raiz.join("novo"), "texto")?;
     assert!(git(&raiz, &["status", "--short"])?.contains("novo"));
     let copia = raiz.join("copia");
-    isolar(&raiz, &copia)?;
+    isolar(&raiz, &copia, "HEAD")?;
     assert!(!git(&copia, &["status", "--short"])?.contains("novo"));
-    assert!(isolar(&raiz, &copia).is_err());
+    assert!(isolar(&raiz, &copia, "HEAD").is_err());
     std::fs::remove_dir_all(raiz)?;
     Ok(())
 }
@@ -64,7 +66,7 @@ pub(super) fn git(pasta: &Path, args: &[&str]) -> Result<String, String> {
     }
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
-fn isolar(pasta: &Path, copia: &Path) -> Result<(), String> {
+fn isolar(pasta: &Path, copia: &Path, base: &str) -> Result<(), String> {
     if !copia.is_absolute() || copia.exists() {
         return Err("Informe uma nova pasta com caminho absoluto.".into());
     }
@@ -76,7 +78,7 @@ fn isolar(pasta: &Path, copia: &Path) -> Result<(), String> {
             "--detach",
             "--",
             copia.to_str().ok_or("Caminho inválido")?,
-            "HEAD",
+            base,
         ],
     )?;
     Ok(())
@@ -109,6 +111,7 @@ pub(super) fn pasta_ativa(app: &EstadoApp) -> Option<&Path> {
 #[derive(Debug, Default)]
 pub(super) struct Projetos {
     pub aberto: bool,
+    inicio: inicio::Inicio,
     aplicativo: Aplicativo,
     copia: String,
     origem: Option<PathBuf>,
@@ -147,7 +150,7 @@ impl Projetos {
                 let copia = PathBuf::from(&self.copia);
                 let origem = pasta.to_path_buf();
                 self.criando = Some(executar(ctx, move || {
-                    isolar(&origem, &copia)?;
+                    isolar(&origem, &copia, "HEAD")?;
                     Ok(copia)
                 }));
             }
@@ -169,10 +172,6 @@ impl Projetos {
                 }
                 Err(e) => app.registrar_aviso(e),
             }
-        }
-        if !self.aberto {
-            self.origem = None;
-            return None;
         }
         if self.maquina.is_empty() {
             self.maquina = super::barra_lateral::detectar_nome_ambiente();
@@ -198,6 +197,9 @@ impl Projetos {
                 Err(e) => self.mensagem = Some(e),
             }
         }
+        if !self.aberto {
+            return None;
+        }
         let mut conteudo = |ui: &mut egui::Ui| {
             egui::ScrollArea::vertical()
                 .auto_shrink([false, true])
@@ -205,12 +207,18 @@ impl Projetos {
                     egui::Frame::NONE
                         .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
                         .corner_radius(6)
-                        .inner_margin(9)
+                        .inner_margin(egui::Margin::symmetric(13, 9))
                         .show(ui, |ui| {
-                            ui.set_width(260.);
+                            ui.set_width(252.);
+                            let tinta = ui.visuals().weak_text_color();
+                            ui.visuals_mut().widgets.inactive.fg_stroke.color = tinta;
+                            ui.spacing_mut().icon_spacing = 10.;
                             ui.spacing_mut().item_spacing = egui::vec2(6., 2.);
                             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
-                            self.cartao(ui, pasta.as_deref(), t, paralelo, atalho);
+                            ui.style_mut()
+                                .text_styles
+                                .insert(egui::TextStyle::Button, egui::FontId::monospace(13.));
+                            self.cartao(ui, pasta.as_deref(), app, paralelo, atalho);
                         });
                 });
         };
@@ -230,61 +238,80 @@ impl Projetos {
                 .frame(
                     egui::Frame::NONE
                         .fill(ctx.style().visuals.panel_fill)
-                        .inner_margin(egui::Margin::symmetric(12, 10)),
+                        .inner_margin(egui::Margin::symmetric(12, 12)),
                 )
                 .show(ctx, conteudo);
         }
         self.acao.take()
     }
+    pub(super) fn ambiente_rodape(&self, ui: &mut egui::Ui) {
+        ui.add(
+            Icone::Computador
+                .imagem(12.)
+                .tint(ui.visuals().weak_text_color()),
+        );
+        ui.label(egui::RichText::new(&self.maquina).size(12.).weak());
+        ui.separator();
+    }
+
     fn cartao(
         &mut self,
         ui: &mut egui::Ui,
         pasta: Option<&Path>,
-        t: Option<&crate::estado::EstadoThread>,
+        app: &EstadoApp,
         paralelo: Option<&(String, bool)>,
         atalho: crate::atalhos::CombinacaoTeclas,
     ) {
-        ui.horizontal(|ui| {
-            Icone::Computador.mostrar(ui);
-            ui.add(egui::Label::new(&self.maquina).truncate());
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if Icone::PastaFechada
-                    .controle(ui, "Abrir pasta", pasta.is_some(), false)
+        let t = app.thread_ativa();
+        let maquina = linha(ui, Icone::Computador, &self.maquina, "⌄");
+        egui::Popup::menu(&maquina).show(|ui| {
+            ui.weak("Este dispositivo");
+            if let Some(p) = pasta
+                && ui
+                    .add(egui::Button::image_and_text(
+                        Icone::Pasta.imagem(15.),
+                        "Abrir pasta",
+                    ))
                     .clicked()
-                    && let Some(p) = pasta
-                {
-                    self.abrir("xdg-open", p);
-                }
-            });
+            {
+                self.abrir("xdg-open", p);
+                ui.close();
+            }
         });
+        if primeiro(app) && pasta.is_some() {
+            self.workspace(ui, app, true);
+        }
         self.seletor(ui, pasta, atalho);
         self.scripts(ui, pasta);
         divisao(ui);
         self.controles_git(ui, pasta);
         divisao(ui);
-        ui.horizontal(|ui| {
-            ui.weak("Linhagem");
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let r = Icone::MaisOpcoes.botao(ui, "Ver linhagem");
-                egui::Popup::menu(&r).width(248.).show(|ui| {
-                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
-                    if let Some(t) = t {
-                        ui.label(t.titulo_exibido());
-                        ui.weak(format!("{} turnos", t.turnos.len()));
-                        if let Some((nome, _)) = paralelo {
-                            ui.label(format!("↳ {nome}"));
+        if !primeiro(app) || pasta.is_none() {
+            ui.horizontal(|ui| {
+                ui.weak("Linhagem");
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let r = Icone::MaisOpcoes.botao(ui, "Ver linhagem");
+                    egui::Popup::menu(&r).width(248.).show(|ui| {
+                        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+                        if let Some(t) = t {
+                            ui.label(t.titulo_exibido());
+                            ui.weak(format!("{} turnos", t.turnos.len()));
+                            if let Some((nome, _)) = paralelo {
+                                ui.label(format!("↳ {nome}"));
+                            }
+                        } else {
+                            ui.weak("Nova conversa");
                         }
-                    } else {
-                        ui.weak("Nova conversa");
-                    }
-                    if let Some(p) = pasta {
-                        ui.separator();
-                        ui.weak(p.display().to_string());
-                        self.isolamento(ui, &ui.ctx().clone(), p);
-                    }
+                        if let Some(p) = pasta {
+                            ui.separator();
+                            ui.weak(p.display().to_string());
+                            self.isolamento(ui, &ui.ctx().clone(), p);
+                        }
+                    });
                 });
             });
-        });
+            divisao(ui);
+        }
         if let Some((nome, ativo)) = paralelo {
             divisao(ui);
             ui.weak("Chats paralelos");
@@ -299,15 +326,17 @@ impl Projetos {
                 self.acao = Some(Acao::Chat);
             }
         }
-        divisao(ui);
         ui.horizontal(|ui| {
+            ui.add_space(5.);
             ui.weak("Limites");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.weak("Indisponível")
             });
         });
-        divisao(ui);
-        contexto(ui, t);
+        if !primeiro(app) || pasta.is_none() {
+            divisao(ui);
+            contexto(ui, t);
+        }
         if let Some(msg) = &self.mensagem {
             ui.add(egui::Label::new(msg).wrap());
         }
@@ -331,7 +360,7 @@ impl Projetos {
                     .image_tint_follows_text_color(true)
                     .frame_when_inactive(false)
                     .right_text("")
-                    .min_size(egui::vec2(largura - 32., 32.));
+                    .min_size(egui::vec2(largura - 32., 30.));
             let resposta = ui.add_enabled(pasta.is_some(), principal);
             super::visual::rotulo(&resposta, &format!("Abrir no {nome}"));
             if resposta.on_hover_text(atalho.to_string()).clicked()
@@ -343,7 +372,7 @@ impl Projetos {
                 egui::Button::image(Icone::SetaBaixo.imagem(15.))
                     .image_tint_follows_text_color(true)
                     .frame_when_inactive(false)
-                    .min_size(egui::Vec2::splat(32.)),
+                    .min_size(egui::vec2(32., 30.)),
             );
             super::visual::rotulo(&seta, "Escolher aplicativo");
             seta
@@ -432,6 +461,9 @@ impl Projetos {
             Err(e) => self.mensagem = Some(format!("{programa}: {e}")),
         }
     }
+    pub(super) fn tem_checkout(&self) -> bool {
+        !self.resultado.branch.is_empty()
+    }
     fn seletor_branch(&mut self, ui: &mut egui::Ui) {
         let resumo = &self.resultado;
         let nome = if resumo.branch.is_empty() {
@@ -444,63 +476,92 @@ impl Projetos {
             &resumo.branch
         };
         let r = linha(ui, Icone::Git, nome, "⌄");
-        egui::Popup::menu(&r).width(250.).show(|ui| {
-            ui.horizontal(|ui| {
-                Icone::Busca.mostrar(ui);
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.busca)
-                        .hint_text("Pesquisar refs…")
-                        .desired_width(172.),
-                );
-                if Icone::Atualizar.botao(ui, "Atualizar Git").clicked() {
-                    self.origem = None;
-                }
-            });
-            ui.separator();
-            egui::ScrollArea::vertical()
-                .max_height(192.)
-                .show(ui, |ui| {
-                    let filtro = self.busca.to_lowercase();
-                    for (ref_git, remota) in &resumo.refs {
-                        if !ref_git.to_lowercase().contains(&filtro) {
-                            continue;
-                        }
-                        let atual = !remota && ref_git == &resumo.branch;
-                        let tipo = if atual {
-                            "atual"
-                        } else if *remota {
-                            "remoto"
-                        } else {
-                            "local"
-                        };
-                        let r = ui
-                            .add(
-                                egui::Button::new(ref_git)
-                                    .selected(atual)
-                                    .frame_when_inactive(atual)
-                                    .shortcut_text(tipo)
-                                    .truncate()
-                                    .min_size(egui::vec2(232., 26.)),
-                            )
-                            .on_hover_text(ref_git);
-                        if r.clicked() && !atual {
-                            let opcao = if *remota { "--track " } else { "" };
-                            self.acao = Some(Acao::Script(format!(
-                                "git switch {opcao}-- '{}'",
-                                ref_git.replace('\'', "'\"'\"'")
-                            )));
-                            ui.close();
-                        }
+        self.menu_refs(&r, None);
+    }
+    fn menu_refs(&mut self, r: &egui::Response, thread: Option<&ThreadId>) {
+        let resumo = &self.resultado;
+        egui::Popup::menu(r)
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .width(250.)
+            .show(|ui| {
+                ui.horizontal(|ui| {
+                    Icone::Busca.mostrar(ui);
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.busca)
+                            .hint_text("Pesquisar refs…")
+                            .desired_width(172.),
+                    );
+                    if Icone::Atualizar.botao(ui, "Atualizar Git").clicked() {
+                        self.origem = None;
                     }
                 });
-        });
+                ui.separator();
+                egui::ScrollArea::vertical()
+                    .max_height(192.)
+                    .show(ui, |ui| {
+                        let filtro = self.busca.to_lowercase();
+                        for (ref_git, remota) in &resumo.refs {
+                            if !ref_git.to_lowercase().contains(&filtro) {
+                                continue;
+                            }
+                            let atual = !remota && ref_git == &resumo.branch;
+                            let tipo = if atual {
+                                "atual"
+                            } else if *remota {
+                                "remoto"
+                            } else {
+                                "local"
+                            };
+                            let r = ui
+                                .add(
+                                    egui::Button::new(ref_git)
+                                        .selected(atual)
+                                        .frame_when_inactive(atual)
+                                        .shortcut_text(tipo)
+                                        .truncate()
+                                        .min_size(egui::vec2(232., 26.)),
+                                )
+                                .on_hover_text(ref_git);
+                            if r.clicked()
+                                && let Some(id) = thread
+                            {
+                                self.inicio.escolhas.entry(id.clone()).or_default().base =
+                                    (!atual).then(|| (ref_git.clone(), *remota));
+                                ui.close();
+                            } else if r.clicked() && !atual {
+                                let opcao = if *remota { "--track " } else { "" };
+                                self.acao = Some(Acao::Script(format!(
+                                    "git switch {opcao}-- '{}'",
+                                    ref_git.replace('\'', "'\"'\"'")
+                                )));
+                                ui.close();
+                            }
+                        }
+                    });
+            });
     }
     fn controles_git(&mut self, ui: &mut egui::Ui, pasta: Option<&Path>) {
         self.seletor_branch(ui);
         let resumo = &self.resultado;
-        let r = linha(ui, Icone::Publicar, "Commit e push", "⌄");
+        let publicar = !resumo.remoto && !resumo.branch.is_empty();
+        let nome = if publicar {
+            "Publicar repositório"
+        } else {
+            "Commit e push"
+        };
+        let r = linha(ui, Icone::Publicar, nome, "⌄");
         egui::Popup::menu(&r).show(|ui| {
             ui.weak("Preparar no terminal");
+            if publicar
+                && ui
+                    .button("Publicar repositório privado no GitHub")
+                    .clicked()
+            {
+                self.acao = Some(Acao::Script(
+                    "gh repo create --private --source=. --remote=origin --push".into(),
+                ));
+                ui.close();
+            }
             for (nome, cmd) in [
                 ("Commit do índice", "git commit -m ''"),
                 ("Push", "git push"),
@@ -565,7 +626,7 @@ fn dica(ui: &egui::Ui, r: &egui::Response, mostrar: impl FnOnce(&mut egui::Ui)) 
     }
 }
 fn divisao(ui: &mut egui::Ui) {
-    ui.add_space(6.);
+    ui.add_space(5.);
     ui.separator();
     ui.add_space(6.);
 }
@@ -593,6 +654,12 @@ fn agrupar(n: u64, separador: char) -> String {
     texto
 }
 fn numeros(ui: &mut egui::Ui, (mais, menos): (u64, u64)) {
+    if mais == 0 && menos == 0 {
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.weak("+0 -0");
+        });
+        return;
+    }
     ui.colored_label(
         egui::Color32::from_rgb(43, 209, 159),
         format!("+{}", agrupar(mais, ',')),
@@ -606,6 +673,7 @@ fn numeros(ui: &mut egui::Ui, (mais, menos): (u64, u64)) {
 #[derive(Debug, Default)]
 struct Resumo {
     branch: String,
+    remoto: bool,
     refs: Vec<(String, bool)>,
     grupos: [(u64, u64); 4],
 }
@@ -649,6 +717,7 @@ impl Resumo {
 fn consultar(p: &Path) -> Result<Resumo, String> {
     let mut r = Resumo {
         branch: git(p, &["branch", "--show-current"])?.trim().to_owned(),
+        remoto: !git(p, &["remote"])?.trim().is_empty(),
         ..Resumo::default()
     };
     if r.branch.is_empty() {

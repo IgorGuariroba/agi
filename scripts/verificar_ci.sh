@@ -6,8 +6,10 @@ raiz="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$raiz"
 
 echo "==> Formatação e lints Rust"
-cargo fmt --all -- --check
-cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo fmt --all --check
+cargo fmt --manifest-path fuzz/Cargo.toml --check
+cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+cargo clippy --locked --manifest-path fuzz/Cargo.toml --all-targets -- -D warnings
 
 echo "==> Testes Rust e doctests"
 if command -v cargo-nextest >/dev/null 2>&1; then
@@ -16,6 +18,15 @@ else
     cargo test --locked --workspace
 fi
 cargo test --locked --doc --workspace
+
+bash scripts/testar_concorrencia.sh
+if command -v cargo-fuzz >/dev/null 2>&1; then
+    bash scripts/testar_fuzz.sh
+else
+    echo "Aviso: cargo-fuzz ausente. A execução dos dois alvos fica para o CI."
+fi
+python3 -m unittest scripts/verificar_desempenho.py
+python3 scripts/verificar_desempenho.py "${AGI_BASE_BENCH:-HEAD}"
 
 echo "==> Documentação sem avisos"
 RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps --workspace

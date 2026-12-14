@@ -1,4 +1,4 @@
-//! SVGs do lucide-static 1.91.0 com traço branco para receber a cor do tema.
+//! SVGs do lucide-static 1.91.0 e 0.468.0 com traço branco para receber a cor do tema.
 //! A licença ISC e os créditos do Feather estão em assets/lucide/LICENSE.
 use eframe::egui;
 
@@ -27,10 +27,11 @@ macro_rules! icones {
 }
 
 icones! {
+    Geral => "sliders-horizontal", Paleta => "palette", Mensagem => "message-square", Teclado => "keyboard", Snapshot => "scan-line", Plug => "plug", Agenda => "calendar-clock", Projetos => "panels-top-left", Rede => "network", Servidor => "server", Escudo => "shield-check", Manutencao => "wrench", Labs => "flask-conical", Info => "info",
     Mundo => "globe", Terminal => "terminal", Arquivos => "files", Diff => "file-diff", Link => "link", Dispositivo => "smartphone", Bot => "bot", Chat => "messages-square", Expandir => "maximize-2", Restaurar => "minimize-2", Mais => "plus", Resumo => "square-menu", Gaveta => "panel-bottom", Publicar => "cloud-upload", MaisOpcoes => "ellipsis", Zed => "zed", Gerenciador => "folder-closed",
     Lateral => "panel-left", FecharLateral => "panel-left-close",
     Ambiente => "panel-right", Configuracao => "settings",
-    Atualizar => "refresh-cw", Nova => "square-pen", Pasta => "folder-open",
+    Baixar => "download", Atualizar => "refresh-cw", Nova => "square-pen", Pasta => "folder-open",
     PastaFechada => "folder", PastaNova => "folder-plus",
     Busca => "search", Limpar => "x", Subir => "arrow-up", Descer => "arrow-down",
     Voltar => "arrow-left", Avancar => "arrow-right",
@@ -38,7 +39,10 @@ icones! {
     SetaBaixo => "chevron-down", SetaDireita => "chevron-right",
     PullRequest => "git-pull-request", CirculoPonto => "circle-dot", Uso => "chart-no-axes-column",
     Copiar => "copy", Parar => "square", Excluir => "trash-2", Git => "git-branch",
-    Computador => "monitor", Inicio => "sparkles",
+    Computador => "monitor", PastaGit => "folder-git-2", Github => "github",
+    SemProjeto => "square-dashed", Confirmado => "circle-check", SemEscudo => "shield-off",
+    Chave => "key-round", Tocar => "play", Pausar => "pause",
+    Responder => "reply", Ouvir => "volume-2",
     Microfone => "mic", Anexar => "paperclip",
 }
 

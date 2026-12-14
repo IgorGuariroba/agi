@@ -59,6 +59,10 @@ impl PoliticaUrl {
     }
 
     /// Valida a URL contra a política configurada.
+    ///
+    /// # Errors
+    ///
+    /// Falha se a URL for inválida ou violar a política de acesso da fonte.
     pub fn validar(&self, texto: &str) -> Result<Url, ErroAtualizacao> {
         let url =
             Url::parse(texto).map_err(|e| ErroAtualizacao::UrlInvalida(format!("{texto}: {e}")))?;
@@ -98,9 +102,18 @@ fn eh_loopback(host: &str) -> bool {
 /// Origem abstrata de metadados e download de releases (GitHub real, servidor local ou pasta).
 pub trait FonteReleases: fmt::Debug + Send + Sync {
     /// Lista os releases disponíveis na origem.
+    ///
+    /// # Errors
+    ///
+    /// Falha se a fonte não puder obter ou interpretar a lista de versões.
     fn listar_releases(&self) -> Result<Vec<ReleaseBruto>, ErroAtualizacao>;
 
     /// Baixa o arquivo de `url` para `destino` impondo o limite máximo de bytes.
+    ///
+    /// # Errors
+    ///
+    /// Falha se a URL for recusada, o limite de bytes for excedido ou a transferência ou
+    /// gravação falhar.
     fn baixar_arquivo(
         &self,
         url: &str,
@@ -108,11 +121,31 @@ pub trait FonteReleases: fmt::Debug + Send + Sync {
         max_bytes: u64,
     ) -> Result<(), ErroAtualizacao>;
 
+    /// Informa o percentual quando a fonte conhece o tamanho do pacote.
+    ///
+    /// # Errors
+    ///
+    /// Propaga os erros de download, inclusive violações do limite de bytes.
+    fn baixar_com_progresso(
+        &self,
+        url: &str,
+        destino: &Path,
+        max_bytes: u64,
+        _progresso: &mut dyn FnMut(u8),
+    ) -> Result<(), ErroAtualizacao> {
+        self.baixar_arquivo(url, destino, max_bytes)
+    }
+
     /// Política de URL usada ao validar os assets selecionados.
     fn politica_url(&self) -> &PoliticaUrl;
 }
 
 /// Seleciona o release mais recente compatível com `canal` e compara com `versao_atual`.
+///
+/// # Errors
+///
+/// Falha se a versão atual for inválida ou a política rejeitar a URL do pacote ou do
+/// checksum de uma versão candidata.
 pub fn selecionar_release(
     versao_atual: &str,
     canal: Canal,
@@ -202,6 +235,11 @@ pub struct FonteGitHubCurl {
 
 impl FonteGitHubCurl {
     /// Cria uma fonte apontando para o repositório GitHub ou para `url_base` opcional.
+    ///
+    /// # Errors
+    ///
+    /// Falha se o repositório não seguir o formato `dono/nome` ou a URL base for inválida ou
+    /// proibida.
     pub fn new(
         repositorio: impl Into<String>,
         url_base: Option<String>,
@@ -259,8 +297,18 @@ impl FonteReleases for FonteGitHubCurl {
         destino: &Path,
         max_bytes: u64,
     ) -> Result<(), ErroAtualizacao> {
+        self.baixar_com_progresso(url, destino, max_bytes, &mut |_| {})
+    }
+
+    fn baixar_com_progresso(
+        &self,
+        url: &str,
+        destino: &Path,
+        max_bytes: u64,
+        progresso: &mut dyn FnMut(u8),
+    ) -> Result<(), ErroAtualizacao> {
         let validada = self.politica.validar(url)?;
-        executar_curl_para_arquivo(&validada, destino, max_bytes)
+        executar_curl_para_arquivo(&validada, destino, max_bytes, progresso)
     }
 
     fn politica_url(&self) -> &PoliticaUrl {
@@ -368,11 +416,19 @@ fn executar_curl_bytes(url: &Url, max_bytes: u64) -> Result<Vec<u8>, ErroAtualiz
     Ok(saida.stdout)
 }
 
+fn percentual_curl(linha: &str) -> Option<u8> {
+    let numero = linha.split_whitespace().last()?.strip_suffix('%')?;
+    let valor = numero.split('.').next()?.parse::<u8>().ok()?;
+    (valor <= 100).then_some(valor)
+}
+
 fn executar_curl_para_arquivo(
     url: &Url,
     destino: &Path,
     max_bytes: u64,
+    progresso: &mut dyn FnMut(u8),
 ) -> Result<(), ErroAtualizacao> {
+    use std::io::{BufRead, BufReader};
     let dir = destino.parent().ok_or_else(|| {
         ErroAtualizacao::ConfiguracaoInvalida(format!(
             "destino sem diretório pai: {}",
@@ -384,9 +440,13 @@ fn executar_curl_para_arquivo(
     let _ = fs::remove_file(&temp);
 
     let mut cmd = comando_curl_base(url, max_bytes);
-    cmd.arg("-o").arg(&temp).arg(url.as_str());
+    cmd.env("LC_ALL", "C")
+        .args(["--no-silent", "--progress-bar", "-o"])
+        .arg(&temp)
+        .arg(url.as_str())
+        .stderr(std::process::Stdio::piped());
 
-    let saida = cmd.output().map_err(|e| {
+    let mut filho = cmd.spawn().map_err(|e| {
         let _ = fs::remove_file(&temp);
         if e.kind() == std::io::ErrorKind::NotFound {
             ErroAtualizacao::FerramentaAusente("curl")
@@ -395,9 +455,25 @@ fn executar_curl_para_arquivo(
         }
     })?;
 
-    if !saida.status.success() {
+    let mut stderr = String::new();
+    let mut ultimo = None;
+    if let Some(canal) = filho.stderr.take() {
+        for parte in BufReader::new(canal).split(b'\r').map_while(Result::ok) {
+            let texto = String::from_utf8_lossy(&parte);
+            for linha in texto.lines() {
+                if let Some(p) = percentual_curl(linha) {
+                    if ultimo != Some(p) {
+                        progresso(p);
+                        ultimo = Some(p);
+                    }
+                } else if linha.contains("curl:") {
+                    stderr.push_str(linha);
+                }
+            }
+        }
+    }
+    if !filho.wait()?.success() {
         let _ = fs::remove_file(&temp);
-        let stderr = String::from_utf8_lossy(&saida.stderr).trim().to_owned();
         return Err(ErroAtualizacao::DownloadFalhou(format!(
             "curl falhou ao baixar {url}: {stderr}"
         )));
@@ -438,6 +514,13 @@ fn comando_curl_base(url: &Url, max_bytes: u64) -> Command {
 mod testes {
     use super::*;
     use crate::tipos::AtivoRelease;
+
+    #[test]
+    fn interpreta_barra_curl_sem_inventar_progresso() {
+        assert_eq!(percentual_curl("####    45.9%"), Some(45));
+        assert_eq!(percentual_curl("######## 100.0%"), Some(100));
+        assert_eq!(percentual_curl(" -=O=- "), None);
+    }
 
     fn release_ficticio(tag: &str, prerelease: bool, draft: bool) -> ReleaseBruto {
         let nome = format!("agi-{tag}-linux-x86_64.tar.gz");

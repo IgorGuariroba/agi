@@ -3,7 +3,9 @@
 pub mod atalhos;
 mod barra_estado;
 pub mod caminhos;
+mod dispositivo;
 pub mod estado;
 mod filas;
+mod preferencias;
 pub mod tela;
 pub mod transporte;
