@@ -322,7 +322,7 @@ impl<T: TransporteDaemon> AppUi<T> {
                 self.estado.esforco,
             )
         {
-            self.despachar(&cmd);
+            self.despachar(cmd);
         }
         if let Some((id, d)) = decisao {
             self.enviar_decisao(&id, d);

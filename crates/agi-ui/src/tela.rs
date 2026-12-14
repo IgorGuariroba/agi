@@ -519,20 +519,41 @@ impl<T: TransporteDaemon> AppUi<T> {
         }
     }
 
-    fn executar_acao_atalho(&mut self, ctx: &egui::Context, acao: AcaoAtalho) {
-        if let Some(indice) = acao.indice_thread() {
-            if let Some(id) = self.estado.threads_filtradas().get(indice) {
-                self.estado.selecionar_thread(id);
-            }
-            return;
+    fn selecionar_por_indice(&mut self, indice: usize) {
+        if let Some(id) = self.estado.threads_filtradas().get(indice) {
+            self.estado.selecionar_thread(id);
         }
+    }
+
+    fn abrir_projeto_externamente(&mut self) {
+        if let Some(pasta) = projetos::pasta_ativa(&self.estado) {
+            self.projetos.abrir_selecionado(pasta);
+        }
+    }
+
+    fn nova_thread_por_atalho(&mut self, acao: AcaoAtalho) {
+        let projeto = if acao == AcaoAtalho::SemProjeto {
+            self.estado.filtro_projeto = None;
+            Some(crate::estado::ProjetoId::padrao())
+        } else {
+            self.estado
+                .filtro_projeto
+                .clone()
+                .or_else(|| self.estado.thread_ativa().map(|t| t.projeto.clone()))
+        };
+        self.estado.criar_thread_local(projeto);
+        self.foco_pendente = Some(FocoPendente::Compositor);
+    }
+
+    fn executar_acao_atalho(&mut self, ctx: &egui::Context, acao: AcaoAtalho) {
+        use AcaoAtalho::{
+            Dividir, DividirVertical, FecharTerminal, NovoTerminal, TerminalAnterior,
+            TerminalSeguinte,
+        };
         match acao {
-            _ if acao.terminal() => (),
-            AcaoAtalho::AbrirExternamente => {
-                if let Some(pasta) = projetos::pasta_ativa(&self.estado) {
-                    self.projetos.abrir_selecionado(pasta);
-                }
-            }
+            TerminalAnterior | TerminalSeguinte | Dividir | DividirVertical | NovoTerminal
+            | FecharTerminal => (),
+            AcaoAtalho::AbrirExternamente => self.abrir_projeto_externamente(),
             AcaoAtalho::Detalhes => {
                 self.projetos.aberto = !self.projetos.aberto;
                 self.superficies.aberto = false;
@@ -577,21 +598,10 @@ impl<T: TransporteDaemon> AppUi<T> {
                 self.projetos.aberto = false;
                 self.superficies.alternar(acao);
             }
-            AcaoAtalho::SemProjeto => {
-                self.estado.filtro_projeto = None;
-                self.estado
-                    .criar_thread_local(Some(crate::estado::ProjetoId::padrao()));
-                self.foco_pendente = Some(FocoPendente::Compositor);
-            }
-            AcaoAtalho::NovaThread | AcaoAtalho::NovaLocal | AcaoAtalho::NovaAlternativa => {
-                let projeto = self
-                    .estado
-                    .filtro_projeto
-                    .clone()
-                    .or_else(|| self.estado.thread_ativa().map(|t| t.projeto.clone()));
-                self.estado.criar_thread_local(projeto);
-                self.foco_pendente = Some(FocoPendente::Compositor);
-            }
+            AcaoAtalho::SemProjeto
+            | AcaoAtalho::NovaThread
+            | AcaoAtalho::NovaLocal
+            | AcaoAtalho::NovaAlternativa => self.nova_thread_por_atalho(acao),
             AcaoAtalho::FocarBusca => self.paleta = Some(String::new()),
             AcaoAtalho::AlternarBarraLateral => {
                 self.barra_lateral_visivel = !self.barra_lateral_visivel;
@@ -611,7 +621,15 @@ impl<T: TransporteDaemon> AppUi<T> {
             AcaoAtalho::AbrirAtalhos => {
                 self.configuracoes.abrir_atalhos();
             }
-            _ => unreachable!("atalho tratado pelo contexto"),
+            AcaoAtalho::Ir1 => self.selecionar_por_indice(0),
+            AcaoAtalho::Ir2 => self.selecionar_por_indice(1),
+            AcaoAtalho::Ir3 => self.selecionar_por_indice(2),
+            AcaoAtalho::Ir4 => self.selecionar_por_indice(3),
+            AcaoAtalho::Ir5 => self.selecionar_por_indice(4),
+            AcaoAtalho::Ir6 => self.selecionar_por_indice(5),
+            AcaoAtalho::Ir7 => self.selecionar_por_indice(6),
+            AcaoAtalho::Ir8 => self.selecionar_por_indice(7),
+            AcaoAtalho::Ir9 => self.selecionar_por_indice(8),
         }
     }
 
@@ -678,7 +696,7 @@ impl<T: TransporteDaemon> AppUi<T> {
             .estado
             .preparar_envio_com_anexos(thread, &texto, modelo, esforco, anexos)
         {
-            self.despachar(&cmd);
+            self.despachar(cmd);
         }
     }
 
@@ -686,8 +704,16 @@ impl<T: TransporteDaemon> AppUi<T> {
         if !self.estado.conectado() {
             return;
         }
-        for id in self.estado.ordem_threads.clone() {
-            if let Some(ate) = self.estado.threads.get(&id).and_then(|t| t.retomar_em) {
+        for indice in 0..self.estado.ordem_threads.len() {
+            let id = &self.estado.ordem_threads[indice];
+            let Some(t) = self.estado.threads.get(id) else {
+                continue;
+            };
+            if t.retomar_em.is_none() && t.fila.is_empty() {
+                continue;
+            }
+            let id = id.clone();
+            if let Some(ate) = t.retomar_em {
                 ctx.request_repaint_after(std::time::Duration::from_secs(
                     ate.saturating_sub(crate::estado::agora_unix_s()),
                 ));
@@ -699,22 +725,26 @@ impl<T: TransporteDaemon> AppUi<T> {
                 ctx.request_repaint();
             }
             if let Some(cmd) = comando {
-                self.despachar(&cmd);
+                self.despachar(cmd);
             }
         }
     }
 
-    fn despachar(&mut self, cmd: &Comando) {
-        if let Comando::EnviarPedido { thread, .. }
-        | Comando::EnviarMultimodal { thread, .. }
-        | Comando::EnviarNoProjeto { thread, .. }
-        | Comando::EnviarPedidoConfigurado { thread, .. } = cmd
+    fn despachar(&mut self, cmd: Comando) {
+        if let Some((_, thread)) = id_do_pedido(&cmd)
             && let Some(t) = self.estado.threads.get_mut(thread)
         {
+            // A recuperação de falhas imediatas também consulta o envio.
             t.envio = Some(cmd.clone());
-        }
-        if let Err(e) = self.transporte.enviar(cmd.clone()) {
-            self.tratar_nao_enviado(cmd, &e);
+            if let Err(erro) = self.transporte.enviar(cmd)
+                && let Some((id, thread)) = t.envio.as_ref().and_then(id_do_pedido)
+            {
+                let (id, thread) = (id.clone(), thread.clone());
+                self.devolver_pedido(&thread, &id, &erro);
+            }
+        } else if let Err(erro) = self.transporte.enviar(cmd) {
+            self.estado
+                .registrar_aviso(format!("Falha ao enviar comando: {erro}"));
         }
     }
 
@@ -1152,6 +1182,52 @@ impl<T: TransporteDaemon> AppUi<T> {
         );
     }
 
+    fn desenhar_historico(
+        &mut self,
+        ui: &mut egui::Ui,
+        decisao_clicada: &mut Option<(AprovacaoId, Decisao)>,
+    ) -> Option<(ComandoId, ThreadId)> {
+        let conectado = self.estado.conectado();
+        let id = self.estado.thread_ativa.as_ref()?;
+        let thread = self.estado.threads.get_mut(id)?;
+        let mut recuperar = None;
+        visual::coluna(ui, |ui| {
+            egui::ScrollArea::vertical()
+                .id_salt(("historico_thread", &thread.id.0))
+                .auto_shrink([false, false])
+                .stick_to_bottom(true)
+                .show(ui, |ui| {
+                    let mut anterior = None;
+                    for turno in &thread.turnos {
+                        if let Some(de) = anterior {
+                            self.seletor.transferencia(
+                                ui,
+                                de,
+                                turno.agente,
+                                turno.modelo.as_deref().unwrap_or_default(),
+                                false,
+                            );
+                        }
+                        anterior = Some(turno);
+                        desenhar_turno(ui, turno, conectado, decisao_clicada);
+                        ui.add_space(8.0);
+                    }
+                    if let Some(de) = anterior {
+                        self.seletor.transferencia(
+                            ui,
+                            de,
+                            thread.agente,
+                            &self.estado.modelo,
+                            true,
+                        );
+                    }
+                    desenhar_fila(ui, thread);
+                    recuperar = desenhar_envios_pendentes(ui, thread);
+                });
+        });
+        recuperar
+    }
+
     fn desenhar_painel_central(&mut self, ctx: &egui::Context) {
         let inicio = projetos::primeiro(&self.estado);
         if !inicio {
@@ -1165,11 +1241,9 @@ impl<T: TransporteDaemon> AppUi<T> {
                 )
                 .show(ctx, |ui| self.desenhar_compositor(ui));
         }
-        let conectado = self.estado.conectado();
         let mut decisao_clicada: Option<(AprovacaoId, Decisao)> = None;
         let mut limpar_avisos = false;
         let mut recuperar = None;
-
         egui::CentralPanel::default().show(ctx, |ui| {
             self.desenhar_faixas_aviso(ui, &mut limpar_avisos);
 
@@ -1179,41 +1253,10 @@ impl<T: TransporteDaemon> AppUi<T> {
                 self.desenhar_compositor(ui);
                 return;
             }
-            let Some(thread) = self.estado.thread_ativa().cloned() else {return;};
-            visual::coluna(ui,|ui|{
-            egui::ScrollArea::vertical()
-                .id_salt(("historico_thread", &thread.id.0))
-                .auto_shrink([false, false])
-                .stick_to_bottom(true)
-                .show(ui, |ui| {
-                    let mut anterior = None;
-                    for turno in &thread.turnos {
-                        if let Some(de) = anterior {
-                            self.seletor.transferencia(ui, de, turno.agente, turno.modelo.as_deref().unwrap_or_default(), false);
-                        }
-                        anterior = Some(turno);
-                        desenhar_turno(ui, turno, conectado, &mut decisao_clicada);
-                        ui.add_space(8.0);
-                    }
-                    if let Some(de) = anterior {
-                        self.seletor.transferencia(ui, de, thread.agente, &self.estado.modelo, true);
-                    }
-                    if let Some(t) = self.estado.threads.get_mut(&thread.id) {
-                        desenhar_fila(ui, t);
-                    }
-                    for (idx, pedido) in thread.pedidos_aguardando_inicio.iter().enumerate() {
-                        ui.push_id(("aguardando", idx), |ui| {
-                            egui::Frame::group(ui.style()).show(ui, |ui| {
-                                ui.weak("Enviado ao daemon — aguardando início do Turno");
-                                ui.label(pedido);
-                                if thread.envio.is_some() && ui.button("Recuperar na fila").on_hover_text("Confira se o daemon recebeu o pedido antes de reenviar.").clicked(){recuperar.clone_from(&thread.envio);}
-                            });
-                        });
-                    }
-                });
-        });});
+            recuperar = self.desenhar_historico(ui, &mut decisao_clicada);
+        });
 
-        if let Some((id, thread)) = recuperar.as_ref().and_then(id_do_pedido) {
+        if let Some((id, thread)) = recuperar.as_ref() {
             self.devolver_pedido(
                 thread,
                 id,
@@ -1529,6 +1572,30 @@ fn desenhar_limite(ui: &mut egui::Ui, t: &mut EstadoThread) {
                 }
             });
         });
+}
+
+fn desenhar_envios_pendentes(
+    ui: &mut egui::Ui,
+    thread: &EstadoThread,
+) -> Option<(ComandoId, ThreadId)> {
+    let mut recuperar = None;
+    for (idx, pedido) in thread.pedidos_aguardando_inicio.iter().enumerate() {
+        ui.push_id(("aguardando", idx), |ui| {
+            egui::Frame::group(ui.style()).show(ui, |ui| {
+                ui.weak("Enviado ao daemon — aguardando início do Turno");
+                ui.label(pedido);
+                if let Some((id, thread)) = thread.envio.as_ref().and_then(id_do_pedido)
+                    && ui
+                        .button("Recuperar na fila")
+                        .on_hover_text("Confira se o daemon recebeu o pedido antes de reenviar.")
+                        .clicked()
+                {
+                    recuperar = Some((id.clone(), thread.clone()));
+                }
+            });
+        });
+    }
+    recuperar
 }
 
 fn desenhar_fila(ui: &mut egui::Ui, t: &mut EstadoThread) {

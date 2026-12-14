@@ -187,6 +187,7 @@ enum CorpoEventoFuzz {
     TurnoInterrompido,
     TurnoFalhou {
         motivo: String,
+        limite_ate: Option<u64>,
     },
 }
 
@@ -290,7 +291,9 @@ impl From<EventoFuzz> for Evento {
             },
             CorpoEventoFuzz::TurnoConcluido => CorpoEvento::TurnoConcluido,
             CorpoEventoFuzz::TurnoInterrompido => CorpoEvento::TurnoInterrompido,
-            CorpoEventoFuzz::TurnoFalhou { motivo } => CorpoEvento::TurnoFalhou { motivo },
+            CorpoEventoFuzz::TurnoFalhou { motivo, limite_ate } => {
+                CorpoEvento::TurnoFalhou { motivo, limite_ate }
+            }
         };
         Self {
             seq: Sequencia(valor.seq),

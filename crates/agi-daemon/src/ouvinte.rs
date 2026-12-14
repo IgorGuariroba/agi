@@ -5,7 +5,7 @@ use std::io;
 use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
-use tokio::net::{UnixListener, UnixStream};
+use tokio::net::UnixListener;
 
 /// Mantém o lock de instância e remove o socket ao encerrar, mas só se a
 /// entrada no caminho ainda for o socket que esta instância criou (mesmo
@@ -48,12 +48,27 @@ impl Drop for GuardaSocket {
         if meta.dev() != self.dispositivo || meta.ino() != self.inode {
             return;
         }
-        if let Err(e) = std::os::unix::net::UnixStream::connect(&self.caminho)
+        if let Err(e) = sondar(&self.caminho)
             && e.kind() == io::ErrorKind::ConnectionRefused
         {
             let _ = std::fs::remove_file(&self.caminho);
         }
     }
+}
+
+// Uma fila de conexões cheia não pode travar o Drop nem a partida do daemon.
+// Só ECONNREFUSED autoriza remover a entrada.
+fn sondar(caminho: &Path) -> io::Result<()> {
+    use rustix::net::{
+        AddressFamily, SocketAddrUnix, SocketFlags, SocketType, connect, socket_with,
+    };
+    let socket = socket_with(
+        AddressFamily::UNIX,
+        SocketType::STREAM,
+        SocketFlags::NONBLOCK | SocketFlags::CLOEXEC,
+        None,
+    )?;
+    connect(socket, &SocketAddrUnix::new(caminho)?).map_err(Into::into)
 }
 
 /// Cria o diretório do socket com 0700 e pega a guarda de instância.
@@ -83,7 +98,8 @@ pub fn travar(caminho: &Path) -> io::Result<GuardaInstancia> {
 ///
 /// Falha se a instância já estiver em uso ou se não for possível preparar e abrir o socket.
 pub async fn abrir(caminho: &Path) -> io::Result<(UnixListener, GuardaSocket)> {
-    abrir_com(travar(caminho)?).await
+    let caminho = caminho.to_owned();
+    tokio::task::spawn_blocking(move || vincular(travar(&caminho)?)).await?
 }
 
 /// Abre o socket da guarda de instância.
@@ -99,11 +115,15 @@ pub async fn abrir(caminho: &Path) -> io::Result<(UnixListener, GuardaSocket)> {
 ///
 /// Falha se não for possível preparar o caminho ou associar o ouvinte ao socket.
 pub async fn abrir_com(instancia: GuardaInstancia) -> io::Result<(UnixListener, GuardaSocket)> {
-    let caminho = instancia.socket.clone();
-    let caminho = caminho.as_path();
+    tokio::task::spawn_blocking(move || vincular(instancia)).await?
+}
+
+fn vincular(instancia: GuardaInstancia) -> io::Result<(UnixListener, GuardaSocket)> {
+    let caminho = instancia.socket();
     match std::fs::symlink_metadata(caminho) {
-        Ok(meta) if meta.file_type().is_socket() => match UnixStream::connect(caminho).await {
-            Ok(_) => return Err(em_uso(caminho)),
+        Ok(meta) if meta.file_type().is_socket() => match sondar(caminho) {
+            Ok(()) => return Err(em_uso(caminho)),
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => return Err(em_uso(caminho)),
             Err(e) if e.kind() == io::ErrorKind::ConnectionRefused => {
                 std::fs::remove_file(caminho)?;
             }

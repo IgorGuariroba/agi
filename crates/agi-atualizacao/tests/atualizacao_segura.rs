@@ -251,7 +251,6 @@ impl DaemonSimulado {
 
         let estado_arc = Arc::clone(&self.estado);
         let flag_thread = Arc::clone(&flag);
-        let sock_clone = socket.clone();
         let join = thread::spawn(move || {
             while !flag_thread.load(Ordering::Relaxed) {
                 match listener.accept() {
@@ -268,7 +267,7 @@ impl DaemonSimulado {
                     Err(_) => break,
                 }
             }
-            let _ = fs::remove_file(sock_clone);
+            let _ = fs::remove_file(socket);
         });
         *self.handle.lock().expect("handle") = Some(join);
         Ok(())
@@ -856,14 +855,12 @@ fn controlador_ui_troca_canal_aguarda_turno_e_sinaliza_reinicio() {
 
     let notifs = Arc::new(AtomicU64::new(0));
     let notifs_cb = Arc::clone(&notifs);
-    let caminhos_cb = caminhos.clone();
-    let releases_cb = releases.clone();
     let daemon_cb = Arc::clone(&daemon);
 
     let ctrl = ControladorAtualizacaoUi::new(move || {
         Ok(construir_atualizador(
-            caminhos_cb.clone(),
-            &releases_cb,
+            caminhos.clone(),
+            &releases,
             Arc::clone(&daemon_cb),
         ))
     })
@@ -1049,19 +1046,22 @@ fn cancelar_espera_grafica_preserva_instalacao_e_limpa_agendamento() {
     construir_pacote_release(&releases, "v0.2.0", "DAEMON_V2", "UI_V2", "CLI_V2");
     escrever_releases_json(&releases, &[("v0.2.0", false, false)]);
     let base = caminhos.clone();
-    let servidor = daemon.clone();
     let ctrl = ControladorAtualizacaoUi::new(move || {
         Ok(construir_atualizador(
             base.clone(),
             &releases,
-            servidor.clone(),
+            daemon.clone(),
         ))
     })
     .expect("controlador");
     ctrl.solicitar_atualizar_quando_terminar().expect("agenda");
     esperar_ate(LIMITE_ESPERA, || ctrl.estado().pendente.is_some());
+    assert!(matches!(
+        ctrl.solicitar_atualizar_quando_terminar(),
+        Err(ErroAtualizacao::AtualizacaoEmAndamento)
+    ));
     assert!(ctrl.cancelar_agendamento().expect("cancela"));
-    daemon.adicionar_evento("t1", CorpoEvento::TurnoConcluido);
+    // O cancelamento deve liberar o controlador mesmo com o Turno ainda aberto.
     esperar_ate(LIMITE_ESPERA, || ctrl.solicitar_verificacao().is_ok());
     esperar_ate(LIMITE_ESPERA, || ctrl.estado().ultima_verificacao.is_some());
     let estado = ctrl.estado();

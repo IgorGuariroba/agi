@@ -80,7 +80,7 @@ async fn atender(
                 if lidos? == 0 {
                     return encerrar(escrita, assinatura, publicador).await;
                 }
-                if let Some(nova) = tratar(&linha, &mut escrita, publicador, turnos).await? {
+                if let Some(nova) = tratar(&mut linha, &mut escrita, publicador, turnos).await? {
                     assinatura = Some(nova);
                 }
                 linha.clear();
@@ -129,12 +129,20 @@ async fn proximo(
 /// Trata uma linha recebida; devolve a nova assinatura se for `Assinar`.
 /// Erro só quando o replay do `Assinar` falha: a conexão deve ser fechada.
 async fn tratar(
-    bytes: &[u8],
+    bytes: &mut Vec<u8>,
     escrita: &mut OwnedWriteHalf,
     publicador: &Publicador,
     turnos: Option<&Turnos>,
 ) -> io::Result<Option<Assinatura>> {
-    let Some(comando) = ler_comando(bytes) else {
+    // Uma linha com anexos pode ter vários MiB. Transfere o buffer inteiro
+    // para o parser sem duplicar os dados nem reter a alocação na conexão.
+    let comando = if bytes.len() > 64 * 1024 {
+        let linha = std::mem::take(bytes);
+        tokio::task::spawn_blocking(move || ler_comando(&linha)).await?
+    } else {
+        ler_comando(bytes)
+    };
+    let Some(comando) = comando else {
         return Ok(None);
     };
     match comando {
@@ -456,14 +464,21 @@ mod testes {
         );
         publicador.diario().lock().await.falhar_leitura = true;
 
-        // Sem ceder a vez (runtime de uma thread), três eventos estouram o
-        // canal de 1: a lacuna só se fecha pelo replay, que falha.
-        for _ in 0..3 {
-            publicador
-                .anexar(t1(), CorpoEvento::TurnoConcluido)
-                .await
-                .expect("anexa");
-        }
+        // Mantém o executor de uma thread parado enquanto outra thread publica.
+        // Assim a conexão não drena o canal de 1 entre os commits assíncronos.
+        let runtime = tokio::runtime::Handle::current();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                runtime.block_on(async {
+                    for _ in 0..3 {
+                        publicador
+                            .anexar(t1(), CorpoEvento::TurnoConcluido)
+                            .await
+                            .expect("anexa");
+                    }
+                });
+            });
+        });
 
         assert_eq!(proxima_linha(&mut linhas).await, None);
         assert!(tarefa.await.expect("tarefa").is_err());

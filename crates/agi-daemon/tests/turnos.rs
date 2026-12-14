@@ -74,11 +74,10 @@ impl DaemonTeste {
     async fn derrubar(self) {
         self.servidor.abort();
         let _ = self.servidor.await;
-        drop(self.publicador);
-        drop(self.turnos);
-        for _ in 0..10 {
-            tokio::task::yield_now().await;
-        }
+        // A UI pode receber o evento final antes de a tarefa liberar o diário.
+        tokio::time::timeout(Duration::from_secs(5), self.turnos.encerrar())
+            .await
+            .expect("encerramento dos turnos");
     }
 
     async fn conectar(&self) -> Cliente {
@@ -1300,7 +1299,8 @@ async fn socket_transporta_anexo_sem_publicar_conteudo_no_historico() {
     );
     let mut ui = daemon.conectar().await;
     ui.assinar(0).await;
-    let anexo = agi_protocolo::Anexo::novo("nota.txt".into(), b"conteudo privado").expect("anexo");
+    let anexo = agi_protocolo::Anexo::novo("nota.txt".into(), &b"conteudo privado".repeat(8192))
+        .expect("anexo");
     ui.enviar(&Comando::EnviarMultimodal {
         comando: ComandoId("m".into()),
         thread: ThreadId("t".into()),

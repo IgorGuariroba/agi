@@ -37,15 +37,21 @@ pub async fn iniciar(
     arquivo: &Path,
     legado: &Path,
 ) -> Result<Iniciado, Box<dyn std::error::Error>> {
-    let instancia = ouvinte::travar(sock)?;
-    if let Some(dir) = arquivo.parent() {
-        std::fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(dir)?;
-    }
-    // Importa o diário JSON Lines de versões anteriores antes de aceitar conexões.
-    let publicador = Publicador::new(Diario::abrir_importando(arquivo, legado, &instancia)?);
+    let (sock, arquivo, legado) = (sock.to_owned(), arquivo.to_owned(), legado.to_owned());
+    let (instancia, diario) = tokio::task::spawn_blocking(move || {
+        let instancia = ouvinte::travar(&sock)?;
+        if let Some(dir) = arquivo.parent() {
+            std::fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(dir)?;
+        }
+        // Importa o diário JSON Lines de versões anteriores antes de aceitar conexões.
+        let diario = Diario::abrir_importando(&arquivo, &legado, &instancia)?;
+        Ok::<_, crate::diario::ErroDiario>((instancia, diario))
+    })
+    .await??;
+    let publicador = Publicador::new(diario);
     let (ouvinte, guarda) = ouvinte::abrir_com(instancia).await?;
     Ok(Iniciado {
         publicador,

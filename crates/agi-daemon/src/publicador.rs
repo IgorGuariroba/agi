@@ -9,7 +9,7 @@ use agi_protocolo::{
     AprovacaoId, ComandoId, CorpoEvento, Decisao, EdicaoHarness, Evento, RegistroEdicaoHarness,
     Sequencia, ThreadId,
 };
-use tokio::sync::{Mutex, broadcast};
+use tokio::sync::{Mutex, OwnedMutexGuard, broadcast};
 
 use crate::diario::{
     Diario, ErroDiario, ErroEdicaoHarness, OpcoesTurno, ProvedorId, Resultado, SessaoCliId,
@@ -26,6 +26,22 @@ pub struct Publicador {
     /// Só recebe `send` com o lock do diário seguro: quem se inscreve com o
     /// lock seguro vê cada evento novo exatamente uma vez (replay ou canal).
     novos: broadcast::Sender<Evento>,
+}
+
+// Espera a vez no executor assíncrono, sem ocupar uma thread do pool por
+// operação enfileirada. A guarda acompanha a E/S mesmo se o chamador desistir.
+async fn no_diario<T, E>(
+    diario: &Arc<Mutex<Diario>>,
+    operacao: impl FnOnce(OwnedMutexGuard<Diario>) -> Result<T, E> + Send + 'static,
+) -> Result<T, E>
+where
+    T: Send + 'static,
+    E: From<ErroDiario> + Send + 'static,
+{
+    let guarda = Arc::clone(diario).lock_owned().await;
+    tokio::task::spawn_blocking(move || operacao(guarda))
+        .await
+        .map_err(|erro| ErroDiario::Io(std::io::Error::other(erro)))?
 }
 
 impl Publicador {
@@ -55,12 +71,14 @@ impl Publicador {
         thread: ThreadId,
         corpo: CorpoEvento,
     ) -> Result<Sequencia, ErroDiario> {
-        let mut diario = self.diario.lock().await;
-        let evento = diario.anexar_confirmado(thread, corpo)?;
-        let seq = evento.seq;
-        self.publicar(evento);
-        drop(diario);
-        Ok(seq)
+        let novos = self.novos.clone();
+        no_diario(&self.diario, move |mut diario| {
+            let evento = diario.anexar_confirmado(thread, corpo)?;
+            let seq = evento.seq;
+            let _ = novos.send(evento);
+            Ok(seq)
+        })
+        .await
     }
 
     /// Decide uma aprovação; só a primeira decisão é persistida e publicada.
@@ -74,17 +92,20 @@ impl Publicador {
         aprovacao: &AprovacaoId,
         decisao: Decisao,
     ) -> Result<Resultado, ErroDiario> {
-        let mut diario = self.diario.lock().await;
-        let resultado = match diario.decidir_confirmado(comando, aprovacao, decisao)? {
-            Some(evento) => {
-                let seq = evento.seq;
-                self.publicar(evento);
-                Resultado::Registrada(seq)
-            }
-            None => Resultado::Repetida,
-        };
-        drop(diario);
-        Ok(resultado)
+        let aprovacao = aprovacao.clone();
+        let novos = self.novos.clone();
+        no_diario(&self.diario, move |mut diario| {
+            let resultado = match diario.decidir_confirmado(comando, &aprovacao, decisao)? {
+                Some(evento) => {
+                    let seq = evento.seq;
+                    let _ = novos.send(evento);
+                    Resultado::Registrada(seq)
+                }
+                None => Resultado::Repetida,
+            };
+            Ok(resultado)
+        })
+        .await
     }
 
     /// Histórico depois de `desde` (lido do SQLite) seguido dos eventos
@@ -105,8 +126,11 @@ impl Publicador {
         desde: Sequencia,
         intervalo: impl Future<Output = ()>,
     ) -> Result<Assinatura, ErroDiario> {
-        let diario = self.diario.lock().await;
-        let historico = diario.desde(desde)?;
+        let (diario, historico) = no_diario(&self.diario, move |diario| {
+            let historico = diario.desde(desde)?;
+            Ok::<_, ErroDiario>((diario, historico))
+        })
+        .await?;
         intervalo.await;
         let novos = self.novos.subscribe();
         drop(diario);
@@ -131,7 +155,7 @@ impl Publicador {
     ///
     /// Falha se não for possível ler ou decodificar o histórico do diário.
     pub async fn historico(&self) -> Result<Vec<Evento>, ErroDiario> {
-        self.diario.lock().await.desde(Sequencia(0))
+        no_diario(&self.diario, move |diario| diario.desde(Sequencia(0))).await
     }
 
     pub(crate) async fn contexto_troca(
@@ -139,7 +163,12 @@ impl Publicador {
         thread: &ThreadId,
         atual: &agi_protocolo::Destino,
     ) -> Result<Option<(agi_protocolo::Destino, String)>, ErroDiario> {
-        self.diario.lock().await.contexto_troca(thread, atual)
+        let thread = thread.clone();
+        let atual = atual.clone();
+        no_diario(&self.diario, move |diario| {
+            diario.contexto_troca(&thread, &atual)
+        })
+        .await
     }
 
     pub(crate) async fn ja_decidida(&self, id: &AprovacaoId) -> bool {
@@ -163,10 +192,13 @@ impl Publicador {
         provedor: &ProvedorId,
         sessao: &SessaoCliId,
     ) -> Result<(), ErroDiario> {
-        self.diario
-            .lock()
-            .await
-            .guardar_sessao_cli(thread, provedor, sessao)
+        let thread = thread.clone();
+        let provedor = provedor.clone();
+        let sessao = sessao.clone();
+        no_diario(&self.diario, move |mut diario| {
+            diario.guardar_sessao_cli(&thread, &provedor, &sessao)
+        })
+        .await
     }
 
     /// Guarda **Modelo** e **Esforço** do **Turno** que vai começar.
@@ -179,10 +211,12 @@ impl Publicador {
         thread: &ThreadId,
         opcoes: &OpcoesTurno,
     ) -> Result<(), ErroDiario> {
-        self.diario
-            .lock()
-            .await
-            .guardar_opcoes_turno(thread, opcoes)
+        let thread = thread.clone();
+        let opcoes = opcoes.clone();
+        no_diario(&self.diario, move |mut diario| {
+            diario.guardar_opcoes_turno(&thread, &opcoes)
+        })
+        .await
     }
 
     /// Opções do último **Turno** da Thread.
@@ -191,7 +225,8 @@ impl Publicador {
     ///
     /// Falha se o diário não puder consultar as opções do turno.
     pub async fn opcoes_turno(&self, thread: &ThreadId) -> Result<OpcoesTurno, ErroDiario> {
-        self.diario.lock().await.opcoes_turno(thread)
+        let thread = thread.clone();
+        no_diario(&self.diario, move |diario| diario.opcoes_turno(&thread)).await
     }
 
     /// Id de sessão do CLI do Provedor guardado para a Thread, se houver.
@@ -204,7 +239,12 @@ impl Publicador {
         thread: &ThreadId,
         provedor: &ProvedorId,
     ) -> Result<Option<SessaoCliId>, ErroDiario> {
-        self.diario.lock().await.sessao_cli(thread, provedor)
+        let thread = thread.clone();
+        let provedor = provedor.clone();
+        no_diario(&self.diario, move |diario| {
+            diario.sessao_cli(&thread, &provedor)
+        })
+        .await
     }
 
     /// Valida e persiste uma tentativa de edição de harness fora do diário de Eventos.
@@ -216,7 +256,11 @@ impl Publicador {
         &self,
         registro: &EdicaoHarness,
     ) -> Result<u64, ErroEdicaoHarness> {
-        self.diario.lock().await.registrar_edicao_harness(registro)
+        let registro = registro.clone();
+        no_diario(&self.diario, move |mut diario| {
+            diario.registrar_edicao_harness(&registro)
+        })
+        .await
     }
 
     /// Lê uma página do histórico de edições de harness (ver
@@ -231,23 +275,18 @@ impl Publicador {
         split: Option<&str>,
         depois_de: u64,
     ) -> Result<(Vec<RegistroEdicaoHarness>, bool), ErroEdicaoHarness> {
-        self.diario
-            .lock()
-            .await
-            .edicoes_harness(problema_id, split, depois_de)
+        let problema_id = problema_id.map(str::to_owned);
+        let split = split.map(str::to_owned);
+        no_diario(&self.diario, move |diario| {
+            diario.edicoes_harness(problema_id.as_deref(), split.as_deref(), depois_de)
+        })
+        .await
     }
 
     /// Diário compartilhado, para os testes do crate ligarem as costuras.
     #[cfg(test)]
     pub(crate) fn diario(&self) -> &Arc<Mutex<Diario>> {
         &self.diario
-    }
-
-    /// Envia ao canal o evento que o diário acabou de confirmar. Quem chama
-    /// ainda segura o lock do diário, então a ordem do canal é a da sequência.
-    fn publicar(&self, evento: Evento) {
-        // Sem assinantes, `send` falha; o evento já está no diário.
-        let _ = self.novos.send(evento);
     }
 }
 
@@ -298,7 +337,8 @@ impl Assinatura {
                     return Ok(self.fila.pop_front());
                 }
                 // Lacuna: repõe tudo depois do último enviado a partir do diário.
-                let repostos = self.diario.lock().await.desde(self.ultima)?;
+                let ultima = self.ultima;
+                let repostos = no_diario(&self.diario, move |diario| diario.desde(ultima)).await?;
                 self.fila = repostos.into();
                 continue;
             }
@@ -330,6 +370,20 @@ mod testes {
 
     fn texto(t: &str) -> CorpoEvento {
         CorpoEvento::TextoParcial { texto: t.into() }
+    }
+
+    #[tokio::test]
+    async fn replay_nao_bloqueia_a_thread_do_executor() {
+        let publicador = Publicador::new(Diario::em_memoria().expect("diário"));
+        publicador.assinar(Sequencia(0)).await.expect("assina");
+        let leitura = publicador
+            .diario
+            .lock()
+            .await
+            .ultima_leitura
+            .get()
+            .expect("leitura");
+        assert_ne!(leitura, std::thread::current().id());
     }
 
     /// Depois do commit, o evento vai ao canal sem nova leitura do banco: uma

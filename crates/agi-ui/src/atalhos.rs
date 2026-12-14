@@ -118,21 +118,6 @@ impl AcaoAtalho {
         Self::Ir9,
     ];
 
-    pub(crate) fn indice_thread(self) -> Option<usize> {
-        [
-            Self::Ir1,
-            Self::Ir2,
-            Self::Ir3,
-            Self::Ir4,
-            Self::Ir5,
-            Self::Ir6,
-            Self::Ir7,
-            Self::Ir8,
-            Self::Ir9,
-        ]
-        .iter()
-        .position(|&a| a == self)
-    }
     pub(crate) const fn terminal(self) -> bool {
         matches!(
             self,
@@ -499,6 +484,10 @@ impl TeclaAtalho {
     }
 
     /// Analisa o nome textual de uma tecla (insensível a maiúsculas).
+    ///
+    /// # Errors
+    ///
+    /// Falha se o texto não identificar uma tecla reconhecida.
     pub fn parse(texto: &str) -> Result<Self, ErroAtalho> {
         let limpa = texto.trim();
         let minuscula = limpa.to_ascii_lowercase();
@@ -526,10 +515,6 @@ impl TeclaAtalho {
             "q" => Self::Q,
             "r" => Self::R,
             "s" => Self::S,
-    ///
-    /// # Errors
-    ///
-    /// Falha se o texto não identificar uma tecla reconhecida.
             "t" => Self::T,
             "u" => Self::U,
             "v" => Self::V,
@@ -701,6 +686,11 @@ impl CombinacaoTeclas {
     }
 
     /// Analisa textos como `"Ctrl+Enter"`, `"Ctrl+Shift+A"`, `"Esc"` ou `"Alt+Down"`.
+    ///
+    /// # Errors
+    ///
+    /// Falha se a combinação estiver vazia ou contiver uma tecla ou sequência de modificadores
+    /// inválida.
     pub fn parse(texto: &str) -> Result<Self, ErroAtalho> {
         let limpa = texto.trim();
         if limpa.is_empty() {
@@ -732,11 +722,6 @@ impl CombinacaoTeclas {
                     tecla = Some(TeclaAtalho::parse(token)?);
                 }
             }
-    ///
-    /// # Errors
-    ///
-    /// Falha se a combinação estiver vazia ou contiver uma tecla ou sequência de modificadores
-    /// inválida.
         }
 
         let Some(tecla) = tecla else {
@@ -852,6 +837,10 @@ impl MapaAtalhos {
     }
 
     /// Atualiza uma ação se não houver conflito com outra ação.
+    ///
+    /// # Errors
+    ///
+    /// Falha se outra ação usar a mesma combinação em um contexto de foco compartilhado.
     pub fn definir(
         &mut self,
         acao: AcaoAtalho,
@@ -874,6 +863,10 @@ impl MapaAtalhos {
     }
 
     /// Valida e aplica um conjunto completo de atalhos de forma atômica.
+    ///
+    /// # Errors
+    ///
+    /// Falha se alguma combinação for inválida ou se o mapa resultante contiver conflitos.
     pub fn aplicar_lote(&mut self, entradas: &[(AcaoAtalho, String)]) -> Result<(), ErroAtalho> {
         let mut candidato = self.mapa.clone();
         for (acao, texto) in entradas {
@@ -883,10 +876,6 @@ impl MapaAtalhos {
         validar_sem_conflitos(&candidato)?;
         self.mapa = candidato;
         Ok(())
-    ///
-    /// # Errors
-    ///
-    /// Falha se outra ação usar a mesma combinação em um contexto de foco compartilhado.
     }
 
     /// Restaura todas as ações aos atalhos padrão.
@@ -895,6 +884,10 @@ impl MapaAtalhos {
     }
 
     /// Serializa os atalhos em JSON legível.
+    ///
+    /// # Errors
+    ///
+    /// Falha se o mapa de atalhos não puder ser serializado em JSON.
     pub fn serializar_json(&self) -> Result<String, ErroAtalho> {
         let legivel: BTreeMap<AcaoAtalho, String> = self
             .mapa
@@ -905,14 +898,14 @@ impl MapaAtalhos {
     }
 
     /// Carrega atalhos de JSON fazendo merge sobre os padrões e validando conflitos.
+    ///
+    /// # Errors
+    ///
+    /// Falha se o JSON for inválido ou se os atalhos forem inválidos ou conflitantes.
     pub fn carregar_json(texto: &str) -> Result<Self, ErroAtalho> {
         let overrides: BTreeMap<AcaoAtalho, String> =
             serde_json::from_str(texto).map_err(|e| ErroAtalho::Json(e.to_string()))?;
         let mut candidato = Self::default().mapa;
-    ///
-    /// # Errors
-    ///
-    /// Falha se alguma combinação for inválida ou se o mapa resultante contiver conflitos.
         for (acao, valor) in overrides {
             let comb = CombinacaoTeclas::parse(&valor)?;
             candidato.insert(acao, comb);
@@ -922,6 +915,11 @@ impl MapaAtalhos {
     }
 
     /// Carrega atalhos de disco; se o arquivo ainda não existir, retorna os padrões.
+    ///
+    /// # Errors
+    ///
+    /// Falha se o arquivo não puder ser lido ou contiver uma configuração inválida. Um arquivo
+    /// ausente resulta nos atalhos padrão.
     pub fn carregar_arquivo(caminho: &Path) -> Result<Self, ErroAtalho> {
         match fs::read_to_string(caminho) {
             Ok(texto) => Self::carregar_json(&texto),
@@ -930,11 +928,11 @@ impl MapaAtalhos {
         }
     }
 
+    /// Grava os atalhos em disco criando os diretórios pais se necessário.
     ///
     /// # Errors
     ///
-    /// Falha se o mapa de atalhos não puder ser serializado em JSON.
-    /// Grava os atalhos em disco criando os diretórios pais se necessário.
+    /// Falha ao criar o diretório, serializar os atalhos ou gravar o arquivo.
     pub fn salvar_arquivo(&self, caminho: &Path) -> Result<(), ErroAtalho> {
         if let Some(dir) = caminho.parent() {
             fs::create_dir_all(dir).map_err(|e| ErroAtalho::Io(e.to_string()))?;
@@ -944,10 +942,6 @@ impl MapaAtalhos {
     }
 
     /// Consome do `egui` o primeiro evento de tecla que dispare uma ação válida
-    ///
-    /// # Errors
-    ///
-    /// Falha se o JSON for inválido ou se os atalhos forem inválidos ou conflitantes.
     /// no contexto atual, evitando que o widget focado receba a tecla (ex.: `\n`
     /// em `Ctrl+Enter`).
     pub fn consumir_acao(
@@ -961,11 +955,6 @@ impl MapaAtalhos {
             for (indice, evento) in input.events.iter().enumerate() {
                 if let egui::Event::Key {
                     key,
-    ///
-    /// # Errors
-    ///
-    /// Falha se o arquivo não puder ser lido ou contiver uma configuração inválida. Um arquivo
-    /// ausente resulta nos atalhos padrão.
                     pressed: true,
                     repeat: false,
                     modifiers,
@@ -975,10 +964,6 @@ impl MapaAtalhos {
                         let comb = self.combinacao(acao);
                         (!em_campo_texto || comb.permite_em_campo_texto())
                             && comb.corresponde_egui(*modifiers, *key)
-    ///
-    /// # Errors
-    ///
-    /// Falha ao criar o diretório, serializar os atalhos ou gravar o arquivo.
                             && pode_executar(acao)
                     })
                 {

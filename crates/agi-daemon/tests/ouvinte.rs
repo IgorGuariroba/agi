@@ -256,3 +256,22 @@ async fn guarda_preserva_outro_socket_orfao_no_mesmo_dispositivo() {
     drop(guarda);
     assert!(caminho.exists());
 }
+
+#[tokio::test]
+async fn fila_cheia_nao_trava_a_guarda_nem_remove_socket_vivo() {
+    let dir = DirTemp::novo();
+    let caminho = dir.caminho("d.sock");
+    let (ouvinte, guarda) = ouvinte::abrir(&caminho).await.expect("abre");
+    // No Linux o backlog zero permite uma conexão pendente.
+    rustix::net::listen(&ouvinte, 0).expect("reduz fila");
+    let _cliente = tokio::net::UnixStream::connect(&caminho)
+        .await
+        .expect("ocupa fila");
+    let tarefa = tokio::task::spawn_blocking(move || drop(guarda));
+    let resultado = tokio::time::timeout(std::time::Duration::from_secs(2), tarefa).await;
+    drop(ouvinte);
+    resultado
+        .expect("guarda não espera accept")
+        .expect("libera guarda");
+    assert!(caminho.exists());
+}

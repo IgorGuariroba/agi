@@ -157,6 +157,8 @@ pub struct Diario {
     /// Costura de teste: toda leitura de eventos do banco falha.
     #[cfg(test)]
     pub(crate) falhar_leitura: bool,
+    #[cfg(test)]
+    pub(crate) ultima_leitura: std::cell::Cell<Option<std::thread::ThreadId>>,
 }
 
 pub use agi_protocolo::{EdicaoHarness, ErroValidacaoHarness, RegistroEdicaoHarness};
@@ -590,6 +592,8 @@ impl Diario {
             falhar_apos_gravar: false,
             #[cfg(test)]
             falhar_leitura: false,
+            #[cfg(test)]
+            ultima_leitura: std::cell::Cell::new(None),
         };
         // Todas as linhas, inclusive `seq <= 0`, que o replay nunca lê.
         for evento in ler_todos(&diario.banco)? {
@@ -710,6 +714,8 @@ impl Diario {
     ///
     /// Falha se não for possível ler ou decodificar os eventos após a sequência indicada.
     pub fn desde(&self, seq: Sequencia) -> Result<Vec<Evento>, ErroDiario> {
+        #[cfg(test)]
+        self.ultima_leitura.set(Some(std::thread::current().id()));
         #[cfg(test)]
         if self.falhar_leitura {
             return Err(io::Error::other("leitura simulada falhou").into());

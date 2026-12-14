@@ -574,33 +574,24 @@ impl Atualizador {
         preparado: PreparadoStaging,
         progresso: &mut dyn FnMut(EtapaAtualizacao),
     ) -> Result<ResultadoAtualizacao, ErroAtualizacao> {
-        if politica != PoliticaExecucao::ForcarAgora {
-            progresso(EtapaAtualizacao::VerificandoAtividadeDaemon);
-            if let Some(atividade) = self.sonda.atividade_atual(TIMEOUT_SONDA_CURTA)?
-                && atividade.ocupado()
-            {
-                return match politica {
-                    PoliticaExecucao::Agora => {
-                        let _ = fs::remove_dir_all(&preparado.pendente.dir_preparado);
-                        Err(ErroAtualizacao::DaemonOcupado(atividade))
-                    }
-                    PoliticaExecucao::QuandoTerminar => {
-                        let json = serde_json::to_vec_pretty(&preparado.pendente)?;
-                        gravar_arquivo_atomico(
-                            &self.caminhos.arquivo_pendente(),
-                            &json,
-                            0o600,
-                            0o700,
-                        )?;
-                        progresso(EtapaAtualizacao::Concluida);
-                        Ok(ResultadoAtualizacao::Agendada {
-                            pendente: preparado.pendente,
-                            atividade,
-                        })
-                    }
-                    PoliticaExecucao::ForcarAgora => unreachable!(),
-                };
+        if politica == PoliticaExecucao::ForcarAgora {
+            return self.aplicar_transacao(&preparado, progresso);
+        }
+        progresso(EtapaAtualizacao::VerificandoAtividadeDaemon);
+        if let Some(atividade) = self.sonda.atividade_atual(TIMEOUT_SONDA_CURTA)?
+            && atividade.ocupado()
+        {
+            if politica == PoliticaExecucao::Agora {
+                let _ = fs::remove_dir_all(&preparado.pendente.dir_preparado);
+                return Err(ErroAtualizacao::DaemonOcupado(atividade));
             }
+            let json = serde_json::to_vec_pretty(&preparado.pendente)?;
+            gravar_arquivo_atomico(&self.caminhos.arquivo_pendente(), &json, 0o600, 0o700)?;
+            progresso(EtapaAtualizacao::Concluida);
+            return Ok(ResultadoAtualizacao::Agendada {
+                pendente: preparado.pendente,
+                atividade,
+            });
         }
 
         self.aplicar_transacao(&preparado, progresso)

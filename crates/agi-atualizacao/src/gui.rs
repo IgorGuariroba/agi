@@ -85,8 +85,8 @@ pub struct EstadoUiAtualizacao {
 pub struct ControladorAtualizacaoUi {
     fabrica: FabricaAtualizador,
     estado: Arc<Mutex<EstadoUiAtualizacao>>,
-    trabalho_ativo: Arc<Mutex<bool>>,
-    cancelar_espera: Arc<Mutex<Option<Arc<AtomicBool>>>>,
+    // A presença do sinal reserva a tarefa. Só a espera de agendamento o consulta.
+    tarefa: Arc<Mutex<Option<Arc<AtomicBool>>>>,
     ao_mudar: SlotCallback,
     timeout_espera: Option<Duration>,
 }
@@ -95,7 +95,7 @@ impl fmt::Debug for ControladorAtualizacaoUi {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ControladorAtualizacaoUi")
             .field("estado", &self.estado)
-            .field("trabalho_ativo", &self.trabalho_ativo)
+            .field("tarefa", &self.tarefa)
             .field("timeout_espera", &self.timeout_espera)
             .finish_non_exhaustive()
     }
@@ -103,11 +103,7 @@ impl fmt::Debug for ControladorAtualizacaoUi {
 
 impl Drop for ControladorAtualizacaoUi {
     fn drop(&mut self) {
-        if let Ok(guard) = self.cancelar_espera.lock()
-            && let Some(flag) = guard.as_ref()
-        {
-            flag.store(true, Ordering::Release);
-        }
+        self.sinalizar_cancelamento();
     }
 }
 
@@ -147,8 +143,7 @@ impl ControladorAtualizacaoUi {
         Ok(Self {
             fabrica,
             estado: Arc::new(Mutex::new(inicial)),
-            trabalho_ativo: Arc::new(Mutex::new(false)),
-            cancelar_espera: Arc::new(Mutex::new(None)),
+            tarefa: Arc::new(Mutex::new(None)),
             ao_mudar: Arc::new(Mutex::new(None)),
             timeout_espera: None,
         })
@@ -242,11 +237,11 @@ impl ControladorAtualizacaoUi {
             let at = (ctx.fabrica)()?;
             let mut progresso = |etapa: EtapaAtualizacao| {
                 ctx.atualizar_estado(|e| {
-                    e.fase = FaseUiAtualizacao::Atualizando(etapa.clone());
+                    e.fase = FaseUiAtualizacao::Atualizando(etapa);
                 });
             };
             let desfecho = at.atualizar(PoliticaExecucao::Agora, &mut progresso)?;
-            aplicar_desfecho_no_estado(&ctx, &at, desfecho)
+            aplicar_desfecho_no_estado(ctx, &at, desfecho)
         })
     }
 
@@ -257,20 +252,11 @@ impl ControladorAtualizacaoUi {
     ///
     /// Retorna `AtualizacaoEmAndamento` se outra tarefa estiver ativa.
     pub fn solicitar_atualizar_quando_terminar(&self) -> Result<(), ErroAtualizacao> {
-        let cancel_flag = Arc::new(AtomicBool::new(false));
-        {
-            let mut g = match self.cancelar_espera.lock() {
-                Ok(g) => g,
-                Err(p) => p.into_inner(),
-            };
-            *g = Some(Arc::clone(&cancel_flag));
-        }
-
-        let res = self.iniciar_tarefa(move |ctx| {
+        self.iniciar_tarefa(|ctx| {
             let at = (ctx.fabrica)()?;
             let mut progresso = |etapa: EtapaAtualizacao| {
                 ctx.atualizar_estado(|e| {
-                    e.fase = match &etapa {
+                    e.fase = match etapa {
                         EtapaAtualizacao::AguardandoDaemonOcioso { atividade } => {
                             e.atividade_daemon = Some(atividade.clone());
                             let alvo = match &e.situacao {
@@ -279,12 +265,9 @@ impl ControladorAtualizacaoUi {
                                 }
                                 _ => None,
                             };
-                            FaseUiAtualizacao::AguardandoDaemonOcioso {
-                                alvo,
-                                atividade: atividade.clone(),
-                            }
+                            FaseUiAtualizacao::AguardandoDaemonOcioso { alvo, atividade }
                         }
-                        _ => FaseUiAtualizacao::Atualizando(etapa.clone()),
+                        _ => FaseUiAtualizacao::Atualizando(etapa),
                     };
                 });
             };
@@ -306,7 +289,7 @@ impl ControladorAtualizacaoUi {
                         e.fase = FaseUiAtualizacao::AguardandoDaemonOcioso { alvo, atividade };
                     });
                     at.aguardar_e_aplicar_pendente(
-                        &cancel_flag,
+                        &ctx.cancelar,
                         ctx.timeout_espera,
                         &mut progresso,
                     )?
@@ -314,15 +297,19 @@ impl ControladorAtualizacaoUi {
                 outro => outro,
             };
 
-            aplicar_desfecho_no_estado(&ctx, &at, desfecho)
-        });
+            aplicar_desfecho_no_estado(ctx, &at, desfecho)
+        })
+    }
 
-        if res.is_err()
-            && let Ok(mut g) = self.cancelar_espera.lock()
+    fn sinalizar_cancelamento(&self) {
+        if let Some(flag) = self
+            .tarefa
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
         {
-            *g = None;
+            flag.store(true, Ordering::Release);
         }
-        res
     }
 
     /// Cancela eventual espera em "Atualizar quando terminar" e remove o staging pendente.
@@ -332,11 +319,7 @@ impl ControladorAtualizacaoUi {
     /// Falha ao criar o atualizador, cancelar a pendência ou consultar o estado após o
     /// cancelamento.
     pub fn cancelar_agendamento(&self) -> Result<bool, ErroAtualizacao> {
-        if let Ok(g) = self.cancelar_espera.lock()
-            && let Some(flag) = g.as_ref()
-        {
-            flag.store(true, Ordering::Release);
-        }
+        self.sinalizar_cancelamento();
         let at = (self.fabrica)()?;
         let cancelou = at.cancelar_pendente()?;
         let status = at.status()?;
@@ -377,30 +360,31 @@ impl ControladorAtualizacaoUi {
 
     fn iniciar_tarefa(
         &self,
-        f: impl FnOnce(ContextoTarefa) -> Result<(), ErroAtualizacao> + Send + 'static,
+        f: impl FnOnce(&ContextoTarefa) -> Result<(), ErroAtualizacao> + Send + 'static,
     ) -> Result<(), ErroAtualizacao> {
+        let cancelar = Arc::new(AtomicBool::new(false));
         {
-            let mut ativo = match self.trabalho_ativo.lock() {
-                Ok(g) => g,
-                Err(p) => p.into_inner(),
-            };
-            if *ativo {
+            let mut tarefa = self
+                .tarefa
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if tarefa.is_some() {
                 return Err(ErroAtualizacao::AtualizacaoEmAndamento);
             }
-            *ativo = true;
+            *tarefa = Some(Arc::clone(&cancelar));
         }
 
         let ctx = ContextoTarefa {
+            cancelar,
             fabrica: Arc::clone(&self.fabrica),
             estado: Arc::clone(&self.estado),
             ao_mudar: Arc::clone(&self.ao_mudar),
             timeout_espera: self.timeout_espera,
         };
-        let trabalho_ativo = Arc::clone(&self.trabalho_ativo);
-        let cancelar_espera = Arc::clone(&self.cancelar_espera);
-
-        thread::spawn(move || {
-            let resultado = f(ctx.clone());
+        let reserva = ReservaTarefa(Arc::clone(&self.tarefa));
+        thread::Builder::new().spawn(move || {
+            let _reserva = reserva;
+            let resultado = f(&ctx);
             if let Err(erro) = resultado
                 && !matches!(erro, ErroAtualizacao::Cancelada)
             {
@@ -415,13 +399,7 @@ impl ControladorAtualizacaoUi {
                     };
                 });
             }
-            if let Ok(mut g) = cancelar_espera.lock() {
-                *g = None;
-            }
-            if let Ok(mut ativo) = trabalho_ativo.lock() {
-                *ativo = false;
-            }
-        });
+        })?;
 
         Ok(())
     }
@@ -431,8 +409,20 @@ impl ControladorAtualizacaoUi {
     }
 }
 
-#[derive(Clone)]
+// Libera também se a criação da thread falhar ou a tarefa entrar em pânico.
+struct ReservaTarefa(Arc<Mutex<Option<Arc<AtomicBool>>>>);
+
+impl Drop for ReservaTarefa {
+    fn drop(&mut self) {
+        *self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    }
+}
+
 struct ContextoTarefa {
+    cancelar: Arc<AtomicBool>,
     fabrica: FabricaAtualizador,
     estado: Arc<Mutex<EstadoUiAtualizacao>>,
     ao_mudar: SlotCallback,
