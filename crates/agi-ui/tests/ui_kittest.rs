@@ -30,6 +30,12 @@ fn pendente(id: &str, ferramenta: &str, arquivo: &str) -> CorpoEvento {
 
 fn criar_harness() -> Harness<'static, AppUi<TransporteMemoria>> {
     let app = AppUi::new(TransporteMemoria::new(true), MapaAtalhos::default(), None);
+    criar_harness_com_app(app)
+}
+
+fn criar_harness_com_app(
+    app: AppUi<TransporteMemoria>,
+) -> Harness<'static, AppUi<TransporteMemoria>> {
     Harness::builder()
         // O carregamento assíncrono de imagens pode coincidir com o foco de um campo.
         .with_max_steps(8)
@@ -805,9 +811,7 @@ fn atalhos_persistem_ao_reabrir_e_restaurar_padroes() {
     let abrir = || {
         let mapa = MapaAtalhos::carregar_arquivo(&arquivo).expect("configuração válida");
         let app = AppUi::new(TransporteMemoria::new(true), mapa, Some(arquivo.clone()));
-        Harness::builder()
-            .with_size(egui::vec2(1120.0, 720.0))
-            .build_state(|ctx, app| app.desenhar(ctx), app)
+        criar_harness_com_app(app)
     };
     let mut janela = abrir();
     janela.get_by_label("Configurações").click();
@@ -1862,9 +1866,7 @@ fn configuracoes_de_threads_salvam_modelo_e_esforco_e_restauram_padrao() {
             MapaAtalhos::default(),
             Some(dir.path().join("atalhos.json")),
         );
-        Harness::builder()
-            .with_size(egui::vec2(1120., 720.))
-            .build_state(|ctx, app| app.desenhar(ctx), app)
+        criar_harness_com_app(app)
     };
     let mut h = abrir();
     assert_eq!(h.state().estado().modelo, "haiku");
@@ -1878,6 +1880,19 @@ fn configuracoes_de_threads_salvam_modelo_e_esforco_e_restauram_padrao() {
         "Fechar configurações",
     ] {
         h.get_by_label(nome).click();
+        if nome == "Modelo padrão" {
+            // Simula as repinturas dos ícones durante a troca de foco sem
+            // depender do escalonamento das threads de decodificação de PNG.
+            let inicio = h.ctx.cumulative_frame_nr();
+            h.ctx.on_end_pass(
+                "ícones dos modelos",
+                std::sync::Arc::new(move |ctx| {
+                    if ctx.cumulative_frame_nr() < inicio + 6 {
+                        ctx.request_repaint();
+                    }
+                }),
+            );
+        }
         h.run();
     }
     drop(h);
@@ -1977,9 +1992,7 @@ fn troca_de_projeto_muda_atalhos_sem_afetar_as_outras_threads() {
     });
     let outra = app.estado_mut().criar_thread_local(None);
     let local = app.estado_mut().criar_thread_local(Some(projeto));
-    let mut h = Harness::builder()
-        .with_size(egui::vec2(1120., 720.))
-        .build_state(|ctx, app| app.desenhar(ctx), app);
+    let mut h = criar_harness_com_app(app);
     h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Comma);
     h.run();
     h.get_by_label("Projeto das configurações").click();
@@ -2156,9 +2169,7 @@ fn novas_conversas_iniciam_com_acesso_total() {
         MapaAtalhos::default(),
         Some(config.path().join("atalhos.json")),
     );
-    let mut h = Harness::builder()
-        .with_size(egui::vec2(1120., 720.))
-        .build_state(|ctx, app| app.desenhar(ctx), app);
+    let mut h = criar_harness_com_app(app);
     h.run();
     assert!(
         matches!(enviar_um_pedido(&mut h),Comando::EnviarNoProjeto{destino,..} if destino.permissao==agi_protocolo::Permissao::Total)

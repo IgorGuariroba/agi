@@ -9,13 +9,13 @@ concurrency:
   cancel-in-progress: false
 jobs:
   preparar:
+    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
-      checks: read
       contents: write       # enviar a branch release/proxima
       pull-requests: write  # abrir ou atualizar o PR de release
-      actions: write        # disparar testes e publicação
+      actions: write        # disparar publicação
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -46,17 +46,15 @@ jobs:
             echo "proxima=${proxima}"
           } >> "$GITHUB_OUTPUT"
           echo "Mudanças detectadas desde ${tag}; próxima versão: v${proxima}."
-      - name: Atualizar versão, lockfiles e abrir ou atualizar PR de release
+      - name: Atualizar versão e lockfiles
         if: steps.verificar.outputs.precisa == 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
           ATUAL: ${{ steps.verificar.outputs.atual }}
           PROXIMA: ${{ steps.verificar.outputs.proxima }}
         run: |
           set -euo pipefail
           tag_atual="v${ATUAL}"
           tag_proxima="v${PROXIMA}"
-          branch="release/proxima"
 
           git log --format=%B "refs/tags/${tag_atual}..HEAD" \
             | python3 scripts/proxima_versao.py --commits-stdin --aplicar
@@ -82,10 +80,23 @@ jobs:
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git switch -C "$branch"
+          git switch -C release/proxima
           git add Cargo.toml Cargo.lock fuzz/Cargo.lock
           git commit -m "chore(release): ${tag_proxima}"
 
+          echo "tag=$tag_proxima" >> "$GITHUB_OUTPUT"
+          printf '%s\n' "$corpo" > "$RUNNER_TEMP/corpo-release.md"
+        id: versao
+      - name: Enviar versão e abrir ou atualizar PR
+        if: steps.verificar.outputs.precisa == 'true'
+        id: enviar
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_PR_TOKEN || github.token }}
+          TAG: ${{ steps.versao.outputs.tag }}
+        run: |
+          set -euo pipefail
+          branch=release/proxima
+          corpo=$(cat "$RUNNER_TEMP/corpo-release.md")
           auth_header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
           git -c "http.https://github.com/.extraheader=${auth_header}" \
             fetch --no-tags origin "$branch" 2>/dev/null || true
@@ -99,31 +110,34 @@ jobs:
             -f head="$GITHUB_REPOSITORY_OWNER:$branch" --jq '.[0].number // empty')"
           if [[ -z "$pr" ]]; then
             pr="$(gh api "$repo/pulls" -f base=master -f head="$branch" \
-              -f title="release: ${tag_proxima}" -f body="$corpo" --jq .number)"
+              -f title="release: ${TAG}" -f body="$corpo" --jq .number)"
           else
-            gh pr edit "$pr" --title "release: ${tag_proxima}" --body "$corpo"
+            gh api -X PATCH "$repo/pulls/$pr" -f title="release: ${TAG}" -f body="$corpo" --silent
           fi
 
-          # Eventos de PR do GITHUB_TOKEN exigem aprovação. workflow_dispatch
-          # executa os mesmos testes diretamente no commit da versão.
-          disparar() {
-            gh api -H 'X-GitHub-Api-Version: 2026-03-10' \
-              "$repo/actions/workflows/$1/dispatches" -f ref="$branch" \
-              --jq .workflow_run_id
-          }
-          ci="$(disparar ci.yml)"
-          fuzz="$(disparar fuzz.yml)"
-          for run in "$ci" "$fuzz"; do
-            [[ "$run" =~ ^[0-9]+$ ]]
-            gh run watch "$run" --interval 15 --compact --exit-status
-            [[ "$(gh api "$repo/actions/runs/$run" --jq .head_sha)" == "$sha" ]]
+          echo "pr=$pr" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: Aguardar CI e fuzzing do PR e publicar a versão
+        if: steps.verificar.outputs.precisa == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ steps.enviar.outputs.pr }}
+          SHA: ${{ steps.enviar.outputs.sha }}
+        run: |
+          set -euo pipefail
+          repo="repos/${GITHUB_REPOSITORY}"
+          # O timeout do job também limita a espera pela aprovação manual.
+          until bash scripts/verificar_checks_release.sh "$repo" "$SHA" "$PR"; do
+            status=$?
+            [[ "$status" == 2 ]] || exit "$status"
+            sleep 15
           done
 
           # A proteção exige uma branch atualizada. A API também recusa
           # o merge se alguém substituir o commit testado.
           [[ "$(gh api "$repo/git/ref/heads/master" --jq .object.sha)" == "$GITHUB_SHA" ]]
-          [[ "$(gh api "$repo/pulls/$pr" --jq .base.ref)" == master ]]
-          gh api -X PUT "$repo/pulls/$pr/merge" -f sha="$sha" -f merge_method=merge \
+          [[ "$(gh api "$repo/pulls/$PR" --jq .base.ref)" == master ]]
+          gh api -X PUT "$repo/pulls/$PR/merge" -f sha="$SHA" -f merge_method=merge \
             | jq -e '.merged == true'
 
           # O merge com GITHUB_TOKEN não gera outro evento push para Actions.

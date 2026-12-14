@@ -33,6 +33,7 @@ RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps --workspace
 
 echo "==> Scripts Python e roadmap"
 python3 scripts/verificar_roadmap.py
+bash scripts/testar_checks_release.sh
 python3 -m unittest scripts/proxima_versao.py scripts/ui_wayland.py
 
 echo "==> Qualidade e segurança"
