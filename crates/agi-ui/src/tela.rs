@@ -5,6 +5,7 @@ mod atualizacoes;
 mod barra_lateral;
 mod configuracoes;
 mod entrada;
+mod historico;
 mod login_agente;
 mod lucide;
 mod midia;
@@ -76,6 +77,13 @@ impl<T: TransporteDaemon> AppUi<T> {
     #[must_use]
     pub fn com_executaveis_de_agentes(mut self, pasta: PathBuf) -> Self {
         self.primeira.usar_executaveis(pasta);
+        self
+    }
+
+    /// Lê o histórico do Claude Code e do Codex em `home` em vez do `$HOME`.
+    #[must_use]
+    pub fn com_historico_de_agentes(mut self, home: PathBuf) -> Self {
+        self.primeira.usar_historico(home);
         self
     }
 
@@ -436,6 +444,18 @@ impl<T: TransporteDaemon> AppUi<T> {
                 self.concluir_inicio();
             }
             Some(primeira::Acao::Provedores) => self.configuracoes.abrir_provedores(),
+            Some(primeira::Acao::Importar(pastas)) => {
+                // A mais recente abre por último, numa Thread nova (casca.44).
+                let mut pastas = pastas.into_iter();
+                let primeira = pastas.next();
+                for pasta in pastas {
+                    self.estado.incluir_pasta(pasta);
+                }
+                if let Some(pasta) = primeira {
+                    self.estado.abrir_projeto(pasta);
+                }
+                self.concluir_inicio();
+            }
             None => {}
         }
     }
