@@ -205,7 +205,7 @@ impl Publicador {
     ///
     /// # Errors
     ///
-    /// Propaga os erros de [`Diario::importar_thread`].
+    /// Propaga os erros de `Diario::importar_thread`.
     pub async fn importar_thread(
         &self,
         thread: ThreadId,
