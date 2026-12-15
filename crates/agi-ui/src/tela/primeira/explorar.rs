@@ -22,7 +22,7 @@ use serde::Deserialize;
 use super::super::agentes::{self, Instancia};
 use super::super::lucide::Icone;
 use super::{
-    BORDA, BOTAO, BOTAO_HOVER, FRACO, LINHA, PRIMARIA, TEXTO, botao, botao_de_largura, fonte,
+    BORDA, BOTAO, BOTAO_HOVER, FRACO, PRIMARIA, TEXTO, botao, botao_de_largura, fonte,
     icone_do_agente, imagem, medir,
 };
 use instalacao::{Binario, Distribuicao, Instalador, Sistema};
@@ -1247,15 +1247,19 @@ impl Explorar {
             egui::WidgetInfo::selected(egui::WidgetType::Button, true, ativo, nome)
         });
         let cor_borda = if ativo { PRIMARIA } else { BORDA };
+        // Selecionado: azul primário a ~12% de opacidade (casca.37).
+        let fundo = if ativo {
+            Color32::from_rgba_unmultiplied(PRIMARIA.r(), PRIMARIA.g(), PRIMARIA.b(), 31)
+        } else if resposta.hovered() {
+            BOTAO_HOVER
+        } else {
+            BOTAO
+        };
         let p = ui.painter();
         p.rect(
             rect,
             CornerRadius::same(8),
-            if resposta.hovered() {
-                BOTAO_HOVER
-            } else {
-                BOTAO
-            },
+            fundo,
             Stroke::new(1_f32, cor_borda),
             StrokeKind::Inside,
         );
@@ -1353,8 +1357,16 @@ impl Explorar {
                 self.erro = None;
                 ui.scroll_to_rect(resposta.rect, Some(egui::Align::Center));
             }
-            // A caixa começa 24 px à direita da margem (régua: x=385).
-            let busca = Rect::from_min_size(r.left_top() + vec2(24., 0.), vec2(413., 26.));
+            // A caixa começa no x dos cartões e termina 8 px antes de "Inserir manualmente"
+            // (casca.37): sem sobreposição.
+            let inserir_esq = direita
+                - largura_comando
+                - 8.
+                - (medir(ui, "Inserir manualmente", fonte(14., false)).x + 2. * 9.);
+            let busca = Rect::from_min_size(
+                r.left_top(),
+                vec2((inserir_esq - 8. - r.left()).max(120.), 26.),
+            );
             ui.painter().rect(
                 busca,
                 CornerRadius::same(8),
@@ -1539,7 +1551,6 @@ impl Explorar {
             TEXTO,
         );
         p.galley(Pos2::new(x, r.top() + 31.5), galley, FRACO);
-        p.hline(r.x_range(), r.bottom(), Stroke::new(1_f32, LINHA));
     }
 
     /// "Inserir manualmente" (casca.53): ID do Registro, executável e autenticação substitutos.

@@ -840,3 +840,22 @@ fn durante_a_instalacao_so_configurar_manualmente_e_entrar_no_codex_seguem_ativo
         "instalação concluída"
     );
 }
+
+#[test]
+fn busca_alinha_com_os_cartoes_e_cabe_antes_de_inserir_manualmente() {
+    let pasta = tempfile::tempdir().unwrap();
+    let mut h = harness(app(pasta.path()));
+    h.run();
+    abrir(&mut h);
+    let cartao = h.get_by_role_and_label(Role::Button, "Codex").rect();
+    let busca = h.get_by_label("Buscar agentes…").rect();
+    let inserir = h.get_by_label("Inserir manualmente").rect();
+    assert!(
+        (busca.left() - cartao.left()).abs() <= 1.,
+        "busca fora do x dos cartões"
+    );
+    assert!(
+        busca.right() + 4. <= inserir.left(),
+        "busca sobrepõe 'Inserir manualmente'"
+    );
+}
