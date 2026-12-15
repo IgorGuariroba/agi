@@ -20,6 +20,10 @@
 //! Os Agentes são executáveis falsos (`agentes_falsos`): a versão vem do executável real,
 //! como na régua, mas nenhum login sai da máquina e nenhum navegador abre.
 //!
+//! `--registro=nova-stakpak`, antes dos rótulos, troca o Registro ACP pelo fixo com Nova e
+//! Stakpak e instala com o instalador falso: o fluxo "Adicionar" chega ao passo 2 sem rede
+//! (casca.50–51). Sem a opção, o Registro é o da rede e nada é instalado de verdade pelo AGI.
+//!
 //! Saída: 0 sucesso, 1 falha de execução, 2 uso inválido, 3 tema não suportado.
 //! O AGI segue a paleta do Omarchy e, sem ela, desenha o tema escuro padrão;
 //! ele não tem tema claro próprio, então `claro` sai com código 3.
@@ -43,6 +47,8 @@ use serde::Serialize;
 const MARCA_ISOLADO: &str = "AGI_PARIDADE_HOME_ISOLADA";
 /// Passos máximos por rodada: o carregamento assíncrono de ícones pede alguns quadros.
 const PASSOS_MAXIMOS: u64 = 8;
+/// Esperas por um nó (100 ms cada): cobre a instalação falsa, que leva um instante.
+const PASSOS_DE_ESPERA: u32 = 300;
 const USO: &str = "uso: paridade DIRETORIO LARGURA ALTURA claro|escuro [RÓTULO...]";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,12 +79,18 @@ impl Tema {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RegistroFixo {
+    NovaStakpak,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 struct Pedido {
     diretorio: PathBuf,
     largura: f32,
     altura: f32,
     tema: Tema,
+    registro: Option<RegistroFixo>,
     cliques: Vec<String>,
 }
 
@@ -139,12 +151,26 @@ fn ler_pedido(argumentos: &[String]) -> Result<Pedido, Falha> {
     };
     let tema = Tema::ler(tema)
         .ok_or_else(|| Falha::Uso(format!("tema inválido: {tema:?} (claro ou escuro)")))?;
+    // Opções vêm antes dos rótulos; nenhum rótulo começa com `--`.
+    let mut registro = None;
+    let mut restantes = cliques;
+    while let Some((primeiro, depois)) = restantes.split_first() {
+        let Some(valor) = primeiro.strip_prefix("--registro=") else {
+            break;
+        };
+        registro = Some(match valor {
+            "nova-stakpak" => RegistroFixo::NovaStakpak,
+            _ => return Err(Falha::Uso(format!("registro fixo desconhecido: {valor:?}"))),
+        });
+        restantes = depois;
+    }
     Ok(Pedido {
         diretorio: PathBuf::from(diretorio),
         largura: ler_dimensao(largura, "largura")?,
         altura: ler_dimensao(altura, "altura")?,
         tema,
-        cliques: cliques.to_vec(),
+        registro,
+        cliques: restantes.to_vec(),
     })
 }
 
@@ -207,6 +233,21 @@ struct Captura {
     fontes: bool,
 }
 
+/// Registro fixo do `--registro=nova-stakpak`: só Nova (npx) e Stakpak (binary), sem rede.
+const REGISTRO_NOVA_STAKPAK: &str = r#"{
+  "version": "1.0.0",
+  "agents": [
+    {"id": "nova", "name": "Nova", "version": "1.1.71", "description": "Agente npx",
+     "repository": "https://example.com/nova", "website": "https://nova.example.com",
+     "distribution": {"npx": {"package": "@compass-ai/nova@1.1.71"}}},
+    {"id": "stakpak", "name": "Stakpak", "version": "0.3.88", "description": "Agente binário",
+     "repository": "https://example.com/stakpak", "website": "https://stakpak.example.com",
+     "distribution": {"binary": {
+        "linux-x86_64": {"archive": "https://example.invalid/stakpak.tar.gz", "cmd": "./stakpak"},
+        "linux-aarch64": {"archive": "https://example.invalid/stakpak-arm.tar.gz", "cmd": "./stakpak"}}}}
+  ]
+}"#;
+
 /// `PATH` em que a régua procura os Agentes reais (`scripts/paridade.py`).
 const PATH_DA_REGUA: &str = "/usr/bin:/bin";
 
@@ -256,19 +297,23 @@ fn montar(
     largura: f32,
     altura: f32,
     agentes: PathBuf,
+    registro: Option<RegistroFixo>,
     construtor: HarnessBuilder<Captura>,
 ) -> Harness<'static, Captura> {
-    let captura = Captura {
-        // Preferências na home isolada: sem arquivo, é o primeiro uso do app.
-        app: AppUi::new(
-            TransporteMemoria::new(true),
-            MapaAtalhos::default(),
-            agi_ui::caminhos::caminho_atalhos(env::var_os("XDG_CONFIG_HOME"), env::var_os("HOME"))
-                .ok(),
-        )
-        .com_executaveis_de_agentes(agentes),
-        fontes: false,
+    let app = AppUi::new(
+        TransporteMemoria::new(true),
+        MapaAtalhos::default(),
+        agi_ui::caminhos::caminho_atalhos(env::var_os("XDG_CONFIG_HOME"), env::var_os("HOME")).ok(),
+    )
+    .com_executaveis_de_agentes(agentes);
+    let app = match registro {
+        Some(RegistroFixo::NovaStakpak) => app
+            .com_registro_acp_fixo(REGISTRO_NOVA_STAKPAK)
+            .com_instalador_falso(agi_ui::tela::InstaladorFalso::default()),
+        None => app,
     };
+    // Preferências na home isolada: sem arquivo, é o primeiro uso do app.
+    let captura = Captura { app, fontes: false };
     construtor
         .with_size(egui::vec2(largura, altura))
         .with_pixels_per_point(1.0)
@@ -320,10 +365,26 @@ fn clicar(harness: &mut Harness<'_, Captura>, rotulo: &str) -> Result<(), Falha>
     Ok(())
 }
 
+/// Espera até um nó com `rotulo` aparecer (fluxo que instala em segundo plano), sem clicar.
+fn esperar(harness: &mut Harness<'_, Captura>, rotulo: &str) -> Result<(), Falha> {
+    for _ in 0..PASSOS_DE_ESPERA {
+        if harness.query_all_by_label(rotulo).next().is_some() {
+            assentar(harness);
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assentar(harness);
+    }
+    Err(Falha::Execucao(format!("o nó {rotulo:?} não apareceu")))
+}
+
 fn executar_roteiro(harness: &mut Harness<'_, Captura>, cliques: &[String]) -> Result<(), Falha> {
     assentar(harness);
     for rotulo in cliques {
-        clicar(harness, rotulo)?;
+        match rotulo.strip_prefix("espera=") {
+            Some(nome) => esperar(harness, nome)?,
+            None => clicar(harness, rotulo)?,
+        }
     }
     if !cliques.is_empty() {
         // Dá tempo às leituras em segundo plano disparadas pelos cliques (versão do Agente).
@@ -395,7 +456,13 @@ fn capturar(pedido: &Pedido) -> Result<(), Falha> {
         )));
     }
     let agentes = pasta_dos_agentes()?;
-    let mut harness = montar(pedido.largura, pedido.altura, agentes, construtor_wgpu()?);
+    let mut harness = montar(
+        pedido.largura,
+        pedido.altura,
+        agentes,
+        pedido.registro,
+        construtor_wgpu()?,
+    );
     executar_roteiro(&mut harness, &pedido.cliques)?;
     let desenhado = tema_desenhado(&harness);
     if desenhado != pedido.tema {
@@ -472,6 +539,7 @@ mod testes {
             largura,
             altura,
             pasta_dos_agentes().unwrap(),
+            None,
             Harness::builder(),
         )
     }
@@ -486,9 +554,25 @@ mod testes {
                 largura: 1440.,
                 altura: 900.,
                 tema: Tema::Escuro,
+                registro: None,
                 cliques: args(&["A", "B c"]),
             }
         );
+    }
+
+    #[test]
+    fn le_registro_fixo_antes_dos_cliques() {
+        let pedido = ler_pedido(&args(&[
+            "/tmp/x",
+            "1440",
+            "900",
+            "escuro",
+            "--registro=nova-stakpak",
+            "A",
+        ]))
+        .unwrap();
+        assert_eq!(pedido.registro, Some(RegistroFixo::NovaStakpak));
+        assert_eq!(pedido.cliques, args(&["A"]));
     }
 
     #[test]

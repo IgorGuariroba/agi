@@ -189,13 +189,13 @@ fn rodape_muda_com_a_selecao_e_proximo_abre_identidade() {
     let mut h = harness(app(pasta.path()));
     h.run();
     abrir(&mut h);
-    assert!(h.query_by_label("Configurar manualmente").is_some());
+    assert!(h.query_by_label("Configurar manual").is_some());
     assert!(h.query_by_label("Próximo").is_none());
 
     h.get_by_role_and_label(Role::Button, "Grok Build").click();
     h.run();
     assert!(h.query_by_label("Entrar no Codex").is_none());
-    assert!(h.query_by_label("Configurar manualmente").is_none());
+    assert!(h.query_by_label("Configurar manual").is_none());
     assert!(h.query_by_label("Próximo").is_some());
 
     h.get_by_label("Próximo").click();
@@ -385,8 +385,8 @@ fn pi_grava_caminho_e_argumentos_do_passo_3() {
     let bin = pasta.path().join("pi-bin");
     std::fs::write(&bin, "").unwrap();
     let bin = bin.to_string_lossy().into_owned();
-    preencher(&mut h, "Binary path", &bin);
-    preencher(&mut h, "Launch arguments", "--verbose");
+    preencher(&mut h, "Caminho do binário", &bin);
+    preencher(&mut h, "Argumentos de inicialização", "--verbose");
     h.get_by_label("Adicionar instância").click();
     h.run();
 
@@ -407,16 +407,16 @@ fn configurar_manualmente_do_codex_usa_o_primeiro_id_livre_e_quatro_campos() {
     let mut h = harness(app_instalavel(pasta.path(), InstaladorFalso::default()));
     h.run();
     abrir_instalavel(&mut h);
-    h.get_by_label("Configurar manualmente").click();
+    h.get_by_label("Configurar manual").click();
     h.run();
     assert!(h.query_by_label("Rótulo").is_some(), "passo 2 'Identidade'");
     h.get_by_label("Próximo").click();
     h.run();
     for rotulo in [
-        "Binary path",
-        "CODEX_HOME path",
-        "Shadow home path",
-        "Launch arguments",
+        "Caminho do binário",
+        "Caminho do CODEX_HOME",
+        "Caminho do home de sombra",
+        "Argumentos de inicialização",
     ] {
         let nome = format!("Campo: {rotulo}");
         assert!(
@@ -424,7 +424,7 @@ fn configurar_manualmente_do_codex_usa_o_primeiro_id_livre_e_quatro_campos() {
             "falta o campo {rotulo:?}"
         );
     }
-    preencher(&mut h, "Binary path", "/opt/codex");
+    preencher(&mut h, "Caminho do binário", "/opt/codex");
     h.get_by_label("Adicionar instância").click();
     h.run();
 
@@ -811,8 +811,8 @@ fn durante_a_instalacao_so_configurar_manualmente_e_entrar_no_codex_seguem_ativo
     );
     assert!(desabilitado(&h, "Cancelar"), "Cancelar bloqueado");
     assert!(
-        !desabilitado(&h, "Configurar manualmente"),
-        "Configurar manualmente ativo"
+        !desabilitado(&h, "Configurar manual"),
+        "Configurar manual ativo"
     );
     assert!(
         !desabilitado(&h, "Entrar no Codex"),

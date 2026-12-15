@@ -597,7 +597,8 @@ impl<T: TransporteDaemon> AppUi<T> {
                     caixa_rect.min + egui::vec2(39., 13.),
                     egui::vec2(260., 20.),
                 );
-                ui.put(
+                // Título do toast: heading de nível 2, como o `h2` da régua.
+                let titulo = ui.put(
                     texto_rect,
                     egui::Label::new(
                         egui::RichText::new(&texto)
@@ -606,6 +607,11 @@ impl<T: TransporteDaemon> AppUi<T> {
                     )
                     .truncate(),
                 );
+                ui.ctx().accesskit_node_builder(titulo.id, |n| {
+                    n.set_role(egui::accesskit::Role::Heading);
+                    n.set_level(2);
+                    n.set_label(texto.clone());
+                });
                 if let Some(corpo) = &toast.texto {
                     ui.put(
                         egui::Rect::from_min_size(
