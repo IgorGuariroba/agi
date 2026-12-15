@@ -12,6 +12,8 @@ use egui::{Color32, CornerRadius, FontFamily, FontId, Pos2, Rect, Sense, Stroke,
 use super::login_agente::{self, EstadoInstalacao, Fase, Login};
 use super::lucide::Icone;
 
+mod achados;
+
 const FUNDO: Color32 = Color32::from_rgb(0, 0, 0);
 const TEXTO: Color32 = Color32::from_rgb(0xf5, 0xf5, 0xf5);
 const FRACO: Color32 = Color32::from_rgb(0xa1, 0xa1, 0xa1);
@@ -54,6 +56,8 @@ const DESABILITADO: f32 = 0.64;
 const INSTALADOR_ANTIGRAVITY: &str = "curl -fsSL https://antigravity.google/cli/install.sh | bash";
 /// Pedido de foco para "Iniciar sem Agente" no próximo quadro (depois de "Fechar").
 const FOCAR_SEM_AGENTE: &str = "primeira_focar_sem_agente";
+/// Pedido de foco em "Configurar todos" para o quadro seguinte (cartão que virou "Pronto").
+const FOCAR_TODOS: &str = "primeira_focar_todos";
 /// Cursor de bloco do terminal embutido, como o da régua.
 const CURSOR_TERMINAL: Color32 = Color32::from_rgb(0xb4, 0xcb, 0xff);
 /// Texto do botão primário desabilitado, como a régua compõe (#a3a3a3).
@@ -92,6 +96,8 @@ pub(super) enum Acao {
     Iniciar,
     /// "Entrar" ou "Configurar" de um Agente ativado: Configurações > Provedores.
     Provedores,
+    /// "Importar N Projetos e começar": os achados marcados, do mais recente ao mais antigo.
+    Importar(Vec<super::historico::Achado>),
 }
 
 #[derive(Debug, Default)]
@@ -110,6 +116,10 @@ pub(super) struct PrimeiraTela {
     prontos: [bool; 3],
     /// Pasta dos executáveis dos Agentes no lugar do `PATH` (testes).
     pasta: Option<PathBuf>,
+    /// HOME de onde ler o histórico do Claude Code e do Codex (testes); senão, `$HOME`.
+    historico: Option<PathBuf>,
+    /// "Encontrar meus projetos" (casca.40–45).
+    busca: achados::Busca,
     /// Agentes que o próprio executável diz estarem com a conta conectada.
     conectados: Arc<Mutex<[bool; 3]>>,
     /// Estado do passo de login do cartão em andamento.
@@ -216,6 +226,11 @@ impl PrimeiraTela {
     /// Busca os executáveis dos Agentes em `pasta` em vez do `PATH` (testes).
     pub(super) fn usar_executaveis(&mut self, pasta: PathBuf) {
         self.pasta = Some(pasta);
+    }
+
+    /// Lê o histórico dos Agentes em `home` em vez do `$HOME` (testes).
+    pub(super) fn usar_historico(&mut self, home: PathBuf) {
+        self.historico = Some(home);
     }
 }
 
@@ -715,15 +730,14 @@ impl PrimeiraTela {
             fim = self.painel_terminal(ui, lista, direita, fim);
         }
 
-        pedido.or(faixa(
-            ui,
-            x,
-            direita,
-            fim,
-            prontos,
-            ui.data_mut(|d| d.remove_temp::<bool>(egui::Id::new(FOCAR_SEM_AGENTE)))
-                .unwrap_or(false),
-        ))
+        let focar_sem = ui
+            .data_mut(|d| d.remove_temp::<bool>(egui::Id::new(FOCAR_SEM_AGENTE)))
+            .unwrap_or(false);
+        let busca = Projetos {
+            busca: &mut self.busca,
+            home: achados::home(self.historico.as_deref()),
+        };
+        pedido.or(faixa(ui, x, direita, fim, prontos, focar_sem, busca))
     }
 
     fn adicionar_mais(&mut self, ui: &mut egui::Ui, rect: Rect) {
@@ -979,6 +993,12 @@ impl PrimeiraTela {
         } else if fase == Some(Fase::Pronto) {
             self.prontos[i] = true;
             self.proximo(i);
+            // O controle focado some com o cartão; a régua leva o foco visível a
+            // "Configurar todos" (casca.31).
+            if self.configurando.is_none() {
+                ui.data_mut(|d| d.insert_temp(egui::Id::new(FOCAR_TODOS), true));
+                ui.ctx().request_repaint();
+            }
         } else if let Some(acao) = acao {
             self.agir(ui.ctx(), acao, agente);
         }
@@ -1349,7 +1369,16 @@ fn cabecalho(
         n.set_level(1);
         n.set_label(format!("{texto_titulo}{subtitulo}"));
     });
+    if ui.data_mut(|d| d.remove_temp::<bool>(egui::Id::new(FOCAR_TODOS))) == Some(true) {
+        todos.request_focus();
+    }
     (topo + altura - 32., todos.clicked())
+}
+
+/// Estado de "Encontrar meus projetos" e de onde ler o histórico.
+struct Projetos<'a> {
+    busca: &'a mut achados::Busca,
+    home: Option<PathBuf>,
 }
 
 /// Linha de baixo da seção e a faixa com "Iniciar sem Agente" e "Iniciar".
@@ -1360,13 +1389,14 @@ fn faixa(
     fim: f32,
     prontos: usize,
     focar_sem: bool,
+    busca: Projetos<'_>,
 ) -> Option<Acao> {
     // Faixa de início.
     let linha_fim = fim + 16.5;
     ui.painter()
         .hline(x..=direita, linha_fim, Stroke::new(1_f32, LINHA));
     if prontos > 0 {
-        return projetos(ui, x, direita, linha_fim);
+        return projetos(ui, x, direita, linha_fim, busca);
     }
     let faixa = linha_fim + 24.;
     texto(
@@ -1438,10 +1468,47 @@ fn faixa(
 
 /// Seção Projetos com um Agente pronto (casca.29): trazer os projetos, a caixa das
 /// estatísticas de uso e só "Iniciar", habilitado.
-fn projetos(ui: &mut egui::Ui, x: f32, direita: f32, linha: f32) -> Option<Acao> {
+#[expect(
+    clippy::too_many_lines,
+    reason = "Uma faixa medida da régua, de cima a baixo."
+)]
+fn projetos(
+    ui: &mut egui::Ui,
+    x: f32,
+    direita: f32,
+    linha: f32,
+    projetos: Projetos<'_>,
+) -> Option<Acao> {
+    let achados = projetos
+        .busca
+        .achados()
+        .map(<[super::historico::Achado]>::len);
+    // casca.45: sem nada no histórico, a faixa some e sobra só "Iniciar".
+    if achados == Some(0) {
+        let iniciar = botao(
+            ui,
+            direita,
+            linha + 24.5,
+            32.,
+            11.,
+            "Iniciar",
+            "Iniciar",
+            14.,
+            true,
+        );
+        return iniciar.clicked().then_some(Acao::Iniciar);
+    }
     let topo = linha + 16.;
-    texto_linha(ui, x, topo + 20., "Projetos", fonte(14., false), FRACO, 40.);
+    let titulo = texto_linha(ui, x, topo + 20., "Projetos", fonte(14., false), FRACO, 40.);
+    ui.ctx().accesskit_node_builder(titulo.id, |n| {
+        n.set_role(egui::accesskit::Role::Heading);
+        n.set_level(2);
+        n.set_label("Projetos");
+    });
     let lista = x + LISTA;
+    if achados.is_some() {
+        return achados::faixa(ui, x, lista, direita, topo, projetos.busca);
+    }
     imagem(
         ui,
         Icone::PastaBusca.fonte_publica(),
@@ -1460,6 +1527,12 @@ fn projetos(ui: &mut egui::Ui, x: f32, direita: f32, linha: f32) -> Option<Acao>
         14.,
         false,
     );
+    if encontrar.clicked()
+        && !projetos.busca.buscando()
+        && let Some(home) = projetos.home
+    {
+        projetos.busca.iniciar(ui.ctx(), home);
+    }
     texto_linha(
         ui,
         texto_x,

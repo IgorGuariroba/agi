@@ -201,6 +201,28 @@ impl Publicador {
         .await
     }
 
+    /// Importa uma Thread feita fora do AGI e publica os eventos dela.
+    ///
+    /// # Errors
+    ///
+    /// Propaga os erros de `Diario::importar_thread`.
+    pub async fn importar_thread(
+        &self,
+        thread: ThreadId,
+        provedor: ProvedorId,
+        sessao: SessaoCliId,
+        corpos: Vec<CorpoEvento>,
+    ) -> Result<(), ErroDiario> {
+        let novos = self.novos.clone();
+        no_diario(&self.diario, move |mut diario| {
+            for evento in diario.importar_thread(&thread, &provedor, &sessao, corpos)? {
+                let _ = novos.send(evento);
+            }
+            Ok(())
+        })
+        .await
+    }
+
     /// Guarda **Modelo** e **Esforço** do **Turno** que vai começar.
     ///
     /// # Errors

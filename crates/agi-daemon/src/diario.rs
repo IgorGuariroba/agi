@@ -807,6 +807,71 @@ impl Diario {
         Ok(())
     }
 
+    /// Importa uma **Thread** feita fora do AGI: guarda a sessão do CLI e anexa os eventos
+    /// numa transação só, para uma queda não deixar um **Turno** pela metade (que a retomada
+    /// da ADR 0009 continuaria). Recusa uma Thread que já tenha eventos.
+    ///
+    /// # Errors
+    ///
+    /// Falha se a Thread já existir, se o diário estiver travado por uma gravação
+    /// indeterminada ou se o banco não gravar; uma falha no `COMMIT` trava o diário.
+    pub(crate) fn importar_thread(
+        &mut self,
+        thread: &ThreadId,
+        provedor: &ProvedorId,
+        sessao: &SessaoCliId,
+        corpos: Vec<CorpoEvento>,
+    ) -> Result<Vec<Evento>, ErroDiario> {
+        self.recusar_se_indeterminado()?;
+        let existe: bool = self.banco.query_row(
+            "SELECT EXISTS (SELECT 1 FROM eventos WHERE thread = ?1)",
+            params![thread.0],
+            |r| r.get(0),
+        )?;
+        if existe {
+            return Err(io::Error::other("A Thread já existe").into());
+        }
+        let mut eventos = Vec::with_capacity(corpos.len());
+        let mut linhas = Vec::with_capacity(corpos.len());
+        for (i, corpo) in (1..).zip(corpos) {
+            let linha = codificar(&Evento {
+                seq: Sequencia(self.ultima + i),
+                thread: thread.clone(),
+                corpo,
+            })?;
+            let evento: Evento = decodificar(&linha)?;
+            linhas.push(linha);
+            eventos.push(evento);
+        }
+        let Some(ultimo) = eventos.last().map(|e| e.seq) else {
+            return Ok(eventos);
+        };
+        let tx = self.banco.transaction()?;
+        tx.execute(
+            "INSERT INTO sessoes_cli (thread, provedor, sessao) VALUES (?1, ?2, ?3)
+             ON CONFLICT (thread, provedor) DO UPDATE SET sessao = excluded.sessao",
+            params![thread.0, provedor.0, sessao.0],
+        )?;
+        for (evento, linha) in eventos.iter().zip(&linhas) {
+            let seq = i64::try_from(evento.seq.0).map_err(io::Error::other)?;
+            tx.execute(
+                "INSERT INTO eventos (seq, thread, evento) VALUES (?1, ?2, ?3)",
+                params![seq, evento.thread.0, linha.trim_end_matches('\n')],
+            )?;
+        }
+        if let Err(causa) = tx.commit() {
+            self.indeterminado = Some(ultimo);
+            return Err(ErroDiario::Indeterminado {
+                seq: ultimo,
+                causa: Some(causa),
+            });
+        }
+        for evento in &eventos {
+            self.aplicar(evento);
+        }
+        Ok(eventos)
+    }
+
     /// Guarda **Modelo** e **Esforço** do **Turno** que vai começar na Thread,
     /// substituindo os do anterior. Só a retomada os lê.
     ///
@@ -1278,6 +1343,44 @@ mod testes {
         assert_eq!(
             Diario::abrir(&dir.arquivo())?.sessao_cli(&t1(), &claude)?,
             None
+        );
+        Ok(())
+    }
+
+    /// A Thread importada sobrevive à reabertura com a sessão do CLI e os eventos; uma
+    /// segunda importação na mesma Thread é recusada sem gravar nada.
+    #[test]
+    fn importar_thread_grava_sessao_e_eventos_e_recusa_repetida() -> Result<(), ErroDiario> {
+        let dir = DirTemp::novo("importar");
+        let claude = ProvedorId("claude".into());
+        let corpos = || {
+            vec![
+                CorpoEvento::TurnoNoProjeto {
+                    esforco: None,
+                    inicio_unix_s: Some(7),
+                    modelo: None,
+                    destino: agi_protocolo::Destino::default(),
+                    pedido: "olá".into(),
+                },
+                CorpoEvento::TurnoConcluido,
+            ]
+        };
+        {
+            let mut d = Diario::abrir(&dir.arquivo())?;
+            let eventos = d.importar_thread(&t1(), &claude, &SessaoCliId("s1".into()), corpos())?;
+            assert_eq!(
+                eventos.iter().map(|e| e.seq).collect::<Vec<_>>(),
+                [Sequencia(1), Sequencia(2)]
+            );
+            let r = d.importar_thread(&t1(), &claude, &SessaoCliId("s2".into()), corpos());
+            assert!(r.is_err(), "{r:?}");
+            assert_eq!(d.ultima(), Sequencia(2));
+        }
+        let d = Diario::abrir(&dir.arquivo())?;
+        assert_eq!(d.ultima(), Sequencia(2));
+        assert_eq!(
+            d.sessao_cli(&t1(), &claude)?,
+            Some(SessaoCliId("s1".into()))
         );
         Ok(())
     }

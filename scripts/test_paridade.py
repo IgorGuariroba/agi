@@ -180,6 +180,17 @@ class Medicao(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "índice"):
             unico(nos, "Add", "régua", 2)
 
+    def test_medida_antes_do_ultimo_clique_e_outra_condicao(self):
+        from scripts.paridade import etapa
+        roteiro = {"cliques": [{"regua": "a", "agi": "A"}, {"regua": "b", "agi": "B"}],
+                   "controles": [{"regua": "depois", "agi": "Depois"}]}
+        final = {"largura": 1440, "tema": "escuro"}
+        self.assertEqual(etapa(final, roteiro),
+                         ("1440-escuro", roteiro["cliques"], roteiro["controles"]))
+        antes = dict(final, cliques=1, controles=[{"regua": "antes", "agi": "Antes"}])
+        self.assertEqual(etapa(antes, roteiro),
+                         ("1440-escuro-1-clique", roteiro["cliques"][:1], antes["controles"]))
+
     def test_sandbox_vira_erro_claro_antes_de_subir_a_regua(self):
         from scripts import paridade
         with unittest.mock.patch.object(paridade.tempfile, "mkstemp", side_effect=PermissionError):
