@@ -859,3 +859,48 @@ fn busca_alinha_com_os_cartoes_e_cabe_antes_de_inserir_manualmente() {
         "busca sobrepõe 'Inserir manualmente'"
     );
 }
+
+/// Codex marcado: o rodapé do passo 1 oferece "Entrar no Codex" só com o Codex selecionado.
+fn codex_marcado(h: &Harness<'static, AppUi<TransporteMemoria>>) -> bool {
+    h.query_by_label("Entrar no Codex").is_some()
+}
+
+#[test]
+fn formularios_tiram_a_marcacao_dos_provedores_e_buscar_devolve() {
+    let pasta = tempfile::tempdir().unwrap();
+    let mut h = harness(app_instalavel(pasta.path(), InstaladorFalso::default()));
+    h.run();
+    abrir_instalavel(&mut h);
+    assert!(codex_marcado(&h), "Codex começa marcado");
+    h.get_by_label("Inserir manualmente").click();
+    h.run();
+    assert!(!codex_marcado(&h), "manual sem cartão marcado");
+    h.get_by_label("Buscar no Registro").click();
+    h.run();
+    h.run();
+    assert!(
+        codex_marcado(&h),
+        "Buscar volta a marcar o Provedor de antes"
+    );
+    h.get_by_label("Comando ACP local").click();
+    h.run();
+    assert!(!codex_marcado(&h), "local sem cartão marcado");
+}
+
+#[test]
+fn fonte_acp_troca_o_formulario_pelo_menu() {
+    let pasta = tempfile::tempdir().unwrap();
+    let mut h = harness(app_instalavel(pasta.path(), InstaladorFalso::default()));
+    h.run();
+    abrir_instalavel(&mut h);
+    h.get_by_label("Comando ACP local").click();
+    h.run();
+    assert!(h.query_by_label("Executável").is_some());
+    h.get_by_role(Role::ComboBox).click();
+    h.run();
+    h.get_by_label("Registro ACP").click();
+    h.run();
+    h.run();
+    assert!(h.query_by_label("Executável").is_none(), "volta à lista");
+    assert!(h.query_by_label("Buscar agentes…").is_some());
+}

@@ -418,6 +418,8 @@ pub(super) struct Explorar {
     icones: Arc<Mutex<HashMap<String, Arc<[u8]>>>>,
     /// Altura do corpo entre os divisores do diálogo, medida a cada quadro (casca.46).
     altura_corpo: f32,
+    /// Marcação de Provedor antes de abrir um formulário; volta ao "Buscar no Registro" (casca.39).
+    anterior: Option<Selecao>,
 }
 
 impl Default for Explorar {
@@ -445,6 +447,7 @@ impl Default for Explorar {
             registro: Arc::new(Mutex::new(Registro::Nao)),
             icones: Arc::new(Mutex::new(HashMap::new())),
             altura_corpo: 0.,
+            anterior: None,
         }
     }
 }
@@ -1338,10 +1341,8 @@ impl Explorar {
                 false,
             );
             if resposta.clicked() {
-                self.local = true;
+                self.entrar_formulario(false);
                 ui.scroll_to_rect(resposta.rect, Some(egui::Align::Center));
-                self.manual = false;
-                self.erro = None;
             }
             let resposta = fantasma(
                 ui,
@@ -1352,9 +1353,7 @@ impl Explorar {
                 14.,
             );
             if resposta.clicked() {
-                self.manual = true;
-                self.local = false;
-                self.erro = None;
+                self.entrar_formulario(true);
                 ui.scroll_to_rect(resposta.rect, Some(egui::Align::Center));
             }
             // A caixa começa no x dos cartões e termina 8 px antes de "Inserir manualmente"
@@ -1556,6 +1555,55 @@ impl Explorar {
     /// "Inserir manualmente" (casca.53): ID do Registro, executável e autenticação substitutos.
     /// Mesmo cabeçalho e mesma origem do "Comando ACP local" (régua), com os três campos nas
     /// posições da régua: ID (rótulo a 124 px do topo), substituto (194) e autenticação (282).
+    /// Abre "Comando ACP local" (`manual` falso) ou "Inserir manualmente": nenhum Provedor fica
+    /// marcado enquanto o formulário está aberto (casca.39).
+    fn entrar_formulario(&mut self, manual: bool) {
+        if !self.manual && !self.local {
+            self.anterior = Some(std::mem::replace(&mut self.selecao, Selecao::Nenhuma));
+        }
+        self.selecao = Selecao::Nenhuma;
+        self.manual = manual;
+        self.local = !manual;
+        self.erro = None;
+    }
+
+    /// "Buscar no Registro": volta à lista e restaura a marcação de antes do formulário.
+    fn voltar_ao_registro(&mut self) {
+        self.manual = false;
+        self.local = false;
+        self.erro = None;
+        self.selecao = self.anterior.take().unwrap_or(Selecao::Nenhuma);
+    }
+
+    /// Seletor "Origem do ACP" (casca.52/53): menu com "Registro ACP" e "Comando local".
+    fn seletor_origem(&mut self, ui: &mut egui::Ui, rect: Rect) {
+        let atual = if self.local {
+            "Comando local"
+        } else {
+            "Registro ACP"
+        };
+        let mut escolha = atual;
+        ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
+            egui::ComboBox::from_id_salt("origem_acp")
+                .width(rect.width())
+                .selected_text(atual)
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut escolha, "Registro ACP", "Registro ACP");
+                    ui.selectable_value(&mut escolha, "Comando local", "Comando local");
+                });
+        });
+        if escolha == atual {
+            return;
+        }
+        if escolha == "Comando local" {
+            self.manual = false;
+            self.local = true;
+            self.erro = None;
+        } else {
+            self.voltar_ao_registro();
+        }
+    }
+
     fn formulario_manual(&mut self, ui: &mut egui::Ui) {
         let (r, _) = ui.allocate_exact_size(vec2(718., 352.), Sense::hover());
         let em = |dx: f32, dy: f32| Pos2::new(r.left() + dx, r.top() + dy);
@@ -1574,21 +1622,8 @@ impl Explorar {
             fonte(12., false),
             FRACO,
         );
-        if botao(
-            ui,
-            r.right(),
-            r.top(),
-            24.,
-            9.,
-            "Buscar no Registro",
-            "Buscar no Registro",
-            14.,
-            false,
-        )
-        .clicked()
-        {
-            self.manual = false;
-            self.selecao = Selecao::Nenhuma;
+        if fantasma(ui, r.right(), r.top(), 24., "Buscar no Registro", 14.).clicked() {
+            self.voltar_ao_registro();
         }
         titulo_no(
             ui,
@@ -1598,12 +1633,7 @@ impl Explorar {
             fonte(14., false),
             TEXTO,
         );
-        seletor_fixo(
-            ui,
-            Rect::from_min_size(em(478., 66.), vec2(224., 28.)),
-            "Origem do ACP",
-            "Registro ACP",
-        );
+        self.seletor_origem(ui, Rect::from_min_size(em(478., 66.), vec2(224., 28.)));
         campo_em(
             ui,
             em(0., 124.),
@@ -1657,21 +1687,8 @@ impl Explorar {
             fonte(12., false),
             FRACO,
         );
-        if botao(
-            ui,
-            r.right(),
-            r.top(),
-            24.,
-            9.,
-            "Buscar no Registro",
-            "Buscar no Registro",
-            14.,
-            false,
-        )
-        .clicked()
-        {
-            self.local = false;
-            self.selecao = Selecao::Nenhuma;
+        if fantasma(ui, r.right(), r.top(), 24., "Buscar no Registro", 14.).clicked() {
+            self.voltar_ao_registro();
         }
         // Origem do ACP: rótulo à esquerda e seletor fixo à direita.
         titulo_no(
@@ -1682,12 +1699,7 @@ impl Explorar {
             fonte(14., false),
             TEXTO,
         );
-        seletor_fixo(
-            ui,
-            Rect::from_min_size(em(478., 66.), vec2(224., 28.)),
-            "Origem do ACP",
-            "Comando local",
-        );
+        self.seletor_origem(ui, Rect::from_min_size(em(478., 66.), vec2(224., 28.)));
         campo_em(
             ui,
             em(0., 124.),
@@ -1716,19 +1728,7 @@ impl Explorar {
             fonte(12., false),
             FRACO,
         );
-        if botao(
-            ui,
-            r.right() - 16.,
-            r.top() + 199.,
-            RODAPE_ALTURA,
-            9.,
-            "Adicionar argumento",
-            "Adicionar argumento",
-            14.,
-            false,
-        )
-        .clicked()
-        {
+        if botao_com_mais(ui, r.right() - 16., r.top() + 199., "Adicionar argumento").clicked() {
             self.novo.argumentos.push(String::new());
         }
         for (i, argumento) in self.novo.argumentos.iter_mut().enumerate() {
@@ -1771,16 +1771,11 @@ impl Explorar {
             fonte(12., false),
             FRACO,
         );
-        if botao(
+        if botao_com_mais(
             ui,
             r.right() - 16.,
             r.top() + 269. + deslocamento,
-            RODAPE_ALTURA,
-            9.,
             "Adicionar variável",
-            "Adicionar variável",
-            14.,
-            false,
         )
         .clicked()
         {
@@ -2260,26 +2255,6 @@ fn titulo_no(
 }
 
 /// Seletor de uma opção só (a "Origem do ACP"): caixa com borda e o valor à esquerda.
-fn seletor_fixo(ui: &mut egui::Ui, rect: Rect, rotulo: &str, valor: &str) {
-    let resposta = ui.interact(rect, ui.id().with(("seletor", rotulo)), Sense::hover());
-    resposta.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, true, rotulo));
-    let pintor = ui.painter();
-    pintor.rect(
-        rect,
-        CornerRadius::same(8),
-        BOTAO,
-        Stroke::new(1_f32, BORDA),
-        StrokeKind::Inside,
-    );
-    pintor.text(
-        rect.left_center() + vec2(12., 0.),
-        egui::Align2::LEFT_CENTER,
-        valor,
-        fonte(14., false),
-        TEXTO,
-    );
-}
-
 fn rotulo_secao(ui: &mut egui::Ui, texto: &str) {
     let r = linha(ui, 18.);
     let resposta = ui.interact(r, ui.id().with(("secao", texto)), Sense::hover());
@@ -2317,6 +2292,35 @@ fn enlace(ui: &mut egui::Ui, rotulo: &str, subindo: bool) -> egui::Response {
     let traco = Stroke::new(1.25_f32, cor);
     p.line_segment([c + vec2(-4., base), c + vec2(0., ponta)], traco);
     p.line_segment([c + vec2(0., ponta), c + vec2(4., base)], traco);
+    resposta
+}
+
+/// Botão secundário com "+" à esquerda do rótulo (casca.52: "Adicionar argumento/variável").
+fn botao_com_mais(ui: &mut egui::Ui, direita: f32, topo: f32, rotulo: &str) -> egui::Response {
+    let tamanho = 14.;
+    let texto = medir(ui, rotulo, fonte(tamanho, false)).x;
+    let largura = texto + 2. * 9. + 2. + 20.;
+    let resposta = botao_de_largura(
+        ui,
+        direita,
+        topo,
+        largura,
+        RODAPE_ALTURA,
+        rotulo,
+        rotulo,
+        tamanho,
+        false,
+    );
+    let centro = resposta.rect.center();
+    imagem(
+        ui,
+        Icone::Mais.fonte_publica(),
+        Rect::from_center_size(
+            Pos2::new(centro.x - texto / 2. - 12., centro.y),
+            vec2(16., 16.),
+        ),
+        TEXTO,
+    );
     resposta
 }
 
