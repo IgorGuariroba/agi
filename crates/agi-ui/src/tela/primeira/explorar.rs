@@ -1,10 +1,16 @@
-//! Diálogo "Adicionar Provedor" (casca.37–39), aberto por "Explorar" na primeira tela.
+//! Diálogo "Adicionar Provedor" (casca.37–53), aberto por "Explorar" na primeira tela.
 //!
-//! Passo 1 ("Provedor"): Provedores nativos em grade, "Mais Provedores" e o Registro ACP
-//! (baixado em segundo plano). Passo 2 ("Identidade") e passo 3 ("Configuração") são
-//! placeholders: nada é gravado nesta fatia.
+//! Passo 1 ("Provedor"): Provedores nativos em grade, "Mais Provedores", o Registro ACP
+//! (baixado em segundo plano) e "Comando ACP local". Passo 2 ("Identidade") e passo 3
+//! ("Configuração"/"Sign in") gravam a instância em `agentes.json` ao concluir.
 
+mod instalacao;
+pub use instalacao::InstaladorFalso;
+mod instancia;
+
+use std::collections::BTreeMap;
 use std::fmt::Debug;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -12,11 +18,17 @@ use eframe::egui;
 use egui::{Color32, CornerRadius, Pos2, Rect, Sense, Stroke, StrokeKind, UiBuilder, vec2};
 use serde::Deserialize;
 
+use super::super::agentes::{self, Instancia};
 use super::super::lucide::Icone;
 use super::{
     BORDA, BOTAO, BOTAO_HOVER, FRACO, LINHA, PRIMARIA, TEXTO, botao, fonte, icone_do_agente,
     imagem, medir,
 };
+use instalacao::{Binario, Distribuicao, Instalador, Sistema};
+use instancia::{ACP, CODEX, Driver};
+
+/// Vermelho da régua para erros do diálogo (validação e instalação).
+const ERRO: Color32 = Color32::from_rgb(0xfb, 0x41, 0x4a);
 
 /// Endereço do Registro ACP (catálogo de Agentes).
 const URL_REGISTRO: &str = "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json";
@@ -98,7 +110,11 @@ struct Registrado {
     id: String,
     name: String,
     #[serde(default)]
+    version: String,
+    #[serde(default)]
     description: String,
+    #[serde(default)]
+    distribution: Option<Distribuicao>,
     #[serde(default)]
     website: Option<String>,
     #[serde(default)]
@@ -110,9 +126,15 @@ struct Registrado {
 pub(super) struct Entrada {
     id: String,
     nome: String,
+    versao: String,
     descricao: String,
     /// Site ("Sobre"); o repositório se não houver site.
     link: Option<String>,
+    /// Como instalar (npx, uvx ou binary); `None` se o Registro não diz.
+    distribuicao: Option<Distribuicao>,
+    /// Site do Agente ("Docs") e repositório ("Source"), como o Registro traz.
+    docs: Option<String>,
+    codigo: Option<String>,
 }
 
 /// Lista os compatíveis do catálogo JSON, na ordem do Registro.
@@ -123,6 +145,8 @@ fn compativeis(json: &str) -> Result<Vec<Entrada>, String> {
         .into_iter()
         .filter(|a| !NATIVOS_NO_REGISTRO.contains(&a.id.as_str()))
         .map(|a| {
+            let docs = a.website.clone().filter(|s| !s.is_empty());
+            let codigo = a.repository.clone().filter(|s| !s.is_empty());
             let link = a
                 .website
                 .filter(|s| !s.is_empty())
@@ -131,8 +155,12 @@ fn compativeis(json: &str) -> Result<Vec<Entrada>, String> {
             Entrada {
                 id: a.id,
                 nome: a.name,
+                versao: a.version,
                 descricao: a.description,
                 link,
+                distribuicao: a.distribution,
+                docs,
+                codigo,
             }
         })
         .collect())
@@ -173,11 +201,148 @@ enum Selecao {
     Registro(String),
 }
 
+/// Campo de texto do passo 3: `chave` vai para `config`; `rotulo`, `ajuda` e `dica` são a régua.
+#[derive(Debug, Clone)]
+struct Campo {
+    chave: &'static str,
+    rotulo: &'static str,
+    ajuda: &'static str,
+    dica: &'static str,
+    valor: String,
+}
+
+/// Campos de configuração de cada driver (casca.48 e casca.49).
+fn campos_do(driver: Driver) -> Vec<Campo> {
+    let campo = |chave, rotulo, ajuda, dica| Campo {
+        chave,
+        rotulo,
+        ajuda,
+        dica,
+        valor: String::new(),
+    };
+    match driver.id {
+        "pi" => vec![
+            campo(
+                "binaryPath",
+                "Binary path",
+                "Path to the Pi coding agent binary.",
+                "pi",
+            ),
+            campo(
+                "launchArgs",
+                "Launch arguments",
+                "Additional CLI arguments passed to pi --mode rpc on session start.",
+                "",
+            ),
+        ],
+        "codex" => vec![
+            campo(
+                "binaryPath",
+                "Binary path",
+                "Path to the Codex binary used by this instance.",
+                "codex",
+            ),
+            campo(
+                "codexHome",
+                "CODEX_HOME path",
+                "Custom Codex home and config directory.",
+                "~/.codex",
+            ),
+            campo(
+                "shadowHome",
+                "Shadow home path",
+                "Account-specific Codex home. Keeps auth.json separate while sharing state from CODEX_HOME.",
+                "~/.codex-t3/personal",
+            ),
+            campo(
+                "launchArgs",
+                "Launch arguments",
+                "Additional CLI arguments passed to codex app-server on session start.",
+                "",
+            ),
+        ],
+        _ => Vec::new(),
+    }
+}
+
+/// Instalação de um Agente do Registro em segundo plano.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Agente {
+    id: String,
+    nome: String,
+    versao: String,
+    /// `npx`, `binary` ou `uvx`.
+    distribuicao: &'static str,
+    /// Executável que a instância usa (o instalado, ou o substituto informado).
+    executavel: String,
+    argumentos: Vec<String>,
+    autenticacao: Option<String>,
+    docs: Option<String>,
+    codigo: Option<String>,
+}
+
+/// Estado da instalação: o quadro lê; a thread escreve.
+#[derive(Debug, Default)]
+enum Operacao {
+    #[default]
+    Nenhuma,
+    /// Nome do Agente e se é download de binário ("Baixando") ou npm ("Preparando").
+    Instalando(String, bool),
+    Pronta(Agente),
+    Falhou(String),
+}
+
+/// Como instalar um Agente: `npx` (npm), `binary` (download) ou `uvx` (sem instalar).
+enum Plano {
+    Npx(String),
+    Binario(Binario),
+    Uvx(String),
+}
+
+/// Substitutos informados em "Inserir manualmente".
+#[derive(Default)]
+struct Sobrescritas {
+    executavel: Option<String>,
+    autenticacao: Option<String>,
+}
+
+/// Instância em criação: do passo 1 ao 3.
+#[derive(Debug, Default)]
+struct Novo {
+    driver: Option<Driver>,
+    /// Codex "Configurar manualmente" grava `setupMode: existing`.
+    configurar_manual: bool,
+    campos: Vec<Campo>,
+    /// Agente do Registro (passos 2 e 3 do fluxo "Adicionar" do Registro).
+    agente: Option<Agente>,
+    /// "Comando ACP local".
+    comando_local: bool,
+    executavel: String,
+    argumentos: Vec<String>,
+    variaveis: Vec<[String; 2]>,
+    /// Já gravada em `agentes.json` (passo 2 do Registro): não conta como ID repetido.
+    gravada: bool,
+}
+
+/// Cores de destaque oferecidas no passo 2 (seletor).
+const CORES: [(&str, Color32); 6] = [
+    ("#346bf1", Color32::from_rgb(0x34, 0x6b, 0xf1)),
+    ("#00d492", Color32::from_rgb(0x00, 0xd4, 0x92)),
+    ("#fb414a", Color32::from_rgb(0xfb, 0x41, 0x4a)),
+    ("#f5a524", Color32::from_rgb(0xf5, 0xa5, 0x24)),
+    ("#a855f7", Color32::from_rgb(0xa8, 0x55, 0xf7)),
+    ("#22d3ee", Color32::from_rgb(0x22, 0xd3, 0xee)),
+];
+
 /// O que o diálogo pediu à primeira tela.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Pedido {
     /// "Entrar no Codex": mesmo efeito do "Configurar" do Codex na primeira tela.
     EntrarCodex,
+    /// Instância gravada: toast com `titulo` e `texto`.
+    Adicionada { titulo: String, texto: String },
+    /// "Sign in" de uma instância do Registro: Configurações > Provedores com ela selecionada.
+    Entrar(String),
 }
 
 /// Ação de um botão do rodapé.
@@ -188,9 +353,15 @@ enum Acao {
     Entrar,
     Proximo,
     Voltar,
+    Adicionar,
+    Pular,
 }
 
 #[derive(Debug)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "Cada bool é um modo independente do diálogo (grade, manual, local, aberto)."
+)]
 pub(super) struct Explorar {
     aberto: bool,
     etapa: Etapa,
@@ -199,12 +370,22 @@ pub(super) struct Explorar {
     expandido: bool,
     /// Formulário "Inserir manualmente" no lugar da lista do Registro.
     manual: bool,
+    /// Formulário "Comando ACP local" no lugar da lista do Registro.
+    local: bool,
     busca: String,
+    /// "Inserir manualmente": [fonte (fixa), ID do Registro, executável substituto, autenticação].
     manual_campos: [String; 4],
     rotulo: String,
     instancia: String,
     cor: String,
     maquina: String,
+    novo: Novo,
+    /// Erro do rodapé: validação ou instalação.
+    erro: Option<String>,
+    operacao: Arc<Mutex<Operacao>>,
+    /// `agentes.json`: onde as instâncias são gravadas. A pasta dele guarda os Agentes instalados.
+    arquivo: Option<PathBuf>,
+    instalador: Arc<dyn Instalador>,
     /// Botão "Explorar", para devolver o foco ao fechar.
     retorno: Option<egui::Id>,
     fonte: Arc<dyn FonteRegistro>,
@@ -219,12 +400,18 @@ impl Default for Explorar {
             selecao: Selecao::Provedor("Codex"),
             expandido: true,
             manual: false,
+            local: false,
             busca: String::new(),
             manual_campos: Default::default(),
             rotulo: String::new(),
             instancia: String::new(),
             cor: String::new(),
             maquina: String::new(),
+            novo: Novo::default(),
+            erro: None,
+            operacao: Arc::new(Mutex::new(Operacao::Nenhuma)),
+            arquivo: None,
+            instalador: Arc::new(Sistema),
             retorno: None,
             fonte: Arc::new(Cdn),
             registro: Arc::new(Mutex::new(Registro::Nao)),
@@ -246,9 +433,372 @@ impl Explorar {
         self.selecao = Selecao::Provedor("Codex");
         self.expandido = true;
         self.manual = false;
+        self.local = false;
         self.busca.clear();
+        self.erro = None;
+        self.novo = Novo::default();
         self.maquina = super::super::barra_lateral::detectar_nome_ambiente();
         self.iniciar_registro(ctx);
+    }
+
+    /// Grava as instâncias em `arquivo` (`agentes.json`); a pasta dele guarda os Agentes instalados.
+    pub(super) fn usar_arquivo(&mut self, arquivo: PathBuf) {
+        self.arquivo = Some(arquivo);
+    }
+
+    /// Instala com `instalador` em vez do npm e da rede (testes).
+    pub(super) fn usar_instalador(&mut self, instalador: Arc<dyn Instalador>) {
+        self.instalador = instalador;
+    }
+
+    /// Instâncias já gravadas em `agentes.json`.
+    fn instancias(&self) -> BTreeMap<String, Instancia> {
+        self.arquivo
+            .as_deref()
+            .map_or_default(agentes::ler)
+            .instancias
+    }
+
+    /// Id em uso: uma instância gravada ou o "codex" do Provedor nativo.
+    fn ocupado(&self, id: &str) -> bool {
+        id == "codex" || self.instancias().contains_key(id)
+    }
+
+    fn ocupando(&self) -> bool {
+        matches!(
+            *self.operacao.lock().unwrap_or_else(PoisonError::into_inner),
+            Operacao::Instalando(..)
+        )
+    }
+
+    fn definir(&self, estado: Operacao) {
+        *self.operacao.lock().unwrap_or_else(PoisonError::into_inner) = estado;
+    }
+
+    /// Leva o resultado da instalação ao passo 2 ou ao erro do rodapé.
+    fn sincronizar(&mut self) {
+        let estado = {
+            let mut op = self.operacao.lock().unwrap_or_else(PoisonError::into_inner);
+            if matches!(*op, Operacao::Instalando(..)) {
+                return;
+            }
+            std::mem::take(&mut *op)
+        };
+        match estado {
+            Operacao::Pronta(agente) => self.receber(agente),
+            Operacao::Falhou(erro) => self.erro = Some(erro),
+            Operacao::Nenhuma | Operacao::Instalando(..) => {}
+        }
+    }
+
+    /// O Agente do Registro está instalado: passo 2 com o nome e o ID `acpRegistry_<id>`.
+    fn receber(&mut self, agente: Agente) {
+        self.erro = None;
+        self.manual = false;
+        self.local = false;
+        self.rotulo.clone_from(&agente.nome);
+        let base = format!("acpRegistry_{}", agente.id);
+        self.instancia = instancia::livre(&base, |c| self.ocupado(c));
+        self.cor.clear();
+        self.novo = Novo {
+            driver: Some(ACP),
+            agente: Some(agente),
+            ..Novo::default()
+        };
+        self.etapa = Etapa::Identidade;
+    }
+
+    /// Instala `entrada` em segundo plano: npx (npm), binary (download) ou uvx (sem instalar).
+    fn instalar(&mut self, ctx: &egui::Context, entrada: &Entrada, sobrescritas: Sobrescritas) {
+        if self.ocupando() {
+            return;
+        }
+        self.erro = None;
+        let Some(dados) = self
+            .arquivo
+            .as_deref()
+            .and_then(Path::parent)
+            .map(Path::to_path_buf)
+        else {
+            self.erro = Some("Não há pasta de dados para instalar o Agente.".to_owned());
+            return;
+        };
+        let pasta = dados.join("acp").join(&entrada.id);
+        let distribuicao = entrada.distribuicao.clone().unwrap_or_default();
+        let plataforma = instalacao::plataforma();
+        let (plano, rotulo) = if let Some(npx) = distribuicao.npx {
+            let pacote = pacote_com_versao(&npx.package, &entrada.versao);
+            (Plano::Npx(pacote), "npx")
+        } else if let Some(binario) = distribuicao
+            .binary
+            .as_ref()
+            .and_then(|mapa| mapa.get(&plataforma))
+        {
+            (Plano::Binario(binario.clone()), "binary")
+        } else if let Some(uvx) = distribuicao.uvx {
+            (Plano::Uvx(uvx.package), "uvx")
+        } else {
+            self.erro = Some(format!("Este Agente não tem instalação para {plataforma}."));
+            return;
+        };
+        self.definir(Operacao::Instalando(
+            entrada.nome.clone(),
+            matches!(plano, Plano::Binario(_)),
+        ));
+        let instalador = Arc::clone(&self.instalador);
+        let operacao = Arc::clone(&self.operacao);
+        let ctx = ctx.clone();
+        let base = Agente {
+            id: entrada.id.clone(),
+            nome: entrada.nome.clone(),
+            versao: entrada.versao.clone(),
+            distribuicao: rotulo,
+            executavel: String::new(),
+            argumentos: Vec::new(),
+            autenticacao: sobrescritas.autenticacao,
+            docs: entrada.docs.clone(),
+            codigo: entrada.codigo.clone(),
+        };
+        std::thread::spawn(move || {
+            let resultado = match &plano {
+                Plano::Npx(pacote) => instalador.npm(&pasta, pacote),
+                Plano::Binario(b) => {
+                    instalador.binario(&b.archive, b.sha256.as_deref(), &pasta, &b.cmd)
+                }
+                Plano::Uvx(_) => Ok(PathBuf::from("uvx")),
+            };
+            let estado = match resultado {
+                Ok(caminho) => {
+                    let argumentos = match plano {
+                        Plano::Uvx(pacote) => vec![pacote],
+                        _ => Vec::new(),
+                    };
+                    Operacao::Pronta(Agente {
+                        executavel: sobrescritas
+                            .executavel
+                            .unwrap_or_else(|| caminho.to_string_lossy().into_owned()),
+                        argumentos,
+                        ..base
+                    })
+                }
+                Err(erro) => Operacao::Falhou(erro),
+            };
+            *operacao.lock().unwrap_or_else(PoisonError::into_inner) = estado;
+            ctx.request_repaint();
+        });
+    }
+
+    /// "Próximo" do passo atual.
+    fn proximo(&mut self, ctx: &egui::Context) {
+        self.erro = None;
+        match self.etapa {
+            Etapa::Provedor => self.proximo_provedor(ctx),
+            Etapa::Identidade if self.novo.agente.is_some() => match self.gravar() {
+                Ok(_) => self.etapa = Etapa::Configuracao,
+                Err(erro) => self.erro = Some(erro),
+            },
+            Etapa::Identidade => match self.validar() {
+                Ok(()) => self.etapa = Etapa::Configuracao,
+                Err(erro) => self.erro = Some(erro),
+            },
+            Etapa::Configuracao => {}
+        }
+    }
+
+    fn proximo_provedor(&mut self, ctx: &egui::Context) {
+        if self.local {
+            if self.novo.executavel.trim().is_empty() {
+                self.erro = Some("O executável é obrigatório.".to_owned());
+                return;
+            }
+            self.novo.driver = Some(ACP);
+            self.novo.comando_local = true;
+            self.novo.agente = None;
+            "Local ACP".clone_into(&mut self.rotulo);
+            self.instancia = instancia::livre("acpRegistry_local_acp", |c| self.ocupado(c));
+            self.etapa = Etapa::Identidade;
+            return;
+        }
+        if self.manual {
+            self.buscar_manual(ctx);
+            return;
+        }
+        match self.selecao.clone() {
+            Selecao::Provedor(nome) => match instancia::do_nome(nome) {
+                Some(driver) => self.abrir_identidade(driver, false),
+                None => self.erro = Some(format!("{nome} não tem driver.")),
+            },
+            Selecao::Registro(id) => match self.entrada(&id) {
+                Some(entrada) => self.instalar(ctx, &entrada, Sobrescritas::default()),
+                None => self.erro = Some("Este agente não está mais no Registro.".to_owned()),
+            },
+        }
+    }
+
+    /// "Inserir manualmente" + "Próximo": procura o ID no Registro carregado e instala como "Adicionar".
+    fn buscar_manual(&mut self, ctx: &egui::Context) {
+        let id = self.manual_campos[1].trim().to_owned();
+        if id.is_empty() {
+            self.erro = Some("Informe o ID do agente no Registro.".to_owned());
+            return;
+        }
+        let achado = match &*self.registro.lock().unwrap_or_else(PoisonError::into_inner) {
+            Registro::Pronto(todos) => Ok(todos.iter().find(|e| e.id == id).cloned()),
+            Registro::Falhou => Err("Não foi possível consultar o Registro ACP.".to_owned()),
+            Registro::Nao | Registro::Carregando => {
+                Err("O Registro ACP ainda está carregando.".to_owned())
+            }
+        };
+        match achado {
+            Ok(Some(entrada)) => {
+                let sobrescritas = Sobrescritas {
+                    executavel: opcional(&self.manual_campos[2]),
+                    autenticacao: opcional(&self.manual_campos[3]),
+                };
+                self.instalar(ctx, &entrada, sobrescritas);
+            }
+            Ok(None) => self.erro = Some(format!("Nenhum agente com o ID '{id}' no Registro.")),
+            Err(erro) => self.erro = Some(erro),
+        }
+    }
+
+    fn entrada(&self, id: &str) -> Option<Entrada> {
+        match &*self.registro.lock().unwrap_or_else(PoisonError::into_inner) {
+            Registro::Pronto(todos) => todos.iter().find(|e| e.id == id).cloned(),
+            _ => None,
+        }
+    }
+
+    /// Passo 2 de um driver nativo: rótulo e ID sugeridos (Codex manual: o primeiro livre).
+    fn abrir_identidade(&mut self, driver: Driver, manual: bool) {
+        self.erro = None;
+        self.manual = false;
+        self.local = false;
+        self.novo = Novo {
+            driver: Some(driver),
+            configurar_manual: manual,
+            campos: campos_do(driver),
+            ..Novo::default()
+        };
+        driver.nome.clone_into(&mut self.rotulo);
+        let base = if driver == CODEX { "codex" } else { driver.id };
+        self.instancia = instancia::livre(base, |c| self.ocupado(c));
+        self.cor.clear();
+        self.etapa = Etapa::Identidade;
+    }
+
+    /// ID válido e livre. Depois de gravada, a própria instância não conta como repetida.
+    fn validar(&self) -> Result<(), String> {
+        if !instancia::id_valido(&self.instancia) {
+            return Err("Use letras, dígitos, '-' ou '_' no ID.".to_owned());
+        }
+        if !self.novo.gravada && self.ocupado(&self.instancia) {
+            return Err("Já existe uma instância com este ID.".to_owned());
+        }
+        Ok(())
+    }
+
+    /// Grava a instância em `agentes.json`; devolve o ID.
+    fn gravar(&mut self) -> Result<String, String> {
+        self.validar()?;
+        let driver = self.novo.driver.ok_or("Escolha um Provedor.")?;
+        let arquivo = self
+            .arquivo
+            .clone()
+            .ok_or("Não há onde gravar as instâncias.")?;
+        let nome = match self.rotulo.trim() {
+            "" => driver.nome,
+            rotulo => rotulo,
+        };
+        let pares: Vec<(&str, &str)> = self
+            .novo
+            .campos
+            .iter()
+            .map(|c| (c.chave, c.valor.as_str()))
+            .collect();
+        let mut nova = instancia::montar(driver, nome, &self.cor, &pares);
+        self.preencher_config(&mut nova, driver);
+        instancia::gravar(&arquivo, &self.instancia, nova)
+            .map_err(|e| format!("Não foi possível gravar a instância: {e}"))?;
+        self.novo.gravada = true;
+        Ok(self.instancia.clone())
+    }
+
+    /// Campos que não vêm de texto: modo do Codex, Agente do Registro e comando local.
+    fn preencher_config(&self, nova: &mut Instancia, driver: Driver) {
+        let config = &mut nova.config;
+        if self.novo.configurar_manual && driver == CODEX {
+            config.insert("setupMode".into(), "existing".into());
+        }
+        if let Some(agente) = &self.novo.agente {
+            config.insert("agentId".into(), agente.id.clone().into());
+            config.insert("distribution".into(), agente.distribuicao.into());
+            config.insert("executablePath".into(), agente.executavel.clone().into());
+            config.insert("version".into(), agente.versao.clone().into());
+            if !agente.argumentos.is_empty() {
+                config.insert("arguments".into(), agente.argumentos.clone().into());
+            }
+            if let Some(metodo) = &agente.autenticacao {
+                config.insert("authMethod".into(), metodo.clone().into());
+            }
+        }
+        if self.novo.comando_local {
+            config.insert("source".into(), "local".into());
+            config.insert("commandPath".into(), self.novo.executavel.trim().into());
+            config.insert("commandArgs".into(), self.novo.argumentos.clone().into());
+            let env: serde_json::Map<String, serde_json::Value> = self
+                .novo
+                .variaveis
+                .iter()
+                .filter(|par| !par[0].trim().is_empty())
+                .map(|par| (par[0].trim().to_owned(), par[1].trim().into()))
+                .collect();
+            if !env.is_empty() {
+                config.insert("env".into(), serde_json::Value::Object(env));
+            }
+        }
+    }
+
+    /// "Adicionar instância": grava e pede o toast e o fechamento do diálogo.
+    fn adicionar(&mut self) -> Option<Pedido> {
+        match self.gravar() {
+            Ok(id) => {
+                let nome = self.novo.driver.map_or("", |d| d.nome);
+                Some(Pedido::Adicionada {
+                    titulo: "Instância de Provedor adicionada".to_owned(),
+                    texto: format!("Instância {nome} '{id}' foi adicionada."),
+                })
+            }
+            Err(erro) => {
+                self.erro = Some(erro);
+                None
+            }
+        }
+    }
+
+    fn voltar(&mut self) {
+        self.erro = None;
+        self.etapa = match self.etapa {
+            Etapa::Configuracao => Etapa::Identidade,
+            _ => Etapa::Provedor,
+        };
+    }
+
+    fn processar(
+        &mut self,
+        acao: Acao,
+        ctx: &egui::Context,
+        fechar: &mut bool,
+        pedido: &mut Option<Pedido>,
+    ) {
+        match acao {
+            Acao::Cancelar | Acao::Pular => *fechar = true,
+            Acao::Manual => self.abrir_identidade(CODEX, true),
+            Acao::Entrar => *pedido = Some(Pedido::EntrarCodex),
+            Acao::Proximo => self.proximo(ctx),
+            Acao::Voltar => self.voltar(),
+            Acao::Adicionar => *pedido = self.adicionar(),
+        }
     }
 
     fn iniciar_registro(&mut self, ctx: &egui::Context) {
@@ -290,6 +840,7 @@ impl Explorar {
             self.fechar(ctx);
             return None;
         }
+        self.sincronizar();
         let tela = ctx.content_rect();
         let tamanho = vec2(
             LARGURA.min(tela.width() - 32.),
@@ -348,7 +899,7 @@ impl Explorar {
                     Pos2::new(dialogo.right() - MARGEM, dialogo.bottom() - 61.),
                 );
                 ui.scope_builder(UiBuilder::new().max_rect(corpo), |ui| {
-                    self.corpo(ui);
+                    self.corpo(ui, &mut pedido);
                 });
                 self.rodape(ui, dialogo, &mut fechar, &mut pedido);
             });
@@ -425,7 +976,15 @@ impl Explorar {
             Stroke::new(1_f32, BORDA),
             StrokeKind::Inside,
         );
-        let nomes = ["Provedor", "Identidade", "Configuração"];
+        let nomes = [
+            "Provedor",
+            "Identidade",
+            if self.novo.agente.is_some() {
+                "Entrar"
+            } else {
+                "Configuração"
+            },
+        ];
         let atual = match self.etapa {
             Etapa::Provedor => 0,
             Etapa::Identidade => 1,
@@ -485,7 +1044,7 @@ impl Explorar {
         }
     }
 
-    fn corpo(&mut self, ui: &mut egui::Ui) {
+    fn corpo(&mut self, ui: &mut egui::Ui, pedido: &mut Option<Pedido>) {
         ui.spacing_mut().item_spacing = vec2(CARTAO_GAP, 8.);
         egui::ScrollArea::vertical()
             .id_salt("explorar_corpo")
@@ -494,13 +1053,7 @@ impl Explorar {
             .show(ui, |ui| match self.etapa {
                 Etapa::Provedor => self.passo_provedor(ui),
                 Etapa::Identidade => self.passo_identidade(ui),
-                Etapa::Configuracao => {
-                    ui.label(
-                        egui::RichText::new("Esta etapa ainda não está disponível.")
-                            .font(fonte(14., false))
-                            .color(FRACO),
-                    );
-                }
+                Etapa::Configuracao => self.passo_configuracao(ui, pedido),
             });
     }
 
@@ -544,6 +1097,10 @@ impl Explorar {
         ui.add_space(4.);
         divisor(ui, "Ou escolha no Registro ACP");
         ui.add_space(7.);
+        if self.local {
+            self.formulario_local(ui);
+            return;
+        }
         self.barra_registro(ui);
         self.lista_registro(ui);
     }
@@ -614,62 +1171,71 @@ impl Explorar {
         }
     }
 
-    /// Busca com lupa, "Inserir manualmente" (fantasma) e "Comando ACP local" (com borda).
+    /// Busca com lupa, "Inserir manualmente" (fantasma) e "Comando ACP local" (com borda). Com a
+    /// instalação em andamento, tudo isso fica desabilitado.
     fn barra_registro(&mut self, ui: &mut egui::Ui) {
+        let ocupando = self.ocupando();
         let r = linha(ui, 26.);
         let direita = r.right();
         let comando = "Comando ACP local";
         let largura_comando = medir(ui, comando, fonte(14., false)).x + 2. * 9. + 2.;
-        // Sem efeito nesta fatia: o comando local ainda não existe.
-        botao(ui, direita, r.top(), 26., 9., comando, comando, 14., false);
         let rotulo_manual = if self.manual {
             "Lista do Registro"
         } else {
             "Inserir manualmente"
         };
-        if fantasma(
-            ui,
-            direita - largura_comando - 8.,
-            r.top(),
-            26.,
-            rotulo_manual,
-            14.,
-        )
-        .clicked()
-        {
-            self.manual = !self.manual;
-        }
-        let busca = Rect::from_min_size(r.left_top(), vec2(413., 26.));
-        ui.painter().rect(
-            busca,
-            CornerRadius::same(8),
-            Color32::TRANSPARENT,
-            Stroke::new(1_f32, BORDA),
-            StrokeKind::Inside,
-        );
-        imagem(
-            ui,
-            Icone::Busca.fonte_publica(),
-            Rect::from_center_size(
-                Pos2::new(busca.left() + 20., busca.center().y),
-                vec2(16., 16.),
-            ),
-            FRACO,
-        );
-        let texto = Rect::from_min_max(
-            Pos2::new(busca.left() + 36., busca.top()),
-            Pos2::new(busca.right() - 8., busca.bottom()),
-        );
-        let resposta = ui.put(
-            texto,
-            egui::TextEdit::singleline(&mut self.busca)
-                .frame(false)
-                .hint_text("Buscar agentes…")
-                .font(fonte(14., false))
-                .desired_width(texto.width()),
-        );
-        resposta.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Buscar agentes…")
+        ui.add_enabled_ui(!ocupando, |ui| {
+            if botao(ui, direita, r.top(), 26., 9., comando, comando, 14., false).clicked() {
+                self.local = true;
+                self.manual = false;
+                self.erro = None;
+            }
+            if fantasma(
+                ui,
+                direita - largura_comando - 8.,
+                r.top(),
+                26.,
+                rotulo_manual,
+                14.,
+            )
+            .clicked()
+            {
+                self.manual = !self.manual;
+                self.local = false;
+                self.erro = None;
+            }
+            let busca = Rect::from_min_size(r.left_top(), vec2(413., 26.));
+            ui.painter().rect(
+                busca,
+                CornerRadius::same(8),
+                Color32::TRANSPARENT,
+                Stroke::new(1_f32, BORDA),
+                StrokeKind::Inside,
+            );
+            imagem(
+                ui,
+                Icone::Busca.fonte_publica(),
+                Rect::from_center_size(
+                    Pos2::new(busca.left() + 20., busca.center().y),
+                    vec2(16., 16.),
+                ),
+                FRACO,
+            );
+            let texto = Rect::from_min_max(
+                Pos2::new(busca.left() + 36., busca.top()),
+                Pos2::new(busca.right() - 8., busca.bottom()),
+            );
+            let resposta = ui.put(
+                texto,
+                egui::TextEdit::singleline(&mut self.busca)
+                    .frame(false)
+                    .hint_text("Buscar agentes…")
+                    .font(fonte(14., false))
+                    .desired_width(texto.width()),
+            );
+            resposta.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Buscar agentes…")
+            });
         });
     }
 
@@ -735,24 +1301,37 @@ impl Explorar {
         let inicial_rect = Rect::from_min_size(Pos2::new(r.left(), r.top() + 15.5), vec2(24., 24.));
         inicial(ui, inicial_rect, &entrada.nome);
 
-        let adicionar = "Adicionar";
-        let rotulo_nome = format!("Adicionar {}", entrada.nome);
+        let ocupando = self.ocupando();
+        let estado = match &*self.operacao.lock().unwrap_or_else(PoisonError::into_inner) {
+            Operacao::Instalando(nome, binario) if *nome == entrada.nome => Some(*binario),
+            _ => None,
+        };
+        let (adicionar, rotulo_nome) = match estado {
+            Some(true) => ("Baixando", format!("Baixando {}", entrada.nome)),
+            Some(false) => ("Preparando", format!("Preparando {}", entrada.nome)),
+            None => ("Adicionar", format!("Adicionar {}", entrada.nome)),
+        };
         let largura_adicionar = medir(ui, adicionar, fonte(12., false)).x + 2. * 7. + 2.;
         let esquerda_adicionar = r.right() - 8. - largura_adicionar;
-        if botao(
-            ui,
-            r.right() - 8.,
-            r.top() + 15.5,
-            24.,
-            7.,
-            adicionar,
-            &rotulo_nome,
-            12.,
-            false,
-        )
-        .clicked()
-        {
+        let clicou = ui
+            .add_enabled_ui(!ocupando, |ui| {
+                botao(
+                    ui,
+                    r.right() - 8.,
+                    r.top() + 15.5,
+                    24.,
+                    7.,
+                    adicionar,
+                    &rotulo_nome,
+                    12.,
+                    false,
+                )
+                .clicked()
+            })
+            .inner;
+        if clicou && !ocupando {
             self.selecao = Selecao::Registro(entrada.id.clone());
+            self.instalar(ctx, entrada, Sobrescritas::default());
         }
         // "Sobre": só o ícone; abre o site (ou o repositório) no navegador.
         let centro_sobre = Pos2::new(esquerda_adicionar - 8. - 12., r.top() + 27.5);
@@ -786,32 +1365,20 @@ impl Explorar {
         p.hline(r.x_range(), r.bottom(), Stroke::new(1_f32, LINHA));
     }
 
+    /// "Inserir manualmente" (casca.53): ID do Registro, executável e autenticação substitutos.
     fn formulario_manual(&mut self, ui: &mut egui::Ui) {
         texto_linha(
             ui,
             "Informe um ID oficial do Registro e, se quiser, um executável local ou substituição de autenticação.",
         );
-        let rotulos = [
-            "Fonte ACP",
-            "ID do agente no Registro",
-            "Substituir executável",
-            "Método de autenticação",
-        ];
-        for (rotulo, campo) in rotulos.iter().zip(self.manual_campos.iter_mut()) {
-            ui.label(
-                egui::RichText::new(*rotulo)
-                    .font(fonte(14., false))
-                    .color(TEXTO),
-            );
-            ui.add(
-                egui::TextEdit::singleline(campo)
-                    .font(fonte(14., false))
-                    .desired_width(718.),
-            );
-        }
+        ui.label(
+            egui::RichText::new("Fonte ACP")
+                .font(fonte(14., false))
+                .color(TEXTO),
+        );
+        texto_linha(ui, "Registro ACP");
         let r = linha(ui, RODAPE_ALTURA);
-        // Sem efeito nesta fatia: a busca manual ainda não consulta o Registro.
-        botao(
+        if botao(
             ui,
             r.right(),
             r.top(),
@@ -821,31 +1388,272 @@ impl Explorar {
             "Buscar no Registro",
             14.,
             false,
+        )
+        .clicked()
+        {
+            self.manual = false;
+        }
+        campo(
+            ui,
+            "ID do agente no Registro",
+            "Identificador oficial do agente, como 'devin'.",
+            "devin",
+            &mut self.manual_campos[1],
+        );
+        campo(
+            ui,
+            "Substituir executável",
+            "Executável neste ambiente; mantém os argumentos e o ambiente do Registro.",
+            "Padrão do Registro",
+            &mut self.manual_campos[2],
+        );
+        campo(
+            ui,
+            "Método de autenticação",
+            "Opcional: ID do método de autenticação do ACP. Por padrão, o primeiro gerenciado pelo agente.",
+            "auto",
+            &mut self.manual_campos[3],
         );
     }
 
+    /// "Comando ACP local" (casca.52): executável, argumentos e variáveis no lugar da lista.
+    fn formulario_local(&mut self, ui: &mut egui::Ui) {
+        texto_linha(ui, "Execute um executável ACP instalado nesta máquina.");
+        let r = linha(ui, RODAPE_ALTURA);
+        if botao(
+            ui,
+            r.right(),
+            r.top(),
+            RODAPE_ALTURA,
+            9.,
+            "Buscar no Registro",
+            "Buscar no Registro",
+            14.,
+            false,
+        )
+        .clicked()
+        {
+            self.local = false;
+        }
+        campo(
+            ui,
+            "Executável",
+            "Nome do executável ou caminho nesta máquina.",
+            "ex.: dsh",
+            &mut self.novo.executavel,
+        );
+        ui.label(
+            egui::RichText::new("Argumentos")
+                .font(fonte(14., false))
+                .color(TEXTO),
+        );
+        texto_linha(ui, "Um argumento literal por linha, na ordem de execução.");
+        for (i, argumento) in self.novo.argumentos.iter_mut().enumerate() {
+            let resposta = ui.add(
+                egui::TextEdit::singleline(argumento)
+                    .font(fonte(14., false))
+                    .desired_width(718.),
+            );
+            resposta.widget_info(|| {
+                egui::WidgetInfo::labeled(
+                    egui::WidgetType::TextEdit,
+                    true,
+                    format!("Argumento {}", i + 1),
+                )
+            });
+        }
+        let r = linha(ui, RODAPE_ALTURA);
+        if botao(
+            ui,
+            r.right(),
+            r.top(),
+            RODAPE_ALTURA,
+            9.,
+            "Adicionar argumento",
+            "Adicionar argumento",
+            14.,
+            false,
+        )
+        .clicked()
+        {
+            self.novo.argumentos.push(String::new());
+        }
+        self.variaveis_local(ui);
+    }
+
+    /// Variáveis do "Comando ACP local": pares nome e valor, com "Adicionar variável".
+    fn variaveis_local(&mut self, ui: &mut egui::Ui) {
+        ui.label(
+            egui::RichText::new("Variáveis")
+                .font(fonte(14., false))
+                .color(TEXTO),
+        );
+        texto_linha(
+            ui,
+            "Chaves de API, URLs base e outras configurações da instância.",
+        );
+        for (i, par) in self.novo.variaveis.iter_mut().enumerate() {
+            ui.horizontal(|ui| {
+                let nome = ui.add(
+                    egui::TextEdit::singleline(&mut par[0])
+                        .hint_text("NOME")
+                        .font(fonte(14., false))
+                        .desired_width(220.),
+                );
+                nome.widget_info(|| {
+                    egui::WidgetInfo::labeled(
+                        egui::WidgetType::TextEdit,
+                        true,
+                        format!("Nome da variável {}", i + 1),
+                    )
+                });
+                let valor = ui.add(
+                    egui::TextEdit::singleline(&mut par[1])
+                        .hint_text("valor")
+                        .font(fonte(14., false))
+                        .desired_width(486.),
+                );
+                valor.widget_info(|| {
+                    egui::WidgetInfo::labeled(
+                        egui::WidgetType::TextEdit,
+                        true,
+                        format!("Valor da variável {}", i + 1),
+                    )
+                });
+            });
+        }
+        let r = linha(ui, RODAPE_ALTURA);
+        if botao(
+            ui,
+            r.right(),
+            r.top(),
+            RODAPE_ALTURA,
+            9.,
+            "Adicionar variável",
+            "Adicionar variável",
+            14.,
+            false,
+        )
+        .clicked()
+        {
+            self.novo.variaveis.push([String::new(), String::new()]);
+        }
+    }
+
+    /// Cartão do Agente do Registro no passo 2: ícone, nome, "v<versão> · <distribuição>" e os links.
+    fn cartao_agente(ui: &mut egui::Ui, agente: &Agente) {
+        let r = linha(ui, 44.);
+        inicial(
+            ui,
+            Rect::from_min_size(Pos2::new(r.left(), r.top() + 10.), vec2(24., 24.)),
+            &agente.nome,
+        );
+        texto_no(
+            ui,
+            Rect::from_min_size(Pos2::new(r.left() + 36., r.top() + 8.), vec2(300., 18.)),
+            &agente.nome,
+            fonte(14., false),
+            TEXTO,
+        );
+        let versao = if agente.versao.is_empty() {
+            agente.distribuicao.to_owned()
+        } else {
+            format!("v{} · {}", agente.versao, agente.distribuicao)
+        };
+        texto_no(
+            ui,
+            Rect::from_min_size(Pos2::new(r.left() + 36., r.top() + 26.), vec2(300., 16.)),
+            &versao,
+            fonte(12., false),
+            FRACO,
+        );
+        let mut x = r.right();
+        for (rotulo, url) in [("Source", &agente.codigo), ("Docs", &agente.docs)] {
+            let Some(url) = url else { continue };
+            let largura = medir(ui, rotulo, fonte(12., false)).x;
+            let rect =
+                Rect::from_min_size(Pos2::new(x - largura, r.top() + 12.), vec2(largura, 20.));
+            let resposta = ui
+                .interact(rect, ui.id().with(("link", rotulo)), Sense::click())
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            resposta
+                .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, rotulo));
+            ui.painter().text(
+                rect.left_center(),
+                egui::Align2::LEFT_CENTER,
+                rotulo,
+                fonte(12., false),
+                PRIMARIA,
+            );
+            if resposta.clicked() {
+                ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+            }
+            x = rect.left() - 12.;
+        }
+    }
+
+    /// Passo 2 "Identidade": cartão do Agente do Registro, rótulo, ID e cor de destaque.
     fn passo_identidade(&mut self, ui: &mut egui::Ui) {
+        if let Some(agente) = self.novo.agente.clone() {
+            Self::cartao_agente(ui, &agente);
+        }
         campo(
             ui,
             "Rótulo",
             "Mostrado na lista de Provedores.",
+            "ex.: Trabalho",
             &mut self.rotulo,
         );
         campo(
             ui,
             "ID da instância",
             "Letras, dígitos, '-' ou '_'.",
+            "ex.: id_trabalho",
             &mut self.instancia,
         );
-        campo(
-            ui,
-            "Cor de destaque",
-            "Marcador opcional mostrado no seletor.",
-            &mut self.cor,
-        );
+        seletor_cor(ui, &mut self.cor);
     }
 
-    /// Rodapé: com Codex marcado, "Entrar no Codex"; com outro, "Próximo". Passo 2: "Voltar" e "Próximo".
+    /// Passo 3: campos do driver, ou "Entrar" de um Agente do Registro (casca.50).
+    fn passo_configuracao(&mut self, ui: &mut egui::Ui, pedido: &mut Option<Pedido>) {
+        if let Some(agente) = self.novo.agente.clone() {
+            rotulo_secao(ui, "Conta");
+            texto_linha(ui, "Entre na conta do agente em omarchy-desk.");
+            let r = linha(ui, RODAPE_ALTURA);
+            if botao(
+                ui,
+                r.right(),
+                r.top(),
+                RODAPE_ALTURA,
+                9.,
+                "Entrar",
+                &format!("Entrar em {}", agente.nome),
+                14.,
+                true,
+            )
+            .clicked()
+            {
+                *pedido = Some(Pedido::Entrar(self.instancia.clone()));
+            }
+            return;
+        }
+        if self.novo.campos.is_empty() {
+            ui.label(
+                egui::RichText::new(
+                    "Este driver não tem configuração obrigatória. Você pode adicionar a instância agora.",
+                )
+                .font(fonte(14., false))
+                .color(FRACO),
+            );
+            return;
+        }
+        for c in &mut self.novo.campos {
+            campo(ui, c.rotulo, c.ajuda, c.dica, &mut c.valor);
+        }
+    }
+
+    /// Rodapé: as ações da etapa. Com a instalação em andamento, "Cancelar" e "Próximo" ficam
+    /// desabilitados.
     fn rodape(
         &mut self,
         ui: &mut egui::Ui,
@@ -853,8 +1661,14 @@ impl Explorar {
         fechar: &mut bool,
         pedido: &mut Option<Pedido>,
     ) {
+        let ctx = ui.ctx().clone();
         let topo = d.bottom() - RODAPE_BASE - RODAPE_ALTURA;
-        let mut botoes: Vec<(&str, bool, Acao)> = match (self.etapa, &self.selecao) {
+        let ocupado = self.ocupando();
+        let botoes: Vec<(&str, bool, Acao)> = match (self.etapa, &self.selecao) {
+            (Etapa::Provedor, _) if self.local || self.manual => vec![
+                ("Cancelar", false, Acao::Cancelar),
+                ("Próximo", true, Acao::Proximo),
+            ],
             (Etapa::Provedor, Selecao::Provedor("Codex")) => vec![
                 ("Cancelar", false, Acao::Cancelar),
                 ("Configurar manualmente", false, Acao::Manual),
@@ -864,74 +1678,116 @@ impl Explorar {
                 ("Cancelar", false, Acao::Cancelar),
                 ("Próximo", true, Acao::Proximo),
             ],
+            (Etapa::Identidade, _) if self.novo.comando_local => vec![
+                ("Voltar", false, Acao::Voltar),
+                ("Adicionar instância", true, Acao::Adicionar),
+            ],
+            (Etapa::Identidade, _) if self.novo.agente.is_some() => vec![
+                ("Voltar", false, Acao::Voltar),
+                ("Continuar para entrar", true, Acao::Proximo),
+            ],
             (Etapa::Identidade, _) => vec![
                 ("Voltar", false, Acao::Voltar),
                 ("Próximo", true, Acao::Proximo),
             ],
-            (Etapa::Configuracao, _) => vec![("Voltar", false, Acao::Voltar)],
+            (Etapa::Configuracao, _) if self.novo.agente.is_some() => {
+                vec![("Pular por agora", false, Acao::Pular)]
+            }
+            (Etapa::Configuracao, _) => vec![
+                ("Voltar", false, Acao::Voltar),
+                ("Adicionar instância", true, Acao::Adicionar),
+            ],
         };
+        if let Some(erro) = self.erro.clone() {
+            let rect = Rect::from_min_size(
+                Pos2::new(d.left() + MARGEM, d.bottom() - 60.),
+                vec2(d.width() - 2. * MARGEM, 16.),
+            );
+            texto_no(ui, rect, &erro, fonte(12., false), ERRO);
+        }
         // Os botões são alinhados à direita, do último para o primeiro.
         let mut cursor = d.right() - MARGEM;
-        botoes.reverse();
-        for (rotulo, primario, acao) in botoes {
+        let mut clicados = Vec::new();
+        for (rotulo, primario, acao) in botoes.into_iter().rev() {
             let sem_borda = acao == Acao::Cancelar;
             let largura =
                 medir(ui, rotulo, fonte(14., false)).x + 2. * 9. + if sem_borda { 0. } else { 2. };
-            let resposta = if sem_borda {
-                fantasma(ui, cursor, topo, RODAPE_ALTURA, rotulo, 14.)
-            } else {
-                botao(
-                    ui,
-                    cursor,
-                    topo,
-                    RODAPE_ALTURA,
-                    9.,
-                    rotulo,
-                    rotulo,
-                    14.,
-                    primario,
-                )
-            };
+            let habil = !(ocupado && matches!(acao, Acao::Cancelar | Acao::Proximo));
+            let resposta = ui
+                .add_enabled_ui(habil, |ui| {
+                    if sem_borda {
+                        fantasma(ui, cursor, topo, RODAPE_ALTURA, rotulo, 14.)
+                    } else {
+                        botao(
+                            ui,
+                            cursor,
+                            topo,
+                            RODAPE_ALTURA,
+                            9.,
+                            rotulo,
+                            rotulo,
+                            14.,
+                            primario,
+                        )
+                    }
+                })
+                .inner;
             cursor -= largura + 8.;
-            if !resposta.clicked() {
-                continue;
-            }
-            match acao {
-                Acao::Cancelar => *fechar = true,
-                Acao::Entrar => *pedido = Some(Pedido::EntrarCodex),
-                Acao::Manual => {}
-                Acao::Proximo => self.avancar(),
-                Acao::Voltar => self.voltar(),
+            if habil && resposta.clicked() {
+                clicados.push(acao);
             }
         }
+        for acao in clicados {
+            self.processar(acao, &ctx, fechar, pedido);
+        }
     }
+}
 
-    fn avancar(&mut self) {
-        match self.etapa {
-            Etapa::Provedor => {
-                let nome = match &self.selecao {
-                    Selecao::Provedor(nome) => (*nome).to_owned(),
-                    Selecao::Registro(id) => id.clone(),
+/// Pacote npm com versão: o do Registro já traz `@versão`; senão, acrescenta a versão.
+fn pacote_com_versao(pacote: &str, versao: &str) -> String {
+    let tem_versao = pacote.get(1..).is_some_and(|resto| resto.contains('@'));
+    if tem_versao || versao.is_empty() {
+        pacote.to_owned()
+    } else {
+        format!("{pacote}@{versao}")
+    }
+}
+
+/// Texto do campo, ou `None` se vazio.
+fn opcional(texto: &str) -> Option<String> {
+    let texto = texto.trim();
+    (!texto.is_empty()).then(|| texto.to_owned())
+}
+
+/// Seletor de cor de destaque: bolinhas da régua; a escolhida tem anel, e clicar de novo desmarca.
+fn seletor_cor(ui: &mut egui::Ui, cor: &mut String) {
+    ui.label(
+        egui::RichText::new("Cor de destaque")
+            .font(fonte(14., false))
+            .color(TEXTO),
+    );
+    ui.horizontal(|ui| {
+        for (hex, valor) in CORES {
+            let (rect, resposta) = ui.allocate_exact_size(vec2(28., 28.), Sense::click());
+            let resposta = resposta.on_hover_cursor(egui::CursorIcon::PointingHand);
+            resposta.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Cor {hex}"))
+            });
+            let p = ui.painter();
+            p.circle_filled(rect.center(), 9., valor);
+            if *cor == hex {
+                p.circle_stroke(rect.center(), 12., Stroke::new(1.5_f32, TEXTO));
+            }
+            if resposta.clicked() {
+                *cor = if *cor == hex {
+                    String::new()
+                } else {
+                    hex.to_owned()
                 };
-                self.instancia = nome
-                    .to_lowercase()
-                    .chars()
-                    .map(|c| if c.is_alphanumeric() { c } else { '-' })
-                    .collect();
-                self.rotulo = nome;
-                self.etapa = Etapa::Identidade;
             }
-            Etapa::Identidade => self.etapa = Etapa::Configuracao,
-            Etapa::Configuracao => {}
         }
-    }
-
-    fn voltar(&mut self) {
-        self.etapa = match self.etapa {
-            Etapa::Configuracao => Etapa::Identidade,
-            _ => Etapa::Provedor,
-        };
-    }
+    });
+    texto_linha(ui, "Marcador opcional mostrado no seletor.");
 }
 
 /// Deslocamento horizontal da coluna `col` (0 ou 1) na grade de cartões.
@@ -1079,16 +1935,33 @@ fn sobre(ui: &mut egui::Ui, centro: Pos2, nome: &str) -> egui::Response {
 }
 
 /// Campo da identidade: rótulo, caixa de texto e a dica abaixo.
-fn campo(ui: &mut egui::Ui, rotulo: &str, dica: &str, valor: &mut String) {
+/// Texto à esquerda de `rect` com nó de acessibilidade, como `texto_caixa` da primeira tela.
+fn texto_no(ui: &mut egui::Ui, rect: Rect, texto: &str, fonte: egui::FontId, cor: Color32) {
+    let resposta = ui.interact(rect, ui.id().with(("texto", texto)), Sense::hover());
+    resposta.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, texto));
+    ui.painter().text(
+        rect.left_center(),
+        egui::Align2::LEFT_CENTER,
+        texto,
+        fonte,
+        cor,
+    );
+}
+
+fn campo(ui: &mut egui::Ui, rotulo: &str, ajuda: &str, dica: &str, valor: &mut String) {
     ui.label(
         egui::RichText::new(rotulo)
             .font(fonte(14., false))
             .color(TEXTO),
     );
-    ui.add(
+    let resposta = ui.add(
         egui::TextEdit::singleline(valor)
+            .hint_text(dica)
             .font(fonte(14., false))
             .desired_width(718.),
     );
-    texto_linha(ui, dica);
+    resposta.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, format!("Campo: {rotulo}"))
+    });
+    texto_linha(ui, ajuda);
 }

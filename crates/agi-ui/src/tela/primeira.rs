@@ -15,6 +15,7 @@ use super::lucide::Icone;
 
 mod achados;
 mod explorar;
+pub use explorar::InstaladorFalso;
 
 const FUNDO: Color32 = Color32::from_rgb(0, 0, 0);
 const TEXTO: Color32 = Color32::from_rgb(0xf5, 0xf5, 0xf5);
@@ -101,6 +102,8 @@ pub(super) enum Acao {
     Provedores(String),
     /// "Importar N Projetos e começar": os achados marcados, do mais recente ao mais antigo.
     Importar(Vec<super::historico::Achado>),
+    /// Toast de uma instância criada em "Adicionar Provedor": título e texto.
+    Notificar(String, String),
 }
 
 #[derive(Debug, Default)]
@@ -169,6 +172,7 @@ impl PrimeiraTela {
     /// Guarda os Agentes ativados em `arquivo` (`agentes.json`), como a régua guarda na home.
     pub(super) fn guardar_ativados_em(&mut self, arquivo: PathBuf) {
         let lido = agentes::ler(&arquivo);
+        self.explorar.usar_arquivo(arquivo.clone());
         self.arquivo_agentes = Some(arquivo);
         self.ativados = lido
             .ativados
@@ -228,6 +232,11 @@ impl PrimeiraTela {
     pub(super) fn usar_registro_fixo(&mut self, json: String) {
         self.explorar
             .usar_fonte(std::sync::Arc::new(explorar::Fixo(json)));
+    }
+
+    /// Instala os Agentes do Registro com `falso` em vez de npm e da rede (testes).
+    pub(super) fn usar_instalador_falso(&mut self, falso: InstaladorFalso) {
+        self.explorar.usar_instalador(std::sync::Arc::new(falso));
     }
 }
 
@@ -696,11 +705,18 @@ impl PrimeiraTela {
                     n.set_label("Boas-vindas");
                 });
             });
-        // "Entrar no Codex" faz o que o "Configurar" do Codex faz na lista.
-        if self.explorar.desenhar(ctx) == Some(explorar::Pedido::EntrarCodex)
-            && let Some(i) = principais().iter().position(|a| a.nome == "Codex")
-        {
-            self.configurando = Some(i);
+        match self.explorar.desenhar(ctx) {
+            // "Entrar no Codex" faz o que o "Configurar" do Codex faz na lista.
+            Some(explorar::Pedido::EntrarCodex) => {
+                if let Some(i) = principais().iter().position(|a| a.nome == "Codex") {
+                    self.configurando = Some(i);
+                }
+            }
+            Some(explorar::Pedido::Adicionada { titulo, texto }) => {
+                acao = acao.or(Some(Acao::Notificar(titulo, texto)));
+            }
+            Some(explorar::Pedido::Entrar(id)) => acao = acao.or(Some(Acao::Provedores(id))),
+            None => {}
         }
         acao
     }
@@ -735,6 +751,9 @@ impl PrimeiraTela {
                 agentes::situacao_outro(pasta.as_deref(), nome, EXECUTAVEIS_OUTROS[i], caminho)
                     .texto
             });
+        let (fim_agentes, de_instancia) =
+            cartoes_instancias(ui, x + LISTA, direita, fim_agentes, &dados.instancias);
+        pedido = pedido.or(de_instancia);
         let lista = x + LISTA;
         let mais = Rect::from_min_size(Pos2::new(lista, fim_agentes), vec2(direita - lista, 40.));
         self.adicionar_mais(ui, mais);
@@ -1747,6 +1766,83 @@ fn cartoes_ativados(
         como_link(ui, &resposta);
         if resposta.clicked() {
             pedido = Some(Acao::Provedores((*nome).to_owned()));
+        }
+        linha += LINHA_AGENTE;
+    }
+    (linha, pedido)
+}
+
+/// Cartões das instâncias ativas criadas em "Adicionar Provedor" (casca.47): nome, "Não
+/// autenticado" e "Entrar", que abre Configurações > Provedores com a instância. Como na régua,
+/// o nome ganha número a partir da segunda instância do mesmo driver ("Codex 2"); o "Codex"
+/// nativo conta como a primeira.
+fn cartoes_instancias(
+    ui: &mut egui::Ui,
+    lista: f32,
+    direita: f32,
+    topo: f32,
+    instancias: &std::collections::BTreeMap<String, agentes::Instancia>,
+) -> (f32, Option<Acao>) {
+    let mut linha = topo;
+    let mut pedido = None;
+    let mut vistos: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+    if !instancias.is_empty() {
+        vistos.insert("codex", 1);
+    }
+    for (id, instancia) in instancias.iter().filter(|(_, i)| i.ativo) {
+        let vez = vistos.entry(instancia.driver.as_str()).or_insert(0);
+        *vez += 1;
+        let nome = match *vez {
+            1 => instancia.nome_exibicao.clone(),
+            n => format!("{} {n}", instancia.nome_exibicao),
+        };
+        let icone = Rect::from_min_size(Pos2::new(lista + 1., linha + 14.75), Vec2::splat(18.));
+        ui.painter()
+            .circle_filled(icone.center(), 9., Color32::from_gray(30));
+        ui.painter().text(
+            icone.center(),
+            egui::Align2::CENTER_CENTER,
+            nome.chars()
+                .next()
+                .unwrap_or('?')
+                .to_uppercase()
+                .to_string(),
+            fonte(10., false),
+            TEXTO,
+        );
+        let entrar = medir(ui, "Entrar", fonte(12., false)).x + 16.;
+        texto_caixa(
+            ui,
+            Rect::from_min_max(
+                Pos2::new(lista + 32., linha + 4.),
+                Pos2::new(direita - entrar - 12., linha + 24.),
+            ),
+            &nome,
+            fonte(14., false),
+            TEXTO,
+        );
+        texto(
+            ui,
+            lista + 32.,
+            linha + 33.75,
+            "Não autenticado",
+            fonte(12., false),
+            FRACO,
+        );
+        let resposta = botao(
+            ui,
+            direita,
+            linha + 12.25,
+            24.,
+            7.,
+            "Entrar",
+            &format!("Entrar: {nome}"),
+            12.,
+            false,
+        );
+        como_link(ui, &resposta);
+        if resposta.clicked() {
+            pedido = Some(Acao::Provedores(id.clone()));
         }
         linha += LINHA_AGENTE;
     }

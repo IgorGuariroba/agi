@@ -23,11 +23,11 @@ const PRIMARIA: Color32 = Color32::from_rgb(0x34, 0x6b, 0xf1);
 #[derive(Clone, Debug)]
 struct Item {
     /// Nome do Agente: chave em `agentes.json` e nome padrão de exibição.
-    id: &'static str,
+    id: String,
     /// Nome do produto nas mensagens de status.
-    produto: &'static str,
+    produto: String,
     /// Executável padrão; `None` para o Agente que entra só pela conta (Grok Build).
-    bin: Option<&'static str>,
+    bin: Option<String>,
     /// Argumentos que saem com código 0 quando a conta está conectada; vazio: sem consulta.
     status: &'static [&'static str],
 }
@@ -35,15 +35,15 @@ struct Item {
 fn principais() -> [Item; 2] {
     [
         Item {
-            id: "Claude",
-            produto: "Claude Code",
-            bin: Some("claude"),
+            id: "Claude".to_owned(),
+            produto: "Claude Code".to_owned(),
+            bin: Some("claude".to_owned()),
             status: &["auth", "status"],
         },
         Item {
-            id: "Codex",
-            produto: "Codex",
-            bin: Some("codex"),
+            id: "Codex".to_owned(),
+            produto: "Codex".to_owned(),
+            bin: Some("codex".to_owned()),
             status: &["login", "status"],
         },
     ]
@@ -56,9 +56,24 @@ fn itens(dados: &ArquivoAgentes) -> Vec<Item> {
         let outros = primeira::outros();
         if let Some(i) = outros.iter().position(|(n, _, _)| n == nome) {
             lista.push(Item {
-                id: outros[i].0,
-                produto: outros[i].0,
-                bin: EXECUTAVEIS_OUTROS[i],
+                id: outros[i].0.to_owned(),
+                produto: outros[i].0.to_owned(),
+                bin: EXECUTAVEIS_OUTROS[i].map(str::to_owned),
+                status: &[],
+            });
+        }
+    }
+    // Instâncias criadas em "Adicionar Provedor" (casca.47), na ordem do id.
+    for (id, instancia) in &dados.instancias {
+        if instancia.ativo {
+            lista.push(Item {
+                id: id.clone(),
+                produto: instancia.nome_exibicao.clone(),
+                bin: instancia
+                    .config
+                    .get("binaryPath")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_owned),
                 status: &[],
             });
         }
@@ -80,7 +95,7 @@ pub(super) struct Pagina {
     pasta: Option<PathBuf>,
     dados: ArquivoAgentes,
     itens: Vec<Item>,
-    consultas: Arc<Mutex<HashMap<&'static str, Consulta>>>,
+    consultas: Arc<Mutex<HashMap<String, Consulta>>>,
     consultado: bool,
 }
 
@@ -128,7 +143,7 @@ impl Pagina {
         let sel = self.selecionado.as_deref();
         self.itens
             .iter()
-            .position(|i| Some(i.id) == sel)
+            .position(|i| Some(i.id.as_str()) == sel)
             .or_else(|| (!self.itens.is_empty()).then_some(0))
     }
 
@@ -144,9 +159,9 @@ impl Pagina {
             let caminho = self
                 .dados
                 .provedores
-                .get(item.id)
+                .get(item.id.as_str())
                 .and_then(|p| p.caminho.clone());
-            let alvo = caminho.clone().or_else(|| item.bin.map(str::to_owned));
+            let alvo = caminho.clone().or_else(|| item.bin.clone());
             let achado = alvo
                 .as_deref()
                 .and_then(|a| agentes::achar(pasta.as_deref(), a));
@@ -159,14 +174,14 @@ impl Pagina {
             } else {
                 agentes::situacao_outro(
                     pasta.as_deref(),
-                    item.produto,
-                    item.bin,
+                    &item.produto,
+                    item.bin.as_deref(),
                     caminho.as_deref(),
                 )
             };
             if let Ok(mut m) = self.consultas.lock() {
                 m.insert(
-                    item.id,
+                    item.id.clone(),
                     Consulta {
                         versao: None,
                         situacao,
@@ -182,7 +197,7 @@ impl Pagina {
                 let versao = login_agente::versao(&executavel);
                 let entrou = conta && login_agente::conectado(&executavel, status);
                 if let Ok(mut m) = mapa.lock()
-                    && let Some(c) = m.get_mut(item.id)
+                    && let Some(c) = m.get_mut(item.id.as_str())
                 {
                     c.versao = versao;
                     if conta {
@@ -212,10 +227,10 @@ impl Pagina {
     fn nome_de(&self, item: &Item) -> String {
         self.dados
             .provedores
-            .get(item.id)
+            .get(item.id.as_str())
             .and_then(|p| p.nome.clone())
             .filter(|n| !n.trim().is_empty())
-            .unwrap_or_else(|| item.id.to_owned())
+            .unwrap_or_else(|| item.id.clone())
     }
 
     fn lista(&mut self, ui: &mut Ui) {
@@ -223,7 +238,7 @@ impl Pagina {
         let mut clicado = None;
         for (i, item) in self.itens.clone().iter().enumerate() {
             let nome = self.nome_de(item);
-            let consulta = self.consulta(item.id);
+            let consulta = self.consulta(item.id.as_str());
             let (rect, resposta) = ui.allocate_exact_size(vec2(LISTA, LINHA), Sense::click());
             resposta.widget_info(|| {
                 egui::WidgetInfo::selected(
@@ -245,7 +260,7 @@ impl Pagina {
                     ui.visuals().widgets.hovered.weak_bg_fill,
                 );
             }
-            if let Some(icone) = primeira::icone_do_agente(item.id) {
+            if let Some(icone) = primeira::icone_do_agente(item.id.as_str()) {
                 egui::Image::new(icone)
                     .fit_to_exact_size(vec2(16., 16.))
                     .paint_at(
@@ -291,7 +306,7 @@ impl Pagina {
             );
         }
         if let Some(i) = clicado {
-            self.selecionado = Some(self.itens[i].id.to_owned());
+            self.selecionado = Some(self.itens[i].id.clone());
         }
         ui.add_space(8.);
         ui.add_enabled(false, egui::Button::new("+ Adicionar Provedor"));
@@ -305,10 +320,10 @@ impl Pagina {
         let pers = self
             .dados
             .provedores
-            .get(item.id)
+            .get(item.id.as_str())
             .cloned()
             .unwrap_or_default();
-        let consulta = self.consulta(item.id);
+        let consulta = self.consulta(item.id.as_str());
         let nome = self.nome_de(&item);
         titulo(
             ui,
@@ -327,7 +342,7 @@ impl Pagina {
         }
         ui.add_space(16.);
         legenda(ui, "Nome de exibição");
-        let mut texto_nome = pers.nome.clone().unwrap_or_else(|| item.id.to_owned());
+        let mut texto_nome = pers.nome.clone().unwrap_or_else(|| item.id.clone());
         let campo =
             ui.add(egui::TextEdit::singleline(&mut texto_nome).desired_width(f32::INFINITY));
         rotular(ui, campo.id, "Nome de exibição");
@@ -336,9 +351,9 @@ impl Pagina {
                 nome: Some(texto_nome),
                 ..pers.clone()
             };
-            self.salvar(item.id, nova, erro);
+            self.salvar(item.id.as_str(), nova, erro);
         }
-        if let Some(padrao) = item.bin {
+        if let Some(padrao) = item.bin.as_deref() {
             ui.add_space(16.);
             ui.label(RichText::new("Execução").strong());
             legenda(ui, "Caminho do executável");
@@ -351,7 +366,7 @@ impl Pagina {
                     caminho: Some(caminho),
                     ..pers
                 };
-                self.salvar(item.id, nova, erro);
+                self.salvar(item.id.as_str(), nova, erro);
                 // Outro executável: a consulta refaz o status no quadro seguinte.
                 self.consultado = false;
             }
@@ -423,4 +438,38 @@ fn legenda(ui: &mut Ui, texto: &str) {
 /// Dá ao campo o nome de acessibilidade da legenda.
 fn rotular(ui: &Ui, id: egui::Id, rotulo: &str) {
     ui.ctx().accesskit_node_builder(id, |n| n.set_label(rotulo));
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    #[test]
+    fn itens_listam_so_as_instancias_ativas_com_o_caminho_do_config() {
+        let mut dados = ArquivoAgentes::default();
+        let instancia = |ativo, caminho: Option<&str>| agentes::Instancia {
+            driver: "pi".to_owned(),
+            nome_exibicao: "Pi".to_owned(),
+            ativo,
+            cor: None,
+            config: caminho
+                .map(|c| ("binaryPath".to_owned(), serde_json::Value::from(c)))
+                .into_iter()
+                .collect(),
+        };
+        dados
+            .instancias
+            .insert("pi".to_owned(), instancia(true, Some("/bin/pi")));
+        dados
+            .instancias
+            .insert("pi_2".to_owned(), instancia(false, None));
+
+        let lista = itens(&dados);
+        let pi = lista.iter().find(|i| i.id == "pi");
+        assert!(pi.is_some_and(|i| i.bin.as_deref() == Some("/bin/pi")));
+        assert!(
+            lista.iter().all(|i| i.id != "pi_2"),
+            "desativada fica de fora"
+        );
+    }
 }

@@ -5,7 +5,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use agi_ui::atalhos::MapaAtalhos;
-use agi_ui::tela::AppUi;
+use agi_ui::tela::{AppUi, InstaladorFalso};
 use agi_ui::transporte::TransporteMemoria;
 use eframe::egui;
 use eframe::egui::accesskit::Role;
@@ -227,4 +227,484 @@ fn inserir_manualmente_troca_a_lista_pelo_formulario() {
     );
     assert!(h.query_by_label("Adicionar Kilo").is_none());
     assert!(h.query_by_label("ID do agente no Registro").is_some());
+}
+
+/// Registro com distribuições: npx (Nova), binary (Stakpak) e uvx (Uvx Agente), para o fluxo
+/// "Adicionar" (casca.50–51). A instalação é falsa: nada é baixado nem executado.
+const REGISTRO_INSTALAVEL: &str = r#"{
+  "version": "1.0.0",
+  "agents": [
+    {"id": "nova", "name": "Nova", "version": "1.1.71", "description": "Agente npx",
+     "repository": "https://example.com/nova", "website": "https://nova.example.com",
+     "distribution": {"npx": {"package": "@compass-ai/nova@1.1.71"}}},
+    {"id": "stakpak", "name": "Stakpak", "version": "0.3.88", "description": "Agente binário",
+     "repository": "https://example.com/stakpak",
+     "distribution": {"binary": {
+        "linux-x86_64": {"archive": "https://example.invalid/stakpak.tar.gz", "cmd": "./stakpak"},
+        "linux-aarch64": {"archive": "https://example.invalid/stakpak-arm.tar.gz", "cmd": "./stakpak"}}}},
+    {"id": "uvxagente", "name": "Uvx Agente", "version": "2.0.0", "description": "Agente uvx",
+     "distribution": {"uvx": {"package": "uvx-agent-pkg"}}}
+  ]
+}"#;
+
+fn app_instalavel(config: &Path, falso: InstaladorFalso) -> AppUi<TransporteMemoria> {
+    AppUi::new(
+        TransporteMemoria::new(true),
+        MapaAtalhos::default(),
+        Some(config.join("atalhos.json")),
+    )
+    .com_executaveis_de_agentes(config.join("sem-agentes"))
+    .com_registro_acp_fixo(REGISTRO_INSTALAVEL)
+    .com_instalador_falso(falso)
+}
+
+/// Abre o diálogo e espera o Registro instalável.
+fn abrir_instalavel(h: &mut Harness<'static, AppUi<TransporteMemoria>>) {
+    if h.query_by_label("Explorar").is_none() {
+        h.get_by_label("Adicionar mais Agentes").click();
+        h.run();
+    }
+    h.get_by_label("Explorar").click();
+    h.run();
+    assert!(
+        esperar(h, "Adicionar Nova"),
+        "o Registro não chegou à lista"
+    );
+}
+
+/// Quadros até `rotulo` aparecer (no máximo ~5 s); a thread da instalação escreve no meio.
+fn esperar(h: &mut Harness<'static, AppUi<TransporteMemoria>>, rotulo: &str) -> bool {
+    for _ in 0..500 {
+        h.run();
+        if h.query_by_label(rotulo).is_some() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    false
+}
+
+/// Rola o corpo do diálogo até o fim, onde ficam os botões do formulário "Comando ACP local".
+fn rolar_ate_o_fim(h: &mut Harness<'static, AppUi<TransporteMemoria>>) {
+    let pos = egui::pos2(720., 480.);
+    h.event(egui::Event::PointerMoved(pos));
+    h.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0., -5000.),
+        modifiers: egui::Modifiers::NONE,
+    });
+    h.run();
+    h.run();
+}
+
+/// Troca o texto do campo `rotulo` (selecionar tudo e digitar).
+fn preencher(h: &mut Harness<'static, AppUi<TransporteMemoria>>, rotulo: &str, valor: &str) {
+    preencher_nome(h, &format!("Campo: {rotulo}"), valor);
+}
+
+/// Troca o texto do campo de nome acessível `nome`.
+fn preencher_nome(h: &mut Harness<'static, AppUi<TransporteMemoria>>, nome: &str, valor: &str) {
+    h.get_by_role_and_label(Role::TextInput, nome).click();
+    h.run();
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    h.run();
+    h.get_by_role_and_label(Role::TextInput, nome)
+        .type_text(valor);
+    h.run();
+}
+
+/// `agentes.json` gravado na pasta de configuração do teste.
+fn agentes_json(config: &Path) -> serde_json::Value {
+    let texto = std::fs::read_to_string(config.join("agentes.json")).unwrap_or_default();
+    // Sem arquivo, vira `Null`: a asserção que vem depois falha com a chave procurada.
+    serde_json::from_str(&texto).unwrap_or_default()
+}
+
+/// Espera o toast de instância e confere o texto dele.
+fn toast_de_instancia(h: &mut Harness<'static, AppUi<TransporteMemoria>>, texto: &str) {
+    assert!(
+        esperar(h, "Instância de Provedor adicionada"),
+        "sem toast de instância"
+    );
+    assert!(h.query_by_label(texto).is_some(), "toast sem {texto:?}");
+}
+
+#[test]
+fn grok_build_sem_configuracao_grava_a_instancia_e_mostra_o_cartao() {
+    let pasta = tempfile::tempdir().unwrap();
+    let mut h = harness(app_instalavel(pasta.path(), InstaladorFalso::default()));
+    h.run();
+    abrir_instalavel(&mut h);
+    h.get_by_role_and_label(Role::Button, "Grok Build").click();
+    h.run();
+    h.get_by_label("Próximo").click();
+    h.run();
+    preencher(&mut h, "Rótulo", "Grok extra");
+    preencher(&mut h, "ID da instância", "grok_extra");
+    h.get_by_label("Próximo").click();
+    h.run();
+    assert!(
+        h.query_by_label(
+            "Este driver não tem configuração obrigatória. Você pode adicionar a instância agora."
+        )
+        .is_some(),
+        "passo 3 sem configuração"
+    );
+    h.get_by_label("Adicionar instância").click();
+    h.run();
+
+    assert!(h.query_by_label("Adicionar Provedor").is_none(), "fechou");
+    toast_de_instancia(&mut h, "Instância Grok Build 'grok_extra' foi adicionada.");
+    let dados = agentes_json(pasta.path());
+    let grok = &dados["instancias"]["grok_extra"];
+    assert_eq!(grok["driver"], "cursor");
+    assert_eq!(grok["nome_exibicao"], "Grok extra");
+    assert_eq!(grok["ativo"], true);
+    assert!(grok.get("config").is_none(), "sem campos, sem config");
+    assert!(
+        h.query_by_label("Grok extra").is_some(),
+        "cartão na primeira tela"
+    );
+    assert!(h.query_by_label("Entrar: Grok extra").is_some());
+}
+
+#[test]
+fn pi_grava_caminho_e_argumentos_do_passo_3() {
+    let pasta = tempfile::tempdir().unwrap();
+    let mut h = harness(app_instalavel(pasta.path(), InstaladorFalso::default()));
+    h.run();
+    abrir_instalavel(&mut h);
+    h.get_by_role_and_label(Role::Button, "Pi").click();
+    h.run();
+    h.get_by_label("Próximo").click();
+    h.run();
+    h.get_by_label("Próximo").click();
+    h.run();
+    preencher(&mut h, "Binary path", "/usr/bin/pi");
+    preencher(&mut h, "Launch arguments", "--verbose");
+    h.get_by_label("Adicionar instância").click();
+    h.run();
+
+    toast_de_instancia(&mut h, "Instância Pi 'pi' foi adicionada.");
+    let dados = agentes_json(pasta.path());
+    assert_eq!(dados["instancias"]["pi"]["driver"], "pi");
+    assert_eq!(
+        dados["instancias"]["pi"]["config"]["binaryPath"],
+        "/usr/bin/pi"
+    );
+    assert_eq!(
+        dados["instancias"]["pi"]["config"]["launchArgs"],
+        "--verbose"
+    );
+    assert!(h.query_by_label("Entrar: Pi").is_some(), "cartão Pi");
+}
+
+#[test]
+fn configurar_manualmente_do_codex_usa_o_primeiro_id_livre_e_quatro_campos() {
+    let pasta = tempfile::tempdir().unwrap();
+    let mut h = harness(app_instalavel(pasta.path(), InstaladorFalso::default()));
+    h.run();
+    abrir_instalavel(&mut h);
+    h.get_by_label("Configurar manualmente").click();
+    h.run();
+    assert!(h.query_by_label("Rótulo").is_some(), "passo 2 'Identidade'");
+    h.get_by_label("Próximo").click();
+    h.run();
+    for rotulo in [
+        "Binary path",
+        "CODEX_HOME path",
+        "Shadow home path",
+        "Launch arguments",
+    ] {
+        let nome = format!("Campo: {rotulo}");
+        assert!(
+            h.query_by_role_and_label(Role::TextInput, &nome).is_some(),
+            "falta o campo {rotulo:?}"
+        );
+    }
+    preencher(&mut h, "Binary path", "/opt/codex");
+    h.get_by_label("Adicionar instância").click();
+    h.run();
+
+    toast_de_instancia(&mut h, "Instância Codex 'codex_2' foi adicionada.");
+    let dados = agentes_json(pasta.path());
+    let codex = &dados["instancias"]["codex_2"];
+    assert_eq!(codex["driver"], "codex");
+    assert_eq!(codex["nome_exibicao"], "Codex");
+    assert_eq!(codex["config"]["setupMode"], "existing");
+    assert_eq!(codex["config"]["binaryPath"], "/opt/codex");
+    assert!(h.query_by_label("Codex 2").is_some(), "cartão numerado");
+}
+
+#[test]
+fn id_invalido_ou_repetido_nao_grava_e_mostra_o_erro_no_rodape() {
+    let pasta = tempfile::tempdir().unwrap();
+    let mut h = harness(app_instalavel(pasta.path(), InstaladorFalso::default()));
+    h.run();
+    abrir_instalavel(&mut h);
+    h.get_by_role_and_label(Role::Button, "Grok Build").click();
+    h.run();
+    h.get_by_label("Próximo").click();
+    h.run();
+    preencher(&mut h, "ID da instância", "com espaço");
+    h.get_by_label("Próximo").click();
+    h.run();
+    assert!(
+        h.query_by_label("Use letras, dígitos, '-' ou '_' no ID.")
+            .is_some(),
+        "ID inválido"
+    );
+    preencher(&mut h, "ID da instância", "grok-1");
+    h.get_by_label("Próximo").click();
+    h.run();
+    h.get_by_label("Adicionar instância").click();
+    h.run();
+    assert!(esperar(&mut h, "Instância de Provedor adicionada"));
+
+    abrir_instalavel(&mut h);
+    h.get_by_role_and_label(Role::Button, "Grok Build").click();
+    h.run();
+    h.get_by_label("Próximo").click();
+    h.run();
+    preencher(&mut h, "ID da instância", "grok-1");
+    h.get_by_label("Próximo").click();
+    h.run();
+    assert!(
+        h.query_by_label("Já existe uma instância com este ID.")
+            .is_some(),
+        "ID repetido"
+    );
+    assert!(
+        h.query_by_role_and_label(Role::Heading, "Adicionar Provedor")
+            .is_some(),
+        "segue aberto"
+    );
+}
+
+#[test]
+fn cor_de_destaque_do_passo_2_vai_para_o_arquivo() {
+    let pasta = tempfile::tempdir().unwrap();
+    let mut h = harness(app_instalavel(pasta.path(), InstaladorFalso::default()));
+    h.run();
+    abrir_instalavel(&mut h);
+    h.get_by_role_and_label(Role::Button, "Pi").click();
+    h.run();
+    h.get_by_label("Próximo").click();
+    h.run();
+    h.get_by_label("Cor #00d492").click();
+    h.run();
+    h.get_by_label("Próximo").click();
+    h.run();
+    h.get_by_label("Adicionar instância").click();
+    h.run();
+    toast_de_instancia(&mut h, "Instância Pi 'pi' foi adicionada.");
+    assert_eq!(
+        agentes_json(pasta.path())["instancias"]["pi"]["cor"],
+        "#00d492"
+    );
+}
+
+#[test]
+fn comando_acp_local_exige_executavel_e_grava_argumentos_e_variaveis() {
+    let pasta = tempfile::tempdir().unwrap();
+    let mut h = harness(app_instalavel(pasta.path(), InstaladorFalso::default()));
+    h.run();
+    abrir_instalavel(&mut h);
+    h.get_by_label("Comando ACP local").click();
+    h.run();
+    h.get_by_label("Próximo").click();
+    h.run();
+    assert!(
+        h.query_by_label("O executável é obrigatório.").is_some(),
+        "executável obrigatório"
+    );
+    preencher(&mut h, "Executável", "dsh");
+    h.get_by_label("Adicionar argumento").click();
+    h.run();
+    rolar_ate_o_fim(&mut h);
+    h.get_by_label("Adicionar variável").click();
+    h.run();
+    h.run();
+    preencher_nome(&mut h, "Nome da variável 1", "API_KEY");
+    preencher_nome(&mut h, "Valor da variável 1", "segredo");
+    h.get_by_label("Próximo").click();
+    h.run();
+    assert!(
+        h.query_by_role_and_label(Role::TextInput, "Campo: Rótulo")
+            .is_some(),
+        "passo 2 'Identidade'"
+    );
+    h.get_by_label("Adicionar instância").click();
+    h.run();
+
+    toast_de_instancia(
+        &mut h,
+        "Instância ACP Registry 'acpRegistry_local_acp' foi adicionada.",
+    );
+    let dados = agentes_json(pasta.path());
+    let local = &dados["instancias"]["acpRegistry_local_acp"];
+    assert_eq!(local["driver"], "acpRegistry");
+    assert_eq!(local["nome_exibicao"], "Local ACP");
+    assert_eq!(local["config"]["source"], "local");
+    assert_eq!(local["config"]["commandPath"], "dsh");
+    assert_eq!(local["config"]["commandArgs"], serde_json::json!([""]));
+    assert_eq!(local["config"]["env"]["API_KEY"], "segredo");
+}
+
+#[test]
+fn adicionar_npx_prepara_o_agente_e_pular_por_agora_fecha() {
+    let pasta = tempfile::tempdir().unwrap();
+    let mut h = harness(app_instalavel(pasta.path(), InstaladorFalso::default()));
+    h.run();
+    abrir_instalavel(&mut h);
+    h.get_by_label("Adicionar Nova").click();
+    h.run();
+    assert!(
+        esperar(&mut h, "Continuar para entrar"),
+        "passo 2 do Agente"
+    );
+    assert!(h.query_by_label("v1.1.71 · npx").is_some());
+    assert!(h.query_by_label("Docs").is_some() && h.query_by_label("Source").is_some());
+    let instalado = pasta.path().join("acp").join("nova").join("pacote.txt");
+    assert_eq!(
+        std::fs::read_to_string(instalado).unwrap(),
+        "@compass-ai/nova@1.1.71",
+        "npm instala o pacote do Registro na pasta do Agente"
+    );
+
+    h.get_by_label("Continuar para entrar").click();
+    assert!(esperar(&mut h, "Pular por agora"), "passo 3 'Entrar'");
+    let dados = agentes_json(pasta.path());
+    let nova = &dados["instancias"]["acpRegistry_nova"];
+    assert_eq!(nova["driver"], "acpRegistry");
+    assert_eq!(nova["nome_exibicao"], "Nova");
+    assert_eq!(nova["config"]["agentId"], "nova");
+    assert_eq!(nova["config"]["distribution"], "npx");
+
+    h.get_by_label("Pular por agora").click();
+    h.run();
+    assert!(h.query_by_label("Adicionar Provedor").is_none(), "fechou");
+    assert!(
+        h.query_by_label("Nova").is_some(),
+        "cartão Nova na primeira tela"
+    );
+}
+
+#[test]
+fn entrar_no_passo_3_do_agente_fecha_o_diálogo_e_abre_o_provedor() {
+    let pasta = tempfile::tempdir().unwrap();
+    let mut h = harness(app_instalavel(pasta.path(), InstaladorFalso::default()));
+    h.run();
+    abrir_instalavel(&mut h);
+    h.get_by_label("Adicionar Nova").click();
+    h.run();
+    assert!(esperar(&mut h, "Continuar para entrar"));
+    h.get_by_label("Continuar para entrar").click();
+    assert!(esperar(&mut h, "Entrar em Nova"));
+    h.get_by_label("Entrar em Nova").click();
+    h.run();
+    assert!(h.query_by_label("Adicionar Provedor").is_none(), "fechou");
+}
+
+#[test]
+fn adicionar_binary_baixa_o_agente_e_mostra_a_versao_do_registro() {
+    let pasta = tempfile::tempdir().unwrap();
+    let mut h = harness(app_instalavel(pasta.path(), InstaladorFalso::default()));
+    h.run();
+    abrir_instalavel(&mut h);
+    h.get_by_label("Adicionar Stakpak").click();
+    h.run();
+    assert!(
+        esperar(&mut h, "Continuar para entrar"),
+        "passo 2 do Agente"
+    );
+    assert!(h.query_by_label("v0.3.88 · binary").is_some());
+    assert!(
+        pasta.path().join("acp/stakpak/stakpak").is_file(),
+        "o binário foi extraído na pasta do Agente"
+    );
+}
+
+#[test]
+fn adicionar_uvx_vai_direto_ao_passo_2_com_o_pacote() {
+    let pasta = tempfile::tempdir().unwrap();
+    let mut h = harness(app_instalavel(pasta.path(), InstaladorFalso::default()));
+    h.run();
+    abrir_instalavel(&mut h);
+    h.get_by_label("Adicionar Uvx Agente").click();
+    h.run();
+    assert!(esperar(&mut h, "Continuar para entrar"));
+    h.get_by_label("Continuar para entrar").click();
+    assert!(esperar(&mut h, "Pular por agora"));
+    let dados = agentes_json(pasta.path());
+    let uvx = &dados["instancias"]["acpRegistry_uvxagente"];
+    assert_eq!(uvx["config"]["distribution"], "uvx");
+    assert_eq!(uvx["config"]["executablePath"], "uvx");
+    assert_eq!(
+        uvx["config"]["arguments"],
+        serde_json::json!(["uvx-agent-pkg"])
+    );
+}
+
+#[test]
+fn falha_na_instalacao_aparece_no_dialogo_sem_gravar() {
+    let pasta = tempfile::tempdir().unwrap();
+    let falso = InstaladorFalso {
+        erro: Some("npm falhou".to_owned()),
+    };
+    let mut h = harness(app_instalavel(pasta.path(), falso));
+    h.run();
+    abrir_instalavel(&mut h);
+    h.get_by_label("Adicionar Nova").click();
+    h.run();
+    assert!(esperar(&mut h, "npm falhou"), "erro no diálogo");
+    assert!(
+        h.query_by_label("Adicionar Nova").is_some(),
+        "volta à lista"
+    );
+    assert!(!pasta.path().join("agentes.json").exists(), "nada gravado");
+}
+
+#[test]
+fn inserir_manualmente_procura_o_id_no_registro_e_instala() {
+    let pasta = tempfile::tempdir().unwrap();
+    let mut h = harness(app_instalavel(pasta.path(), InstaladorFalso::default()));
+    h.run();
+    abrir_instalavel(&mut h);
+    h.get_by_label("Inserir manualmente").click();
+    h.run();
+    preencher(&mut h, "ID do agente no Registro", "zzz");
+    h.get_by_label("Próximo").click();
+    h.run();
+    assert!(
+        h.query_by_label("Nenhum agente com o ID 'zzz' no Registro.")
+            .is_some(),
+        "ID desconhecido"
+    );
+    preencher(&mut h, "ID do agente no Registro", "nova");
+    h.get_by_label("Próximo").click();
+    assert!(
+        esperar(&mut h, "Continuar para entrar"),
+        "instalado como Adicionar"
+    );
+    assert!(h.query_by_label("v1.1.71 · npx").is_some());
+}
+
+#[test]
+fn buscar_no_registro_volta_a_lista_do_formulario_manual() {
+    let pasta = tempfile::tempdir().unwrap();
+    let mut h = harness(app_instalavel(pasta.path(), InstaladorFalso::default()));
+    h.run();
+    abrir_instalavel(&mut h);
+    h.get_by_label("Inserir manualmente").click();
+    h.run();
+    assert!(h.query_by_label("Adicionar Nova").is_none());
+    h.get_by_label("Buscar no Registro").click();
+    h.run();
+    h.run();
+    assert!(h.query_by_label("ID do agente no Registro").is_none());
+    assert!(
+        h.query_by_label("Adicionar Nova").is_some(),
+        "lista de volta"
+    );
 }

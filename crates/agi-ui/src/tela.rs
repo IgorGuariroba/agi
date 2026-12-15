@@ -1,5 +1,6 @@
 //! Camada visual em `egui` para M1.5, barra lateral M2.1 e atalhos M2.7.
 
+pub use primeira::InstaladorFalso;
 use std::path::PathBuf;
 mod agentes;
 mod atualizacoes;
@@ -71,8 +72,15 @@ pub struct AppUi<T: TransporteDaemon> {
     filas: Option<crate::filas::ArquivoFilas>,
     barra_persistencia: Option<crate::barra_estado::ArquivoBarra>,
     primeira: primeira::PrimeiraTela,
-    /// Toast "N conversas importadas" (casca.44), até ser dispensado.
-    toast_importacao: Option<String>,
+    /// Toast "N conversas importadas" (casca.44) ou de instância criada, até ser dispensado.
+    toast_importacao: Option<Toast>,
+}
+
+/// Toast no canto superior direito: título e, opcionalmente, um texto abaixo (casca.47).
+#[derive(Clone, Debug)]
+struct Toast {
+    titulo: String,
+    texto: Option<String>,
 }
 
 impl<T: TransporteDaemon> AppUi<T> {
@@ -88,6 +96,13 @@ impl<T: TransporteDaemon> AppUi<T> {
     #[must_use]
     pub fn com_historico_de_agentes(mut self, home: PathBuf) -> Self {
         self.primeira.usar_historico(home);
+        self
+    }
+
+    /// Instala os Agentes do Registro com `falso` em vez de npm e da rede (testes).
+    #[must_use]
+    pub fn com_instalador_falso(mut self, falso: InstaladorFalso) -> Self {
+        self.primeira.usar_instalador_falso(falso);
         self
     }
 
@@ -352,6 +367,8 @@ impl<T: TransporteDaemon> AppUi<T> {
         self.drenar(Some(ctx.input(|i| i.focused)));
         if !self.estado.dispositivo.inicio_concluido {
             self.desenhar_primeira(ctx);
+            // O toast de instância criada na primeira tela (casca.47) também aparece aqui.
+            self.desenhar_toast(ctx);
             return;
         }
         self.entrada.atualizar(ctx, &mut self.estado);
@@ -458,6 +475,12 @@ impl<T: TransporteDaemon> AppUi<T> {
                 self.concluir_inicio();
             }
             Some(primeira::Acao::Provedores(id)) => self.configuracoes.abrir_provedores(Some(&id)),
+            Some(primeira::Acao::Notificar(titulo, texto)) => {
+                self.toast_importacao = Some(Toast {
+                    titulo,
+                    texto: Some(texto),
+                });
+            }
             Some(primeira::Acao::Importar(achados)) => self.importar_projetos(&achados),
             None => {}
         }
@@ -506,10 +529,14 @@ impl<T: TransporteDaemon> AppUi<T> {
             self.estado.criar_thread_local(Some(projeto));
         }
         if importadas > 0 {
-            self.toast_importacao = Some(if importadas == 1 {
+            let titulo = if importadas == 1 {
                 "1 conversa importada".to_owned()
             } else {
                 format!("{importadas} conversas importadas")
+            };
+            self.toast_importacao = Some(Toast {
+                titulo,
+                texto: None,
             });
         }
         self.concluir_inicio();
@@ -518,16 +545,18 @@ impl<T: TransporteDaemon> AppUi<T> {
     /// Toast de 360x46 no canto superior direito, com ícone X para dispensar (casca.44). Texto a
     /// x=1087 (39px da borda) e y=97 (13px do topo), 14px; sombra da régua em duas camadas.
     fn desenhar_toast(&mut self, ctx: &egui::Context) {
-        let Some(texto) = self.toast_importacao.clone() else {
+        let Some(toast) = self.toast_importacao.clone() else {
             return;
         };
+        let texto = toast.titulo.clone();
+        let altura = if toast.texto.is_some() { 68. } else { 46. };
         let canto = ctx.content_rect().right_top() + egui::vec2(-32. - 360., 84.);
         let mut dispensar = false;
         egui::Area::new(egui::Id::new("toast_importacao"))
             .fixed_pos(canto)
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
-                let caixa_rect = egui::Rect::from_min_size(canto, egui::vec2(360., 46.));
+                let caixa_rect = egui::Rect::from_min_size(canto, egui::vec2(360., altura));
                 // Registrado antes dos filhos: o fundo não rouba o clique do botão (armadilha 5).
                 let caixa = ui.interact(
                     caixa_rect,
@@ -567,6 +596,20 @@ impl<T: TransporteDaemon> AppUi<T> {
                     )
                     .truncate(),
                 );
+                if let Some(corpo) = &toast.texto {
+                    ui.put(
+                        egui::Rect::from_min_size(
+                            caixa_rect.min + egui::vec2(39., 35.),
+                            egui::vec2(260., 20.),
+                        ),
+                        egui::Label::new(
+                            egui::RichText::new(corpo)
+                                .size(14.)
+                                .color(egui::Color32::from_rgb(161, 161, 161)),
+                        )
+                        .truncate(),
+                    );
+                }
                 let x_rect = egui::Rect::from_min_size(
                     egui::pos2(caixa_rect.max.x - 12. - 26., caixa_rect.min.y + 10.),
                     egui::vec2(26., 26.),
