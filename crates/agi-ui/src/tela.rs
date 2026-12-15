@@ -75,7 +75,7 @@ impl<T: TransporteDaemon> AppUi<T> {
     /// Busca os executáveis dos Agentes (e o `xdg-open`) em `pasta` em vez do `PATH`.
     #[must_use]
     pub fn com_executaveis_de_agentes(mut self, pasta: PathBuf) -> Self {
-        self.primeira = primeira::PrimeiraTela::com_executaveis(pasta);
+        self.primeira.usar_executaveis(pasta);
         self
     }
 
@@ -85,6 +85,10 @@ impl<T: TransporteDaemon> AppUi<T> {
     pub fn new(transporte: T, atalhos: MapaAtalhos, caminho_atalhos: Option<PathBuf>) -> Self {
         let mut estado = EstadoApp::new();
         let mut configuracoes = configuracoes::Painel::default();
+        let mut primeira = primeira::PrimeiraTela::default();
+        if let Some(p) = &caminho_atalhos {
+            primeira.guardar_ativados_em(p.with_file_name("agentes.json"));
+        }
 
         if let Some(p) = caminho_atalhos
             .as_ref()
@@ -137,7 +141,7 @@ impl<T: TransporteDaemon> AppUi<T> {
             atualizacoes: Painel::default(),
             filas: None,
             barra_persistencia: None,
-            primeira: primeira::PrimeiraTela::default(),
+            primeira,
         }
     }
 
@@ -326,11 +330,7 @@ impl<T: TransporteDaemon> AppUi<T> {
         }
         self.drenar(Some(ctx.input(|i| i.focused)));
         if !self.estado.dispositivo.inicio_concluido {
-            if let Some(primeira::Acao::IniciarSemAgente | primeira::Acao::Iniciar) =
-                self.primeira.desenhar(ctx)
-            {
-                self.concluir_inicio();
-            }
+            self.desenhar_primeira(ctx);
             return;
         }
         self.entrada.atualizar(ctx, &mut self.estado);
@@ -423,6 +423,23 @@ impl<T: TransporteDaemon> AppUi<T> {
         self.selecionar_destino(ctx);
         self.confirmar_criacao(ctx);
     }
+    /// Primeira tela (configuração inicial de Agentes).
+    fn desenhar_primeira(&mut self, ctx: &egui::Context) {
+        // "Entrar"/"Configurar" de um Agente ativado abre Configurações > Provedores por
+        // cima da primeira tela; fechar volta a ela, como o "voltar" da régua.
+        if self.configuracoes.aberto {
+            self.desenhar_configuracoes(ctx);
+            return;
+        }
+        match self.primeira.desenhar(ctx) {
+            Some(primeira::Acao::IniciarSemAgente | primeira::Acao::Iniciar) => {
+                self.concluir_inicio();
+            }
+            Some(primeira::Acao::Provedores) => self.configuracoes.abrir_provedores(),
+            None => {}
+        }
+    }
+
     /// Sai da primeira tela e guarda a escolha para os próximos inícios.
     fn concluir_inicio(&mut self) {
         self.estado.dispositivo.inicio_concluido = true;
