@@ -136,6 +136,16 @@ fn conferir_inicio_e_toast(h: &mut Harness<'static, AppUi<TransporteMemoria>>) {
         (nova.min.x - 276.).abs() <= 2. && (nova.min.y - 19.).abs() <= 2.,
         "Nova conversa em alfa em {nova:?}"
     );
+    // Título da página "Nova conversa" depois do botão, com separador "/" (14px, y≈15.2).
+    let no_cabecalho = h
+        .get_all_by_label("Nova conversa")
+        .map(|n| n.rect())
+        .find(|r| (r.min.x - 346.5).abs() <= 2. && (r.min.y - 15.2).abs() <= 2.);
+    assert!(
+        no_cabecalho.is_some(),
+        "titulo Nova conversa fora de 346.5,15.2"
+    );
+    assert!(h.query_by_label("/").is_some(), "separador / ausente");
     assert!(h.query_by_label("ou comece sem um Projeto").is_some());
     assert!(h.query_by_label("Concluídas (2)").is_some());
     assert!(h.query_by_label("Importadas (2)").is_none());
@@ -149,7 +159,18 @@ fn conferir_inicio_e_toast(h: &mut Harness<'static, AppUi<TransporteMemoria>>) {
         (toast.max.x - 1408.).abs() < 1.5 && (toast.min.y - 84.).abs() < 1.5,
         "toast fora do canto {toast:?}"
     );
-    h.get_by_label("Dispensar").click();
+    // Texto do toast a 1087,97 (14px); o dispensar é um ícone X sem texto visível.
+    let texto = h.get_by_label("2 conversas importadas").rect();
+    assert!(
+        (texto.min.x - 1087.).abs() <= 2. && (texto.min.y - 97.).abs() <= 2.,
+        "texto do toast em {texto:?}"
+    );
+    let dispensar = h.get_by_label("Dispensar");
+    assert!(
+        dispensar.accesskit_node().value().is_none(),
+        "Dispensar com texto visível"
+    );
+    dispensar.click();
     h.run_steps(2);
     assert!(
         h.query_by_label("Notificação: 2 conversas importadas")

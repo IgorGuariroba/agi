@@ -505,7 +505,8 @@ impl<T: TransporteDaemon> AppUi<T> {
         self.concluir_inicio();
     }
 
-    /// Toast de 360x46 no canto superior direito, com botão de dispensar (casca.44).
+    /// Toast de 360x46 no canto superior direito, com ícone X para dispensar (casca.44). Texto a
+    /// x=1087 (39px da borda) e y=97 (13px do topo), 14px; sombra da régua em duas camadas.
     fn desenhar_toast(&mut self, ctx: &egui::Context) {
         let Some(texto) = self.toast_importacao.clone() else {
             return;
@@ -516,41 +517,55 @@ impl<T: TransporteDaemon> AppUi<T> {
             .fixed_pos(canto)
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
+                let caixa_rect = egui::Rect::from_min_size(canto, egui::vec2(360., 46.));
                 // Registrado antes dos filhos: o fundo não rouba o clique do botão (armadilha 5).
-                let caixa_rect = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(360., 46.));
                 let caixa = ui.interact(
                     caixa_rect,
                     egui::Id::new("toast_importacao_caixa"),
                     egui::Sense::click(),
                 );
                 visual::rotulo(&caixa, &format!("Notificação: {texto}"));
-                egui::Frame::NONE
-                    .fill(egui::Color32::from_rgb(15, 15, 15))
-                    .stroke(egui::Stroke::new(
-                        1_f32,
-                        egui::Color32::from_rgb(24, 24, 24),
-                    ))
-                    .corner_radius(8)
-                    .inner_margin(egui::Margin::symmetric(12, 0))
-                    .shadow(egui::Shadow {
-                        offset: [0, 8],
-                        blur: 10,
+                // A régua tem 0 20px 25px -5px e 0 8px 10px -6px, alfa 0.25; o egui não tem
+                // spread negativo, então a sombra é aproximada sem expandir a caixa.
+                for (dy, blur) in [(20_i8, 25_u8), (8, 10)] {
+                    let sombra = egui::Shadow {
+                        offset: [0, dy],
+                        blur,
                         spread: 0,
                         color: egui::Color32::from_black_alpha(64),
+                    };
+                    ui.painter().add(sombra.as_shape(caixa_rect, 8));
+                }
+                ui.painter()
+                    .rect_filled(caixa_rect, 8., egui::Color32::from_rgb(15, 15, 15));
+                ui.painter().rect_stroke(
+                    caixa_rect,
+                    8.,
+                    egui::Stroke::new(1_f32, egui::Color32::from_rgb(24, 24, 24)),
+                    egui::StrokeKind::Inside,
+                );
+                let texto_rect = egui::Rect::from_min_size(
+                    caixa_rect.min + egui::vec2(39., 13.),
+                    egui::vec2(260., 20.),
+                );
+                ui.put(
+                    texto_rect,
+                    egui::Label::new(
+                        egui::RichText::new(&texto)
+                            .size(14.)
+                            .color(egui::Color32::from_rgb(245, 245, 245)),
+                    )
+                    .truncate(),
+                );
+                let x_rect = egui::Rect::from_min_size(
+                    egui::pos2(caixa_rect.max.x - 12. - 26., caixa_rect.min.y + 10.),
+                    egui::vec2(26., 26.),
+                );
+                dispensar = ui
+                    .put(x_rect, |ui: &mut egui::Ui| {
+                        Icone::Limpar.botao(ui, "Dispensar")
                     })
-                    .show(ui, |ui| {
-                        ui.set_width(334.);
-                        ui.set_height(44.);
-                        ui.horizontal_centered(|ui| {
-                            ui.label(egui::RichText::new(&texto).size(14.).strong());
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    dispensar = ui.button("Dispensar").clicked();
-                                },
-                            );
-                        });
-                    });
+                    .clicked();
             });
         if dispensar {
             self.toast_importacao = None;
@@ -1134,6 +1149,7 @@ impl<T: TransporteDaemon> AppUi<T> {
                                 self.estado.criar_thread_local(Some(projeto));
                                 self.foco_pendente = Some(FocoPendente::Compositor);
                             }
+                            titulo_nova_conversa(ui, linha.center().y, linha.max.x);
                         } else {
                             barra_lateral::desenhar_selo_projeto(ui, &projeto_curto, 14.0, false);
                             ui.weak(&projeto_curto);
@@ -2193,4 +2209,36 @@ fn moldura_compositor(ui: &egui::Ui, ativo: bool) -> egui::Frame {
 
 fn enter_sem_modificadores(evento: &egui::Event) -> bool {
     matches!(evento,egui::Event::Key{key:egui::Key::Enter,pressed:true,repeat:false,modifiers,..} if modifiers.is_none())
+}
+
+/// "/" e título "Nova conversa" depois do botão de nova conversa, em x=346.5 (casca.44): a régua
+/// mede o título em y=15.2 com 21.6px de altura.
+fn titulo_nova_conversa(ui: &mut egui::Ui, meio: f32, fim_botao: f32) {
+    let barra = egui::Rect::from_min_size(
+        egui::pos2(fim_botao + 8., meio - 10.8),
+        egui::vec2(9., 21.6),
+    );
+    ui.put(
+        barra,
+        egui::Label::new(
+            egui::RichText::new("/")
+                .size(14.)
+                .color(egui::Color32::from_rgb(161, 161, 161)),
+        ),
+    );
+    let largura_titulo = (ui.max_rect().right() - 346.5 - 24.).max(40.);
+    let titulo = egui::Rect::from_min_size(
+        egui::pos2(346.5, meio - 10.8),
+        egui::vec2(largura_titulo, 21.6),
+    );
+    ui.put(
+        titulo,
+        egui::Label::new(
+            egui::RichText::new("Nova conversa")
+                .size(14.)
+                .strong()
+                .color(egui::Color32::from_rgb(245, 245, 245)),
+        )
+        .truncate(),
+    );
 }
