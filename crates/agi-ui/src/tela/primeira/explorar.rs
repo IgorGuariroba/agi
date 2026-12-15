@@ -1099,6 +1099,10 @@ impl Explorar {
 
     /// Faixa "1 Provedor · 2 Identidade · 3 Configuração" com círculos numerados; o atual em destaque.
     /// Cada passo é um botão: clicar num passo anterior volta a ele (como na régua).
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Stepper e rótulos da régua num só lugar."
+    )]
     fn passos(&mut self, ui: &mut egui::Ui, d: Rect) {
         let faixa =
             Rect::from_min_size(Pos2::new(d.left() + MARGEM, d.top() + 88.), vec2(718., 44.));
@@ -2203,7 +2207,7 @@ fn seletor_cor(ui: &mut egui::Ui, cor: &mut String) {
                         p.circle_stroke(rect.center(), 12., Stroke::new(1.5_f32, TEXTO));
                     }
                     if resposta.clicked() {
-                        *cor = hex.to_owned();
+                        hex.clone_into(cor);
                         ui.close();
                     }
                 }

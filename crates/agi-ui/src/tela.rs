@@ -554,6 +554,7 @@ impl<T: TransporteDaemon> AppUi<T> {
 
     /// Toast de 360x46 no canto superior direito, com ícone X para dispensar (casca.44). Texto a
     /// x=1087 (39px da borda) e y=97 (13px do topo), 14px; sombra da régua em duas camadas.
+    #[expect(clippy::too_many_lines, reason = "Toast da régua num só desenho.")]
     fn desenhar_toast(&mut self, ctx: &egui::Context) {
         let Some(toast) = self.toast_importacao.clone() else {
             return;
