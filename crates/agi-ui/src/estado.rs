@@ -1126,6 +1126,16 @@ impl EstadoApp {
         lista
     }
 
+    /// Registra localmente uma **Thread** importada no seu **Projeto** (casca.44), antes de o
+    /// daemon anunciar seus eventos. O daemon grava a importação com um **Turno** concluído,
+    /// então a **Thread** já entra em `Concluídas` e é persistida na barra como tal.
+    pub(crate) fn registrar_importada(&mut self, thread: &ThreadId, pasta: PathBuf) {
+        let projeto = self.incluir_pasta(pasta);
+        self.garantir_thread(thread);
+        self.associar_thread_projeto(thread, projeto);
+        self.concluir_thread(thread);
+    }
+
     /// **Threads** marcadas como concluídas na barra lateral (seção `Concluídas`).
     #[must_use]
     pub fn threads_concluidas(&self) -> Vec<&EstadoThread> {
@@ -1782,10 +1792,11 @@ impl EstadoApp {
         pedido: String,
         resposta: Option<String>,
         inicio_unix_s: Option<u64>,
-    ) -> Comando {
-        Comando::ImportarThread {
+    ) -> (ThreadId, Comando) {
+        let thread = self.novo_id_thread();
+        let comando = Comando::ImportarThread {
             comando: self.proximo_comando_id(),
-            thread: self.novo_id_thread(),
+            thread: thread.clone(),
             destino: agi_protocolo::Destino {
                 pasta: Some(pasta),
                 agente: Some(agente),
@@ -1795,7 +1806,8 @@ impl EstadoApp {
             pedido,
             resposta,
             inicio_unix_s,
-        }
+        };
+        (thread, comando)
     }
 
     fn proximo_comando_id(&mut self) -> ComandoId {

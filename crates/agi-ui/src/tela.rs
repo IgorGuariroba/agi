@@ -70,6 +70,8 @@ pub struct AppUi<T: TransporteDaemon> {
     filas: Option<crate::filas::ArquivoFilas>,
     barra_persistencia: Option<crate::barra_estado::ArquivoBarra>,
     primeira: primeira::PrimeiraTela,
+    /// Toast "N conversas importadas" (casca.44), até ser dispensado.
+    toast_importacao: Option<String>,
 }
 
 impl<T: TransporteDaemon> AppUi<T> {
@@ -150,6 +152,7 @@ impl<T: TransporteDaemon> AppUi<T> {
             filas: None,
             barra_persistencia: None,
             primeira,
+            toast_importacao: None,
         }
     }
 
@@ -430,6 +433,7 @@ impl<T: TransporteDaemon> AppUi<T> {
         self.selecionar_projeto(ctx);
         self.selecionar_destino(ctx);
         self.confirmar_criacao(ctx);
+        self.desenhar_toast(ctx);
     }
     /// Primeira tela (configuração inicial de Agentes).
     fn desenhar_primeira(&mut self, ctx: &egui::Context) {
@@ -465,7 +469,7 @@ impl<T: TransporteDaemon> AppUi<T> {
                     .duration_since(std::time::UNIX_EPOCH)
                     .ok()
                     .map(|d| d.as_secs());
-                let comando = self.estado.comando_importar(
+                let (thread, comando) = self.estado.comando_importar(
                     sessao.pasta.clone(),
                     agente,
                     sessao.id.clone(),
@@ -474,24 +478,98 @@ impl<T: TransporteDaemon> AppUi<T> {
                     inicio,
                 );
                 match self.transporte.enviar(comando) {
-                    Ok(()) => importadas += 1,
+                    Ok(()) => {
+                        importadas += 1;
+                        self.estado
+                            .registrar_importada(&thread, achado.pasta.clone());
+                    }
                     Err(e) => self
                         .estado
                         .registrar_aviso(format!("Uma Thread não foi importada: {e}")),
                 }
             }
         }
+        // Abre o Projeto mais recente sem filtrar a barra lateral: as Threads importadas
+        // continuam todas em Concluídas (casca.44).
         if let Some(achado) = achados.first() {
-            self.estado.abrir_projeto(achado.pasta.clone());
+            let projeto = self.estado.incluir_pasta(achado.pasta.clone());
+            self.estado.criar_thread_local(Some(projeto));
         }
         if importadas > 0 {
-            self.estado.registrar_aviso(if importadas == 1 {
-                "1 Thread importada".to_owned()
+            self.toast_importacao = Some(if importadas == 1 {
+                "1 conversa importada".to_owned()
             } else {
-                format!("{importadas} Threads importadas")
+                format!("{importadas} conversas importadas")
             });
         }
         self.concluir_inicio();
+    }
+
+    /// Toast de 360x46 no canto superior direito, com ícone X para dispensar (casca.44). Texto a
+    /// x=1087 (39px da borda) e y=97 (13px do topo), 14px; sombra da régua em duas camadas.
+    fn desenhar_toast(&mut self, ctx: &egui::Context) {
+        let Some(texto) = self.toast_importacao.clone() else {
+            return;
+        };
+        let canto = ctx.content_rect().right_top() + egui::vec2(-32. - 360., 84.);
+        let mut dispensar = false;
+        egui::Area::new(egui::Id::new("toast_importacao"))
+            .fixed_pos(canto)
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                let caixa_rect = egui::Rect::from_min_size(canto, egui::vec2(360., 46.));
+                // Registrado antes dos filhos: o fundo não rouba o clique do botão (armadilha 5).
+                let caixa = ui.interact(
+                    caixa_rect,
+                    egui::Id::new("toast_importacao_caixa"),
+                    egui::Sense::click(),
+                );
+                visual::rotulo(&caixa, &format!("Notificação: {texto}"));
+                // A régua tem 0 20px 25px -5px e 0 8px 10px -6px, alfa 0.25; o egui não tem
+                // spread negativo, então a sombra é aproximada sem expandir a caixa.
+                for (dy, blur) in [(20_i8, 25_u8), (8, 10)] {
+                    let sombra = egui::Shadow {
+                        offset: [0, dy],
+                        blur,
+                        spread: 0,
+                        color: egui::Color32::from_black_alpha(64),
+                    };
+                    ui.painter().add(sombra.as_shape(caixa_rect, 8));
+                }
+                ui.painter()
+                    .rect_filled(caixa_rect, 8., egui::Color32::from_rgb(15, 15, 15));
+                ui.painter().rect_stroke(
+                    caixa_rect,
+                    8.,
+                    egui::Stroke::new(1_f32, egui::Color32::from_rgb(24, 24, 24)),
+                    egui::StrokeKind::Inside,
+                );
+                let texto_rect = egui::Rect::from_min_size(
+                    caixa_rect.min + egui::vec2(39., 13.),
+                    egui::vec2(260., 20.),
+                );
+                ui.put(
+                    texto_rect,
+                    egui::Label::new(
+                        egui::RichText::new(&texto)
+                            .size(14.)
+                            .color(egui::Color32::from_rgb(245, 245, 245)),
+                    )
+                    .truncate(),
+                );
+                let x_rect = egui::Rect::from_min_size(
+                    egui::pos2(caixa_rect.max.x - 12. - 26., caixa_rect.min.y + 10.),
+                    egui::vec2(26., 26.),
+                );
+                dispensar = ui
+                    .put(x_rect, |ui: &mut egui::Ui| {
+                        Icone::Limpar.botao(ui, "Dispensar")
+                    })
+                    .clicked();
+            });
+        if dispensar {
+            self.toast_importacao = None;
+        }
     }
 
     /// Sai da primeira tela e guarda a escolha para os próximos inícios.
@@ -1020,29 +1098,69 @@ impl<T: TransporteDaemon> AppUi<T> {
                         ui.add_space(10.);
                     }
                     let cabecalho = self.estado.thread_ativa().map(|t| {
+                        let novo = projetos::primeiro(&self.estado) && t.titulo.is_none();
                         (
                             self.estado.nome_curto_projeto(&t.projeto).to_owned(),
-                            if projetos::primeiro(&self.estado) && t.titulo.is_none() {
-                                "Nova thread".to_owned()
+                            if novo {
+                                "Nova conversa".to_owned()
                             } else {
                                 t.titulo_exibido()
                             },
+                            t.projeto.clone(),
+                            novo,
                         )
                     });
-                    if let Some((projeto_curto, titulo_thread)) = cabecalho {
+                    if let Some((projeto_curto, titulo_thread, projeto, novo)) = cabecalho {
                         ui.style_mut()
                             .text_styles
                             .insert(egui::TextStyle::Body, egui::FontId::monospace(14.));
                         ui.add_space(8.);
-                        barra_lateral::desenhar_selo_projeto(ui, &projeto_curto, 14.0, false);
-                        ui.weak(&projeto_curto);
-                        ui.add_space(5.);
-                        ui.weak("/");
-                        ui.add_space(5.);
-                        let largura = (ui.available_width() - 274.).max(40.);
-                        ui.allocate_ui(egui::vec2(largura, 24.), |ui| {
-                            ui.add(egui::Label::new(titulo_thread).truncate());
-                        });
+                        if novo {
+                            // Migalhas de uma thread nova (casca.44): selo e "alfa" formam o botão
+                            // de nova conversa, medido em x=276, y=19 (14px/500, #a1a1a1).
+                            ui.add_space(8.);
+                            let grupo = ui.horizontal(|ui| {
+                                barra_lateral::desenhar_selo_projeto(
+                                    ui,
+                                    &projeto_curto,
+                                    14.0,
+                                    false,
+                                );
+                                ui.add(egui::Label::new(
+                                    egui::RichText::new(&projeto_curto)
+                                        .size(14.)
+                                        .strong()
+                                        .color(egui::Color32::from_rgb(161, 161, 161)),
+                                ));
+                            });
+                            // Caixa de 14px centralizada na barra de 52px: y=19, como na régua.
+                            let linha = grupo.response.rect;
+                            let caixa = egui::Rect::from_center_size(
+                                linha.center(),
+                                egui::vec2(linha.width(), 14.),
+                            );
+                            let resp = ui.interact(
+                                caixa,
+                                ui.id().with("nova_conversa_projeto"),
+                                egui::Sense::click(),
+                            );
+                            visual::rotulo(&resp, &format!("Nova conversa em {projeto_curto}"));
+                            if resp.clicked() {
+                                self.estado.criar_thread_local(Some(projeto));
+                                self.foco_pendente = Some(FocoPendente::Compositor);
+                            }
+                            titulo_nova_conversa(ui, linha.center().y, linha.max.x);
+                        } else {
+                            barra_lateral::desenhar_selo_projeto(ui, &projeto_curto, 14.0, false);
+                            ui.weak(&projeto_curto);
+                            ui.add_space(5.);
+                            ui.weak("/");
+                            ui.add_space(5.);
+                            let largura = (ui.available_width() - 274.).max(40.);
+                            ui.allocate_ui(egui::vec2(largura, 24.), |ui| {
+                                ui.add(egui::Label::new(titulo_thread).truncate());
+                            });
+                        }
                     } else {
                         ui.weak("Nova thread");
                     }
@@ -1422,12 +1540,7 @@ impl<T: TransporteDaemon> AppUi<T> {
     }
 
     fn desenhar_inicio(&mut self, ui: &mut egui::Ui) {
-        let longo = self
-            .estado
-            .thread_ativa()
-            .is_some_and(|t| self.estado.nome_curto_projeto(&t.projeto).chars().count() > 10);
-        let extra = if longo { 32. } else { 0. };
-        ui.add_space((ui.available_height() * 0.45 - 117. - extra).max(0.));
+        ui.add_space((ui.available_height() * 0.45 - 117.).max(0.));
         let mut area = ui.available_rect_before_wrap();
         let margem = ((area.width() - 640.) / 2.).max(0.);
         let ajuste = if self.projetos.aberto {
@@ -1443,16 +1556,38 @@ impl<T: TransporteDaemon> AppUi<T> {
                 .thread_ativa()
                 .filter(|t| t.projeto != crate::estado::ProjetoId::padrao())
                 .map(|t| self.estado.nome_curto_projeto(&t.projeto));
+            let nomes: Vec<String> = self
+                .estado
+                .projetos
+                .iter()
+                .filter(|p| p.id != crate::estado::ProjetoId::padrao())
+                .map(|p| p.nome.clone())
+                .collect();
+            let ids: Vec<crate::estado::ProjetoId> = self
+                .estado
+                .projetos
+                .iter()
+                .filter(|p| p.id != crate::estado::ProjetoId::padrao())
+                .map(|p| p.id.clone())
+                .collect();
             let preparando = self.projetos.preparando(&self.estado);
-            if ui
-                .add_enabled_ui(!preparando, |ui| visual::inicio(ui, projeto, longo))
-                .inner
+            let escolha = ui
+                .add_enabled_ui(!preparando, |ui| visual::inicio(ui, projeto, &nomes))
+                .inner;
+            if let Some(escolha) = escolha
                 && let Some(id) = self.estado.thread_ativa.clone()
             {
-                self.projetos.limpar_escolha(&id);
-                self.estado
-                    .associar_thread_projeto(&id, crate::estado::ProjetoId::padrao());
-                self.estado.filtro_projeto = None;
+                match escolha {
+                    visual::Inicio::SemProjeto => {
+                        self.projetos.limpar_escolha(&id);
+                        self.estado
+                            .associar_thread_projeto(&id, crate::estado::ProjetoId::padrao());
+                        self.estado.filtro_projeto = None;
+                    }
+                    visual::Inicio::Projeto(i) => {
+                        self.estado.associar_thread_projeto(&id, ids[i].clone());
+                    }
+                }
                 self.estado.atualizar_nova_thread();
                 self.foco_pendente = Some(FocoPendente::Compositor);
             }
@@ -2074,4 +2209,36 @@ fn moldura_compositor(ui: &egui::Ui, ativo: bool) -> egui::Frame {
 
 fn enter_sem_modificadores(evento: &egui::Event) -> bool {
     matches!(evento,egui::Event::Key{key:egui::Key::Enter,pressed:true,repeat:false,modifiers,..} if modifiers.is_none())
+}
+
+/// "/" e título "Nova conversa" depois do botão de nova conversa, em x=346.5 (casca.44): a régua
+/// mede o título em y=15.2 com 21.6px de altura.
+fn titulo_nova_conversa(ui: &mut egui::Ui, meio: f32, fim_botao: f32) {
+    let barra = egui::Rect::from_min_size(
+        egui::pos2(fim_botao + 8., meio - 10.8),
+        egui::vec2(9., 21.6),
+    );
+    ui.put(
+        barra,
+        egui::Label::new(
+            egui::RichText::new("/")
+                .size(14.)
+                .color(egui::Color32::from_rgb(161, 161, 161)),
+        ),
+    );
+    let largura_titulo = (ui.max_rect().right() - 346.5 - 24.).max(40.);
+    let titulo = egui::Rect::from_min_size(
+        egui::pos2(346.5, meio - 10.8),
+        egui::vec2(largura_titulo, 21.6),
+    );
+    ui.put(
+        titulo,
+        egui::Label::new(
+            egui::RichText::new("Nova conversa")
+                .size(14.)
+                .strong()
+                .color(egui::Color32::from_rgb(245, 245, 245)),
+        )
+        .truncate(),
+    );
 }

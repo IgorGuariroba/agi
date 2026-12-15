@@ -2211,9 +2211,9 @@ fn inicio_sem_projeto_preserva_o_pedido_na_mesma_thread() {
     let mut h = criar_harness();
     let id = h.state_mut().estado_mut().abrir_projeto("/tmp".into());
     h.run_steps(5);
-    assert!(h.query_by_label("O que vamos construir em tmp?").is_some());
+    assert!(h.query_all_by_label("tmp").next().is_some());
     digitar_em(&mut h, Role::MultilineTextInput, "Pedido", "meu pedido");
-    h.get_by_label("ou comece sem projeto").click();
+    h.get_by_label("ou comece sem um Projeto").click();
     h.run_steps(5);
     let estado = h.state().estado();
     assert_eq!(estado.thread_ativa.as_ref(), Some(&id));

@@ -121,43 +121,49 @@ pub fn coluna(ui: &mut Ui, conteudo: impl FnOnce(&mut Ui)) {
     ui.scope_builder(egui::UiBuilder::new().max_rect(area), conteudo);
 }
 
-pub fn inicio(ui: &mut Ui, projeto: Option<&str>, longo: bool) -> bool {
-    let titulo = projeto.map_or_else(
-        || "Em que vamos trabalhar?".to_owned(),
-        |nome| {
-            if longo {
-                "O que vamos construir?".to_owned()
-            } else {
-                format!("O que vamos construir em {nome}?")
-            }
-        },
-    );
+/// Escolha na tela inicial: "ou comece sem um Projeto" ou um dos Projetos listados.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Inicio {
+    SemProjeto,
+    Projeto(usize),
+}
+
+/// Título central 30px; com Projeto, o nome é um seletor (casca.44).
+pub fn inicio(ui: &mut Ui, projeto: Option<&str>, projetos: &[String]) -> Option<Inicio> {
     ui.vertical_centered(|ui| {
-        let mut fonte = egui::FontId::monospace(28.);
-        let largura = ui.fonts_mut(|f| {
-            f.layout_no_wrap(titulo.clone(), fonte.clone(), ui.visuals().text_color())
-                .size()
-                .x
+        let Some(nome) = projeto else {
+            ui.label(egui::RichText::new("Em que vamos trabalhar?").size(30.));
+            ui.weak("Abra um Projeto ou comece sem um Projeto");
+            return None;
+        };
+        let mut escolha = None;
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new("O que vamos construir em ").size(30.));
+            egui::ComboBox::from_id_salt("inicio_projeto")
+                .selected_text(egui::RichText::new(nome).size(30.).strong())
+                .show_ui(ui, |ui| {
+                    for (i, p) in projetos.iter().enumerate() {
+                        if ui.selectable_label(p == nome, p).clicked() {
+                            escolha = Some(Inicio::Projeto(i));
+                        }
+                    }
+                });
+            ui.label(egui::RichText::new("?").size(30.));
         });
-        fonte.size *= (ui.available_width() / largura).clamp(0.72, 1.);
-        ui.add(egui::Label::new(egui::RichText::new(titulo).font(fonte)).wrap());
-        if let Some(nome) = projeto {
-            if longo {
-                ui.add(egui::Label::new(egui::RichText::new(nome).size(16.)).truncate())
-                    .on_hover_text(nome);
-            }
-            ui.add(
+        let sem_projeto = ui
+            .add(
                 egui::Button::new(
-                    egui::RichText::new("ou comece sem projeto")
+                    egui::RichText::new("ou comece sem um Projeto")
                         .size(14.)
-                        .weak(),
+                        .color(egui::Color32::from_rgb(161, 161, 161)),
                 )
                 .frame_when_inactive(false),
             )
-            .clicked()
+            .clicked();
+        if sem_projeto {
+            Some(Inicio::SemProjeto)
         } else {
-            ui.weak("Abra um projeto ou comece sem projeto");
-            false
+            escolha
         }
     })
     .inner
