@@ -1752,6 +1752,13 @@ impl Explorar {
         let topo = d.bottom() - RODAPE_BASE - RODAPE_ALTURA;
         let ocupado = self.ocupando();
         let botoes: Vec<(&str, bool, Acao)> = match (self.etapa, &self.selecao) {
+            // Durante a instalação, o rodapé é o do Codex: "Configurar manualmente" e
+            // "Entrar no Codex" seguem ativos (casca.50); "Cancelar" fica desabilitado.
+            (Etapa::Provedor, _) if ocupado => vec![
+                ("Cancelar", false, Acao::Cancelar),
+                ("Configurar manualmente", false, Acao::Manual),
+                ("Entrar no Codex", true, Acao::Entrar),
+            ],
             (Etapa::Provedor, _) if self.local || self.manual => vec![
                 ("Cancelar", false, Acao::Cancelar),
                 ("Próximo", true, Acao::Proximo),

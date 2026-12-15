@@ -2,6 +2,7 @@
 //! ACP trocado por JSON fixo: nada depende da rede nem do que está instalado na máquina.
 
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use agi_ui::atalhos::MapaAtalhos;
@@ -380,7 +381,11 @@ fn pi_grava_caminho_e_argumentos_do_passo_3() {
     h.run();
     h.get_by_label("Próximo").click();
     h.run();
-    preencher(&mut h, "Binary path", "/usr/bin/pi");
+    // O executável precisa existir para o Pi virar cartão (casca.48).
+    let bin = pasta.path().join("pi-bin");
+    std::fs::write(&bin, "").unwrap();
+    let bin = bin.to_string_lossy().into_owned();
+    preencher(&mut h, "Binary path", &bin);
     preencher(&mut h, "Launch arguments", "--verbose");
     h.get_by_label("Adicionar instância").click();
     h.run();
@@ -388,10 +393,7 @@ fn pi_grava_caminho_e_argumentos_do_passo_3() {
     toast_de_instancia(&mut h, "Instância Pi 'pi' foi adicionada.");
     let dados = agentes_json(pasta.path());
     assert_eq!(dados["instancias"]["pi"]["driver"], "pi");
-    assert_eq!(
-        dados["instancias"]["pi"]["config"]["binaryPath"],
-        "/usr/bin/pi"
-    );
+    assert_eq!(dados["instancias"]["pi"]["config"]["binaryPath"], bin);
     assert_eq!(
         dados["instancias"]["pi"]["config"]["launchArgs"],
         "--verbose"
@@ -549,6 +551,28 @@ fn comando_acp_local_exige_executavel_e_grava_argumentos_e_variaveis() {
     assert_eq!(local["config"]["commandPath"], "dsh");
     assert_eq!(local["config"]["commandArgs"], serde_json::json!([""]));
     assert_eq!(local["config"]["env"]["API_KEY"], "segredo");
+
+    // 'dsh' não existe: a instância não vira cartão; vai à grade com "Configurar" (casca.52).
+    assert!(
+        h.query_by_label("Entrar: Local ACP").is_none(),
+        "sem cartão sem executável"
+    );
+    // Na grade, em ordem alfabética: entre Kiro (mesma linha, coluna da esquerda) e Muse Code.
+    let local = h.get_by_label("Configurar: Local ACP").rect();
+    let kiro = h.get_by_label("Ativar: Kiro").rect();
+    let muse = h.get_by_label("Ativar: Muse Code").rect();
+    assert!(
+        (kiro.top() - local.top()).abs() < 0.5 && kiro.left() < local.left(),
+        "Local ACP depois de Kiro"
+    );
+    assert!(muse.top() > local.top(), "Local ACP antes de Muse Code");
+    h.get_by_label("Configurar: Local ACP").click();
+    h.run();
+    assert_eq!(
+        h.get_by_label("Nome de exibição").value().as_deref(),
+        Some("Local ACP"),
+        "Configurar leva a Configurações > Provedores com a instância"
+    );
 }
 
 #[test]
@@ -651,6 +675,7 @@ fn falha_na_instalacao_aparece_no_dialogo_sem_gravar() {
     let pasta = tempfile::tempdir().unwrap();
     let falso = InstaladorFalso {
         erro: Some("npm falhou".to_owned()),
+        ..InstaladorFalso::default()
     };
     let mut h = harness(app_instalavel(pasta.path(), falso));
     h.run();
@@ -739,4 +764,64 @@ fn linha_do_registro_desenha_o_logo_injetado_e_sem_logo_mantem_a_inicial() {
     assert!(desenhado, "o logo do Amp não foi desenhado");
     // Kilo não tem `icon` no Registro: continua com a inicial.
     assert!(h.query_by_label("Logo de Kilo").is_none());
+}
+
+/// O controle `rotulo` está desabilitado no quadro atual (casca.50: bloqueio durante a instalação).
+fn desabilitado(h: &Harness<'static, AppUi<TransporteMemoria>>, rotulo: &str) -> bool {
+    let controle = h.query_by_label(rotulo);
+    assert!(controle.is_some(), "sem controle {rotulo:?}");
+    controle.is_some_and(|c| c.accesskit_node().is_disabled())
+}
+
+#[test]
+fn durante_a_instalacao_so_configurar_manualmente_e_entrar_no_codex_seguem_ativos() {
+    let pasta = tempfile::tempdir().unwrap();
+    let portao = Arc::new(Mutex::new(()));
+    let falso = InstaladorFalso {
+        portao: Some(Arc::clone(&portao)),
+        ..InstaladorFalso::default()
+    };
+    let mut h = harness(app_instalavel(pasta.path(), falso));
+    h.run();
+    abrir_instalavel(&mut h);
+    // O instalador espera este portão: a instalação fica "Preparando" enquanto a checagem roda.
+    let segura = portao
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    h.get_by_label("Adicionar Nova").click();
+    h.run();
+    assert!(
+        h.query_by_label("Preparando Nova").is_some(),
+        "instalação em andamento"
+    );
+
+    assert!(
+        h.get_by_role_and_label(Role::TextInput, "Buscar agentes…")
+            .accesskit_node()
+            .is_disabled(),
+        "busca bloqueada"
+    );
+    assert!(
+        desabilitado(&h, "Inserir manualmente"),
+        "Inserir manualmente bloqueado"
+    );
+    assert!(
+        desabilitado(&h, "Comando ACP local"),
+        "Comando ACP local bloqueado"
+    );
+    assert!(desabilitado(&h, "Cancelar"), "Cancelar bloqueado");
+    assert!(
+        !desabilitado(&h, "Configurar manualmente"),
+        "Configurar manualmente ativo"
+    );
+    assert!(
+        !desabilitado(&h, "Entrar no Codex"),
+        "Entrar no Codex ativo"
+    );
+
+    drop(segura);
+    assert!(
+        esperar(&mut h, "Continuar para entrar"),
+        "instalação concluída"
+    );
 }

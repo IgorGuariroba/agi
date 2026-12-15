@@ -751,8 +751,13 @@ impl PrimeiraTela {
                 agentes::situacao_outro(pasta.as_deref(), nome, EXECUTAVEIS_OUTROS[i], caminho)
                     .texto
             });
+        // Instância com executável presente vira cartão; sem ele, vai para a grade (casca.52).
+        let ativas = instancias_ativas(&dados.instancias);
+        let (de_cartao, de_grade): (Vec<&InstanciaAtiva>, Vec<&InstanciaAtiva>) = ativas
+            .iter()
+            .partition(|i| cartao_da_instancia(i, pasta.as_deref()));
         let (fim_agentes, de_instancia) =
-            cartoes_instancias(ui, x + LISTA, direita, fim_agentes, &dados.instancias);
+            cartoes_instancias(ui, x + LISTA, direita, fim_agentes, &de_cartao);
         pedido = pedido.or(de_instancia);
         let lista = x + LISTA;
         let mais = Rect::from_min_size(Pos2::new(lista, fim_agentes), vec2(direita - lista, 40.));
@@ -760,17 +765,35 @@ impl PrimeiraTela {
         let mut fim = mais.bottom();
         if self.expandido {
             // Na grade ficam os que não viraram cartão; ativado sem executável vira "Configurar".
-            let itens: Vec<(usize, bool)> = (0..outros().len())
+            let mut itens: Vec<ItemGrade> = (0..outros().len())
                 .filter(|i| !cartoes.contains(i))
-                .map(|i| (i, self.ativados.contains(&i)))
+                .map(|i| {
+                    let (nome, icone, _) = &outros()[i];
+                    let ativado = self.ativados.contains(&i);
+                    ItemGrade {
+                        nome: (*nome).to_owned(),
+                        icone: Some(icone.clone()),
+                        ativado,
+                        clique: if ativado {
+                            CliqueGrade::Configurar((*nome).to_owned())
+                        } else {
+                            CliqueGrade::Ativar(i)
+                        },
+                    }
+                })
                 .collect();
+            itens.extend(de_grade.iter().map(|i| ItemGrade {
+                nome: i.nome.clone(),
+                icone: None,
+                ativado: true,
+                clique: CliqueGrade::Configurar(i.id.clone()),
+            }));
+            itens.sort_by_key(|i| i.nome.to_lowercase());
             let (novo_fim, clique) = grade(ui, lista, direita, fim, &itens);
             fim = novo_fim;
             match clique {
                 Some(CliqueGrade::Ativar(i)) => self.ativar(i),
-                Some(CliqueGrade::Configurar(i)) => {
-                    pedido = Some(Acao::Provedores(outros()[i].0.to_owned()));
-                }
+                Some(CliqueGrade::Configurar(id)) => pedido = Some(Acao::Provedores(id)),
                 Some(CliqueGrade::Explorar) => {
                     let retorno = ui.id().with(("botao", "Explorar"));
                     self.explorar.abrir(ui.ctx(), retorno);
@@ -1705,11 +1728,99 @@ fn como_link(ui: &egui::Ui, resposta: &egui::Response) {
     });
 }
 
-/// O que foi clicado na grade de outros Agentes.
+/// O que foi clicado na grade de outros Agentes. `Configurar` leva a Configurações > Provedores
+/// com o Agente (ou a instância, pelo id) selecionado.
+#[derive(Clone)]
 enum CliqueGrade {
     Ativar(usize),
-    Configurar(usize),
+    Configurar(String),
     Explorar,
+}
+
+/// Um item da grade: Agente nativo (com ícone) ou instância sem executável (com a inicial).
+struct ItemGrade {
+    nome: String,
+    icone: Option<egui::ImageSource<'static>>,
+    ativado: bool,
+    clique: CliqueGrade,
+}
+
+/// Instância ativa de "Adicionar Provedor" (casca.47): id, nome de exibição com número
+/// ("Codex 2") e o executável que precisa existir para ela virar cartão.
+struct InstanciaAtiva {
+    id: String,
+    nome: String,
+    executavel: Option<String>,
+}
+
+/// Instâncias ativas, na ordem do id. Desligadas ("ativo": false) ficam de fora.
+fn instancias_ativas(
+    instancias: &std::collections::BTreeMap<String, agentes::Instancia>,
+) -> Vec<InstanciaAtiva> {
+    let mut vistos: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+    if !instancias.is_empty() {
+        vistos.insert("codex", 1);
+    }
+    instancias
+        .iter()
+        .filter(|(_, i)| i.ativo)
+        .map(|(id, i)| {
+            let vez = vistos.entry(i.driver.as_str()).or_insert(0);
+            *vez += 1;
+            let nome = match *vez {
+                1 => i.nome_exibicao.clone(),
+                n => format!("{} {n}", i.nome_exibicao),
+            };
+            InstanciaAtiva {
+                id: id.clone(),
+                nome,
+                executavel: executavel_da_instancia(i),
+            }
+        })
+        .collect()
+}
+
+/// Executável da instância: o caminho configurado ou o padrão do driver. `None` para o Grok
+/// Build, que entra pela conta e não tem programa local.
+fn executavel_da_instancia(instancia: &agentes::Instancia) -> Option<String> {
+    let campo = |chave: &str| {
+        instancia
+            .config
+            .get(chave)
+            .and_then(|v| v.as_str())
+            .map(str::to_owned)
+    };
+    match instancia.driver.as_str() {
+        "pi" => Some(campo("binaryPath").unwrap_or_else(|| "pi".to_owned())),
+        "codex" => Some(campo("binaryPath").unwrap_or_else(|| "codex".to_owned())),
+        "acpRegistry" => campo("commandPath").or_else(|| campo("executablePath")),
+        _ => None,
+    }
+}
+
+/// Vira cartão quando o executável existe (ou não há executável a checar).
+fn cartao_da_instancia(instancia: &InstanciaAtiva, pasta: Option<&std::path::Path>) -> bool {
+    instancia
+        .executavel
+        .as_deref()
+        .is_none_or(|alvo| agentes::achar(pasta, alvo).is_some())
+}
+
+/// Inicial do nome num disco cinza: ícone das instâncias, que não têm logo.
+fn inicial_no_disco(ui: &egui::Ui, rect: Rect, nome: &str) {
+    ui.painter()
+        .circle_filled(rect.center(), 9., Color32::from_gray(30));
+    ui.painter().text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        nome.chars()
+            .next()
+            .unwrap_or('?')
+            .to_uppercase()
+            .to_string(),
+        fonte(10., false),
+        TEXTO,
+    );
 }
 
 /// Cartões dos outros Agentes ativados e instalados, abaixo dos principais (casca.32 e
@@ -1781,35 +1892,14 @@ fn cartoes_instancias(
     lista: f32,
     direita: f32,
     topo: f32,
-    instancias: &std::collections::BTreeMap<String, agentes::Instancia>,
+    instancias: &[&InstanciaAtiva],
 ) -> (f32, Option<Acao>) {
     let mut linha = topo;
     let mut pedido = None;
-    let mut vistos: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
-    if !instancias.is_empty() {
-        vistos.insert("codex", 1);
-    }
-    for (id, instancia) in instancias.iter().filter(|(_, i)| i.ativo) {
-        let vez = vistos.entry(instancia.driver.as_str()).or_insert(0);
-        *vez += 1;
-        let nome = match *vez {
-            1 => instancia.nome_exibicao.clone(),
-            n => format!("{} {n}", instancia.nome_exibicao),
-        };
+    for instancia in instancias {
+        let nome = instancia.nome.clone();
         let icone = Rect::from_min_size(Pos2::new(lista + 1., linha + 14.75), Vec2::splat(18.));
-        ui.painter()
-            .circle_filled(icone.center(), 9., Color32::from_gray(30));
-        ui.painter().text(
-            icone.center(),
-            egui::Align2::CENTER_CENTER,
-            nome.chars()
-                .next()
-                .unwrap_or('?')
-                .to_uppercase()
-                .to_string(),
-            fonte(10., false),
-            TEXTO,
-        );
+        inicial_no_disco(ui, icone, &nome);
         let entrar = medir(ui, "Entrar", fonte(12., false)).x + 16.;
         texto_caixa(
             ui,
@@ -1842,38 +1932,37 @@ fn cartoes_instancias(
         );
         como_link(ui, &resposta);
         if resposta.clicked() {
-            pedido = Some(Acao::Provedores(id.clone()));
+            pedido = Some(Acao::Provedores(instancia.id.clone()));
         }
         linha += LINHA_AGENTE;
     }
     (linha, pedido)
 }
 
-/// Grade dos outros Agentes em duas colunas e a linha do Registro ACP. Cada item é
-/// `(índice, ativado)`: ativado sem executável mostra "Configurar" no lugar de "Ativar".
+/// Grade dos outros Agentes em duas colunas e a linha do Registro ACP. Ativado sem executável
+/// mostra "Configurar" no lugar de "Ativar".
 fn grade(
     ui: &mut egui::Ui,
     lista: f32,
     direita: f32,
     topo: f32,
-    itens: &[(usize, bool)],
+    itens: &[ItemGrade],
 ) -> (f32, Option<CliqueGrade>) {
     let coluna = (direita - lista - 32.) / 2.;
     let mut clique = None;
-    for (posicao, &(i, ativado)) in itens.iter().enumerate() {
-        let (nome, icone, _) = &outros()[i];
-        #[expect(clippy::cast_precision_loss, reason = "Seis Agentes.")]
+    for (posicao, item) in itens.iter().enumerate() {
+        let nome = item.nome.as_str();
+        #[expect(clippy::cast_precision_loss, reason = "Poucos itens na grade.")]
         let (linha, col) = ((posicao / 2) as f32, (posicao % 2) as f32);
         let esquerda = lista + col * (coluna + 32.);
         let y = topo + linha * LINHA_EXTRA;
-        imagem(
-            ui,
-            icone.clone(),
-            Rect::from_min_size(Pos2::new(esquerda + 2., y + 10.5), Vec2::splat(16.)),
-            Color32::WHITE,
-        );
+        let logo = Rect::from_min_size(Pos2::new(esquerda + 2., y + 10.5), Vec2::splat(16.));
+        match &item.icone {
+            Some(icone) => imagem(ui, icone.clone(), logo, Color32::WHITE),
+            None => inicial_no_disco(ui, logo, nome),
+        }
         texto(ui, esquerda + 32., y + 18., nome, fonte(14., false), TEXTO);
-        let rotulo = if ativado { "Configurar" } else { "Ativar" };
+        let rotulo = if item.ativado { "Configurar" } else { "Ativar" };
         let resposta = botao(
             ui,
             esquerda + coluna,
@@ -1885,15 +1974,11 @@ fn grade(
             12.,
             false,
         );
-        if ativado {
+        if item.ativado {
             como_link(ui, &resposta);
         }
         if resposta.clicked() {
-            clique = Some(if ativado {
-                CliqueGrade::Configurar(i)
-            } else {
-                CliqueGrade::Ativar(i)
-            });
+            clique = Some(item.clique.clone());
         }
     }
     #[expect(clippy::cast_precision_loss, reason = "Seis Agentes.")]

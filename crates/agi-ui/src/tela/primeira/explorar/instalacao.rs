@@ -58,6 +58,16 @@ pub trait Instalador: Send + Sync + Debug {
 #[derive(Debug, Clone, Default)]
 pub struct InstaladorFalso {
     pub erro: Option<String>,
+    /// Testes da instalação em andamento: a instalação espera o portão ser solto.
+    pub portao: Option<std::sync::Arc<std::sync::Mutex<()>>>,
+}
+
+impl InstaladorFalso {
+    fn esperar_portao(&self) {
+        if let Some(portao) = &self.portao {
+            drop(portao.lock());
+        }
+    }
 }
 
 impl Instalador for InstaladorFalso {
@@ -65,6 +75,7 @@ impl Instalador for InstaladorFalso {
         if let Some(erro) = &self.erro {
             return Err(erro.clone());
         }
+        self.esperar_portao();
         let bin = prefixo.join("node_modules").join(".bin");
         std::fs::create_dir_all(&bin).map_err(|e| e.to_string())?;
         std::fs::write(prefixo.join("pacote.txt"), pacote).map_err(|e| e.to_string())?;
@@ -84,6 +95,7 @@ impl Instalador for InstaladorFalso {
         if let Some(erro) = &self.erro {
             return Err(erro.clone());
         }
+        self.esperar_portao();
         std::fs::create_dir_all(pasta).map_err(|e| e.to_string())?;
         let origem = format!("{url}\n{}", sha256.unwrap_or(""));
         std::fs::write(pasta.join("origem.txt"), origem).map_err(|e| e.to_string())?;

@@ -30,6 +30,9 @@ struct Item {
     bin: Option<String>,
     /// Argumentos que saem com código 0 quando a conta está conectada; vazio: sem consulta.
     status: &'static [&'static str],
+    /// Instância de "Adicionar Provedor": o interruptor "Ativar" grava `ativo` em `agentes.json`.
+    /// `None` para os Provedores nativos e os Agentes ativados na primeira tela.
+    ativo: Option<bool>,
 }
 
 fn principais() -> [Item; 2] {
@@ -39,17 +42,20 @@ fn principais() -> [Item; 2] {
             produto: "Claude Code".to_owned(),
             bin: Some("claude".to_owned()),
             status: &["auth", "status"],
+            ativo: None,
         },
         Item {
             id: "Codex".to_owned(),
             produto: "Codex".to_owned(),
             bin: Some("codex".to_owned()),
             status: &["login", "status"],
+            ativo: None,
         },
     ]
 }
 
-/// Itens da lista: Claude e Codex, depois os Agentes ativados na primeira tela, na ordem do arquivo.
+/// Itens da lista: Claude e Codex, depois os Agentes ativados na primeira tela, na ordem do
+/// arquivo, e por fim as instâncias (ativas ou não, para o interruptor religar).
 fn itens(dados: &ArquivoAgentes) -> Vec<Item> {
     let mut lista = Vec::from(principais());
     for nome in &dados.ativados {
@@ -60,23 +66,23 @@ fn itens(dados: &ArquivoAgentes) -> Vec<Item> {
                 produto: outros[i].0.to_owned(),
                 bin: EXECUTAVEIS_OUTROS[i].map(str::to_owned),
                 status: &[],
+                ativo: None,
             });
         }
     }
     // Instâncias criadas em "Adicionar Provedor" (casca.47), na ordem do id.
     for (id, instancia) in &dados.instancias {
-        if instancia.ativo {
-            lista.push(Item {
-                id: id.clone(),
-                produto: instancia.nome_exibicao.clone(),
-                bin: instancia
-                    .config
-                    .get("binaryPath")
-                    .and_then(|v| v.as_str())
-                    .map(str::to_owned),
-                status: &[],
-            });
-        }
+        lista.push(Item {
+            id: id.clone(),
+            produto: instancia.nome_exibicao.clone(),
+            bin: instancia
+                .config
+                .get("binaryPath")
+                .and_then(|v| v.as_str())
+                .map(str::to_owned),
+            status: &[],
+            ativo: Some(instancia.ativo),
+        });
     }
     lista
 }
@@ -129,7 +135,7 @@ impl Pagina {
         ui.horizontal_top(|ui| {
             ui.vertical(|ui| {
                 ui.set_width(LISTA);
-                self.lista(ui);
+                self.lista(ui, erro);
             });
             ui.add_space(24.);
             ui.vertical(|ui| {
@@ -223,19 +229,20 @@ impl Pagina {
         self.consultas.lock().ok()?.get(id).cloned()
     }
 
-    /// Nome de exibição: o personalizado, ou o do Agente.
+    /// Nome de exibição: o personalizado, ou o padrão (o nome da instância, ou o do Agente).
     fn nome_de(&self, item: &Item) -> String {
         self.dados
             .provedores
             .get(item.id.as_str())
             .and_then(|p| p.nome.clone())
             .filter(|n| !n.trim().is_empty())
-            .unwrap_or_else(|| item.id.clone())
+            .unwrap_or_else(|| nome_padrao(item))
     }
 
-    fn lista(&mut self, ui: &mut Ui) {
+    fn lista(&mut self, ui: &mut Ui, erro: &mut Option<String>) {
         let sel = self.selecionado();
         let mut clicado = None;
+        let mut alternar = None;
         for (i, item) in self.itens.clone().iter().enumerate() {
             let nome = self.nome_de(item);
             let consulta = self.consulta(item.id.as_str());
@@ -293,20 +300,16 @@ impl Pagina {
                     FRACO,
                 );
             }
-            // Interruptor ligado (visual): a página não desliga Agentes por ora.
-            let trilho = Rect::from_min_size(
-                Pos2::new(rect.right() - 40., rect.center().y - 8.),
-                vec2(28., 16.),
-            );
-            pintor.rect_filled(trilho, CornerRadius::same(8), PRIMARIA);
-            pintor.circle_filled(
-                Pos2::new(trilho.right() - 8., trilho.center().y),
-                6.,
-                Color32::WHITE,
-            );
+            // Interruptor "Ativar": só as instâncias o desligam; os nativos ficam ligados.
+            if interruptor(ui, rect, item, &nome) {
+                alternar = Some(item.id.clone());
+            }
         }
         if let Some(i) = clicado {
             self.selecionado = Some(self.itens[i].id.clone());
+        }
+        if let Some(id) = alternar {
+            self.alternar(&id, erro);
         }
         ui.add_space(8.);
         ui.add_enabled(false, egui::Button::new("+ Adicionar Provedor"));
@@ -342,7 +345,7 @@ impl Pagina {
         }
         ui.add_space(16.);
         legenda(ui, "Nome de exibição");
-        let mut texto_nome = pers.nome.clone().unwrap_or_else(|| item.id.clone());
+        let mut texto_nome = pers.nome.clone().unwrap_or_else(|| nome_padrao(&item));
         let campo =
             ui.add(egui::TextEdit::singleline(&mut texto_nome).desired_width(f32::INFINITY));
         rotular(ui, campo.id, "Nome de exibição");
@@ -377,6 +380,25 @@ impl Pagina {
         ui.add_enabled(false, egui::Button::new("+ Adicionar variável"));
     }
 
+    /// Liga ou desliga a instância `id` (`ativo` em `agentes.json`); a lista é relida no quadro seguinte.
+    fn alternar(&mut self, id: &str, erro: &mut Option<String>) {
+        let Some(arquivo) = self.arquivo.clone() else {
+            return;
+        };
+        let mut dados = agentes::ler(&arquivo);
+        let Some(instancia) = dados.instancias.get_mut(id) else {
+            return;
+        };
+        instancia.ativo = !instancia.ativo;
+        match agentes::gravar(&arquivo, &dados) {
+            Ok(()) => {
+                *erro = None;
+                self.consultado = false;
+            }
+            Err(e) => *erro = Some(format!("Não foi possível salvar os Provedores. {e}")),
+        }
+    }
+
     /// Grava a personalização de `id` em `agentes.json`, preservando o resto do arquivo.
     fn salvar(&mut self, id: &str, pers: Personalizacao, erro: &mut Option<String>) {
         let Some(arquivo) = self.arquivo.clone() else {
@@ -395,6 +417,58 @@ impl Pagina {
             }
             Err(e) => *erro = Some(format!("Não foi possível salvar os Provedores. {e}")),
         }
+    }
+}
+
+/// Interruptor "Ativar" no canto direito da linha: clicável só nas instâncias. Devolve `true`
+/// quando foi clicado (a instância é ligada ou desligada).
+fn interruptor(ui: &mut Ui, linha: Rect, item: &Item, nome: &str) -> bool {
+    let trilho = Rect::from_min_size(
+        Pos2::new(linha.right() - 40., linha.center().y - 8.),
+        vec2(28., 16.),
+    );
+    let ligado = item.ativo.unwrap_or(true);
+    let mut clicado = false;
+    if item.ativo.is_some() {
+        let resposta = ui.interact(
+            trilho,
+            ui.id().with(("ativar", item.id.as_str())),
+            Sense::click(),
+        );
+        resposta.widget_info(|| {
+            egui::WidgetInfo::selected(
+                egui::WidgetType::Checkbox,
+                true,
+                ligado,
+                format!("Ativar {nome}"),
+            )
+        });
+        clicado = resposta
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .clicked();
+    }
+    let pintor = ui.painter();
+    let cor = if ligado {
+        PRIMARIA
+    } else {
+        Color32::from_gray(60)
+    };
+    pintor.rect_filled(trilho, CornerRadius::same(8), cor);
+    let x_bolinha = if ligado {
+        trilho.right() - 8.
+    } else {
+        trilho.left() + 8.
+    };
+    pintor.circle_filled(Pos2::new(x_bolinha, trilho.center().y), 6., Color32::WHITE);
+    clicado
+}
+
+/// Nome padrão: o da instância ("Grok extra"); nos Provedores nativos, o id do Agente.
+fn nome_padrao(item: &Item) -> String {
+    if item.ativo.is_some() {
+        item.produto.clone()
+    } else {
+        item.id.clone()
     }
 }
 
@@ -445,7 +519,7 @@ mod testes {
     use super::*;
 
     #[test]
-    fn itens_listam_so_as_instancias_ativas_com_o_caminho_do_config() {
+    fn itens_listam_as_instancias_com_o_interruptor_e_o_caminho_do_config() {
         let mut dados = ArquivoAgentes::default();
         let instancia = |ativo, caminho: Option<&str>| agentes::Instancia {
             driver: "pi".to_owned(),
@@ -466,10 +540,9 @@ mod testes {
 
         let lista = itens(&dados);
         let pi = lista.iter().find(|i| i.id == "pi");
-        assert!(pi.is_some_and(|i| i.bin.as_deref() == Some("/bin/pi")));
-        assert!(
-            lista.iter().all(|i| i.id != "pi_2"),
-            "desativada fica de fora"
-        );
+        assert!(pi.is_some_and(|i| i.bin.as_deref() == Some("/bin/pi") && i.ativo == Some(true)));
+        // A desligada continua na lista, com o interruptor desligado, para poder ser religada.
+        let pi_2 = lista.iter().find(|i| i.id == "pi_2");
+        assert!(pi_2.is_some_and(|i| i.ativo == Some(false)));
     }
 }
