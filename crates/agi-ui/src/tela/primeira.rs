@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 use eframe::egui;
 use egui::{Color32, CornerRadius, FontFamily, FontId, Pos2, Rect, Sense, Stroke, Vec2, vec2};
 
+use super::agentes;
 use super::login_agente::{self, EstadoInstalacao, Fase, Login};
 use super::lucide::Icone;
 
@@ -94,8 +95,9 @@ pub(super) enum Acao {
     IniciarSemAgente,
     /// "Iniciar" com ao menos um Agente pronto.
     Iniciar,
-    /// "Entrar" ou "Configurar" de um Agente ativado: Configurações > Provedores.
-    Provedores,
+    /// "Entrar" ou "Configurar" de um Agente ativado: Configurações > Provedores, com o Agente
+    /// (nome de [`outros`]) selecionado.
+    Provedores(String),
     /// "Importar N Projetos e começar": os achados marcados, do mais recente ao mais antigo.
     Importar(Vec<super::historico::Achado>),
 }
@@ -132,7 +134,7 @@ pub(super) struct PrimeiraTela {
 
 /// Executável de cada um de [`outros`], buscado no `PATH` ao ativar. O Grok Build entra pela
 /// conta, sem programa local (`None`): vira cartão sempre, como na régua.
-const EXECUTAVEIS_OUTROS: [Option<&str>; 6] = [
+pub(super) const EXECUTAVEIS_OUTROS: [Option<&str>; 6] = [
     Some("fx"),
     None,
     Some("kiro-cli"),
@@ -140,11 +142,6 @@ const EXECUTAVEIS_OUTROS: [Option<&str>; 6] = [
     Some("opencode"),
     Some("pi"),
 ];
-
-#[derive(serde::Serialize, serde::Deserialize, Default)]
-struct ArquivoAgentes {
-    ativados: Vec<String>,
-}
 
 /// Escolhas no passo de login do cartão em andamento; some quando o cartão fecha.
 #[derive(Debug, Default)]
@@ -168,12 +165,8 @@ struct Passo {
 impl PrimeiraTela {
     /// Guarda os Agentes ativados em `arquivo` (`agentes.json`), como a régua guarda na home.
     pub(super) fn guardar_ativados_em(&mut self, arquivo: PathBuf) {
-        let dados = std::fs::read(&arquivo).ok();
+        let lido = agentes::ler(&arquivo);
         self.arquivo_agentes = Some(arquivo);
-        let Some(dados) = dados else {
-            return;
-        };
-        let lido: ArquivoAgentes = serde_json::from_slice(&dados).unwrap_or_default();
         self.ativados = lido
             .ativados
             .iter()
@@ -187,19 +180,14 @@ impl PrimeiraTela {
         }
         self.ativados.push(i);
         if let Some(arquivo) = &self.arquivo_agentes {
-            let dados = ArquivoAgentes {
-                ativados: self
-                    .ativados
-                    .iter()
-                    .map(|&j| outros()[j].0.to_owned())
-                    .collect(),
-            };
-            if let Some(dir) = arquivo.parent() {
-                let _ = std::fs::create_dir_all(dir);
-            }
-            if let Ok(json) = serde_json::to_vec_pretty(&dados) {
-                let _ = std::fs::write(arquivo, json);
-            }
+            // Relê o arquivo: as personalizações dos Provedores ficam como estão.
+            let mut dados = agentes::ler(arquivo);
+            dados.ativados = self
+                .ativados
+                .iter()
+                .map(|&j| outros()[j].0.to_owned())
+                .collect();
+            let _ = agentes::gravar(arquivo, &dados);
         }
     }
 
@@ -309,7 +297,21 @@ fn principais() -> [Agente; 3] {
 }
 
 /// Outros Agentes, na ordem da grade: ícone colorido e ícone da faixa recolhida.
-fn outros() -> [(
+/// Ícone do Agente `nome` (principal ou outro), para a lista de Provedores.
+pub(super) fn icone_do_agente(nome: &str) -> Option<egui::ImageSource<'static>> {
+    principais()
+        .into_iter()
+        .find(|a| a.nome == nome)
+        .map(|a| a.icone)
+        .or_else(|| {
+            outros()
+                .into_iter()
+                .find(|(n, _, _)| *n == nome)
+                .map(|(_, icone, _)| icone)
+        })
+}
+
+pub(super) fn outros() -> [(
     &'static str,
     egui::ImageSource<'static>,
     egui::ImageSource<'static>,
@@ -706,8 +708,19 @@ impl PrimeiraTela {
         let inicio = topo + 89.;
         let fim_agentes = self.agentes(ui, x, direita, inicio);
         let cartoes = self.cartoes();
+        let dados = self.arquivo_agentes.as_deref().map_or_default(agentes::ler);
+        let pasta = self.pasta.clone();
         let (fim_agentes, mut pedido) =
-            cartoes_ativados(ui, x + LISTA, direita, fim_agentes, &cartoes);
+            cartoes_ativados(ui, x + LISTA, direita, fim_agentes, &cartoes, |i| {
+                let (nome, _, _) = &outros()[i];
+                let caminho = dados
+                    .provedores
+                    .get(*nome)
+                    .and_then(|p| p.caminho.as_deref());
+                agentes::situacao_outro(pasta.as_deref(), nome, EXECUTAVEIS_OUTROS[i], caminho)
+                    .curto()
+                    .to_owned()
+            });
         let lista = x + LISTA;
         let mais = Rect::from_min_size(Pos2::new(lista, fim_agentes), vec2(direita - lista, 40.));
         self.adicionar_mais(ui, mais);
@@ -722,7 +735,9 @@ impl PrimeiraTela {
             fim = novo_fim;
             match clique {
                 Some(CliqueGrade::Ativar(i)) => self.ativar(i),
-                Some(CliqueGrade::Configurar) => pedido = Some(Acao::Provedores),
+                Some(CliqueGrade::Configurar(i)) => {
+                    pedido = Some(Acao::Provedores(outros()[i].0.to_owned()));
+                }
                 None => {}
             }
         }
@@ -1656,11 +1671,11 @@ fn como_link(ui: &egui::Ui, resposta: &egui::Response) {
 /// O que foi clicado na grade de outros Agentes.
 enum CliqueGrade {
     Ativar(usize),
-    Configurar,
+    Configurar(usize),
 }
 
 /// Cartões dos outros Agentes ativados e instalados, abaixo dos principais (casca.32 e
-/// casca.34): ícone, nome, "Não autenticado" e o link "Entrar". Devolve a próxima linha e,
+/// casca.34): ícone, nome, o status (`estado`) e o link "Entrar". Devolve a próxima linha e,
 /// com "Entrar", o pedido de abrir Configurações > Provedores.
 fn cartoes_ativados(
     ui: &mut egui::Ui,
@@ -1668,6 +1683,7 @@ fn cartoes_ativados(
     direita: f32,
     topo: f32,
     cartoes: &[usize],
+    estado: impl Fn(usize) -> String,
 ) -> (f32, Option<Acao>) {
     let mut linha = topo;
     let mut pedido = None;
@@ -1690,17 +1706,11 @@ fn cartoes_ativados(
             fonte(14., false),
             TEXTO,
         );
-        // O Pi diz como entra (" · pi"); os outros, só o estado.
-        let estado = if EXECUTAVEIS_OUTROS[i] == Some("pi") {
-            "Não autenticado · pi"
-        } else {
-            "Não autenticado"
-        };
         texto(
             ui,
             lista + 32.,
             linha + 33.75,
-            estado,
+            &estado(i),
             fonte(12., false),
             FRACO,
         );
@@ -1717,7 +1727,7 @@ fn cartoes_ativados(
         );
         como_link(ui, &resposta);
         if resposta.clicked() {
-            pedido = Some(Acao::Provedores);
+            pedido = Some(Acao::Provedores((*nome).to_owned()));
         }
         linha += LINHA_AGENTE;
     }
@@ -1765,7 +1775,7 @@ fn grade(
         }
         if resposta.clicked() {
             clique = Some(if ativado {
-                CliqueGrade::Configurar
+                CliqueGrade::Configurar(i)
             } else {
                 CliqueGrade::Ativar(i)
             });

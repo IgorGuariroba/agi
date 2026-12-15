@@ -1,6 +1,7 @@
 //! Camada visual em `egui` para M1.5, barra lateral M2.1 e atalhos M2.7.
 
 use std::path::PathBuf;
+mod agentes;
 mod atualizacoes;
 mod barra_lateral;
 mod configuracoes;
@@ -78,6 +79,7 @@ impl<T: TransporteDaemon> AppUi<T> {
     /// Busca os executáveis dos Agentes (e o `xdg-open`) em `pasta` em vez do `PATH`.
     #[must_use]
     pub fn com_executaveis_de_agentes(mut self, pasta: PathBuf) -> Self {
+        self.configuracoes.usar_pasta_de_agentes(pasta.clone());
         self.primeira.usar_executaveis(pasta);
         self
     }
@@ -98,6 +100,7 @@ impl<T: TransporteDaemon> AppUi<T> {
         let mut primeira = primeira::PrimeiraTela::default();
         if let Some(p) = &caminho_atalhos {
             primeira.guardar_ativados_em(p.with_file_name("agentes.json"));
+            configuracoes.usar_agentes(p.with_file_name("agentes.json"));
         }
 
         if let Some(p) = caminho_atalhos
@@ -447,7 +450,7 @@ impl<T: TransporteDaemon> AppUi<T> {
             Some(primeira::Acao::IniciarSemAgente | primeira::Acao::Iniciar) => {
                 self.concluir_inicio();
             }
-            Some(primeira::Acao::Provedores) => self.configuracoes.abrir_provedores(),
+            Some(primeira::Acao::Provedores(id)) => self.configuracoes.abrir_provedores(Some(&id)),
             Some(primeira::Acao::Importar(achados)) => self.importar_projetos(&achados),
             None => {}
         }

@@ -138,7 +138,7 @@ fn entrar_abre_a_pagina_com_o_agente_selecionado() {
         h.get_by_label("Nome de exibição").value().as_deref(),
         Some("Pi")
     );
-    assert!(h.query_by_label("Adicionar Provedor").is_some());
+    assert!(h.query_by_label("+ Adicionar Provedor").is_some());
 }
 
 #[test]
