@@ -1791,7 +1791,7 @@ impl Explorar {
     }
 
     fn formulario_manual(&mut self, ui: &mut egui::Ui) {
-        let (r, _) = ui.allocate_exact_size(vec2(718., 352.), Sense::hover());
+        let (r, _) = ui.allocate_exact_size(vec2(718., 368.), Sense::hover());
         let em = |dx: f32, dy: f32| Pos2::new(r.left() + dx, r.top() + dy);
         titulo_no(
             ui,
