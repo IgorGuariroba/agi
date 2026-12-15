@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use eframe::egui;
 use egui::{Color32, CornerRadius, FontFamily, FontId, Pos2, Rect, Sense, Stroke, Vec2, vec2};
 
-use super::login_agente::{self, Fase, Login};
+use super::login_agente::{self, EstadoInstalacao, Fase, Login};
 use super::lucide::Icone;
 
 const FUNDO: Color32 = Color32::from_rgb(0, 0, 0);
@@ -50,6 +50,8 @@ const ERRO: Color32 = Color32::from_rgb(0xfb, 0x41, 0x4a);
 const FALHA_AO_ABRIR: &str =
     "Não foi possível abrir a página de login. Copie o link e abra no seu navegador.";
 const DESABILITADO: f32 = 0.64;
+/// Instalador oficial do Antigravity, como a régua mostra em "Mostrar comando".
+const INSTALADOR_ANTIGRAVITY: &str = "curl -fsSL https://antigravity.google/cli/install.sh | bash";
 /// Pedido de foco para "Iniciar sem Agente" no próximo quadro (depois de "Fechar").
 const FOCAR_SEM_AGENTE: &str = "primeira_focar_sem_agente";
 /// Cursor de bloco do terminal embutido, como o da régua.
@@ -127,6 +129,8 @@ struct Passo {
     focar_terminal: bool,
     /// Código colado no passo 3 (Antigravity).
     codigo: String,
+    /// Passo 1 (Antigravity): versão lida ou instalador oficial em andamento.
+    instalacao: Option<login_agente::Instalacao>,
 }
 
 impl PrimeiraTela {
@@ -155,6 +159,8 @@ struct Agente {
     codigo: bool,
     /// Tipo de conta mostrado depois de "Pronto" ("· Conta Google").
     conta: Option<&'static str>,
+    /// Instalador oficial (`sh -c`), rodado no passo 1 quando o executável falta.
+    instalador: Option<&'static str>,
 }
 
 /// Outra forma de entrar na conta do Agente.
@@ -181,6 +187,7 @@ fn principais() -> [Agente; 3] {
             ],
             codigo: false,
             conta: None,
+            instalador: None,
         },
         Agente {
             nome: "Codex",
@@ -192,6 +199,7 @@ fn principais() -> [Agente; 3] {
             outras: &[("Usar um terminal", Metodo::Terminal)],
             codigo: false,
             conta: None,
+            instalador: None,
         },
         Agente {
             nome: "Antigravity",
@@ -204,6 +212,7 @@ fn principais() -> [Agente; 3] {
             outras: &[],
             codigo: true,
             conta: Some("Conta Google"),
+            instalador: Some(INSTALADOR_ANTIGRAVITY),
         },
     ]
 }
@@ -818,6 +827,9 @@ impl PrimeiraTela {
         i: usize,
         agente: &Agente,
     ) -> f32 {
+        if let Some(fim) = self.instalar_e_preparar(ui, lista, direita, linha, i, agente) {
+            return fim + DEPOIS_PASSOS;
+        }
         let fase = self.login.as_ref().map(Login::fase);
         // Com a página do Google aberta, o passo 3 ("Colar o código") é o atual.
         let colando = agente.codigo && matches!(fase, Some(Fase::Aguardando { aberto: true, .. }));
@@ -926,7 +938,80 @@ impl PrimeiraTela {
         }
     }
 
-    fn iniciar_login(&mut self, ctx: &egui::Context, agente: &Agente) {
+    /// Passo 1 do Antigravity (instalar) e a espera pelo link ("Preparando a página de
+    /// login…"), como a régua em casca.21. Devolve o fim do cartão enquanto um deles está
+    /// na tela; `None` quando o passo de login já pode aparecer.
+    fn instalar_e_preparar(
+        &mut self,
+        ui: &mut egui::Ui,
+        lista: f32,
+        direita: f32,
+        linha: f32,
+        i: usize,
+        agente: &Agente,
+    ) -> Option<f32> {
+        let instalador = agente.instalador?;
+        let caminho = login_agente::executavel(self.pasta.as_deref(), agente.executavel);
+        let pasta = self.pasta.clone();
+        let estado = self
+            .passo
+            .instalacao
+            .get_or_insert_with(|| {
+                login_agente::Instalacao::iniciar(ui.ctx(), caminho, instalador, pasta)
+            })
+            .estado();
+        let instalado = match estado {
+            EstadoInstalacao::Instalado(versao) => {
+                if let Ok(mut v) = self.versoes.lock() {
+                    v[i] = Some(versao.clone());
+                }
+                Some(versao)
+            }
+            _ => None,
+        };
+        if instalado.is_some() && self.login.is_none() && !self.passo.parado {
+            self.iniciar_login(ui.ctx(), agente, false);
+        }
+        let preparando = self.login.as_ref().map(Login::fase) == Some(Fase::Preparando);
+        if instalado.is_some() && !preparando {
+            return None;
+        }
+        progresso(
+            ui,
+            lista + 32.,
+            linha + 33.75,
+            2,
+            if instalado.is_some() { 2 } else { 1 },
+        );
+        let nome = format!("Cancelar configuração: {}", agente.nome);
+        let cancelar = botao(
+            ui,
+            direita,
+            linha + 12.25,
+            24.,
+            7.,
+            "Cancelar",
+            &nome,
+            12.,
+            false,
+        );
+        let fim = passo_instalar(
+            ui,
+            lista + 32.,
+            direita,
+            linha + PASSOS,
+            agente,
+            instalado.as_deref(),
+            estado_falhou(self.passo.instalacao.as_ref()),
+        );
+        if cancelar.clicked() {
+            self.proximo(i);
+            self.reler(ui.ctx(), i);
+        }
+        Some(fim)
+    }
+
+    fn iniciar_login(&mut self, ctx: &egui::Context, agente: &Agente, abrir: bool) {
         if agente.entrar.is_empty() {
             return;
         }
@@ -938,19 +1023,36 @@ impl PrimeiraTela {
             _ => {}
         }
         self.passo.parado = false;
-        self.login = Some(Login::iniciar(ctx, caminho, argumentos, self.pasta.clone()));
+        self.login = Some(Login::iniciar(
+            ctx,
+            caminho,
+            argumentos,
+            self.pasta.clone(),
+            abrir,
+        ));
     }
 
     fn agir(&mut self, ctx: &egui::Context, acao: AcaoPasso, agente: &Agente) {
         match acao {
-            AcaoPasso::Abrir => self.iniciar_login(ctx, agente),
+            // Com o link já pronto (Antigravity), só abre; senão, roda o login e abre.
+            AcaoPasso::Abrir => {
+                if let Some(login) = &self.login
+                    && matches!(login.fase(), Fase::Link { .. })
+                {
+                    login.abrir_de_novo();
+                } else {
+                    self.iniciar_login(ctx, agente, true);
+                }
+            }
             AcaoPasso::AbrirDeNovo => {
                 if let Some(login) = &self.login {
                     login.abrir_de_novo();
                 }
             }
             AcaoPasso::Copiar => {
-                if let Some(Fase::Aguardando { url, .. }) = self.login.as_ref().map(Login::fase) {
+                if let Some(Fase::Aguardando { url, .. } | Fase::Link { url }) =
+                    self.login.as_ref().map(Login::fase)
+                {
                     ctx.copy_text(url);
                 }
             }
@@ -969,7 +1071,7 @@ impl PrimeiraTela {
                     }
                     Metodo::Sso => {
                         self.passo.metodo = Some(metodo);
-                        self.iniciar_login(ctx, agente);
+                        self.iniciar_login(ctx, agente, true);
                     }
                     Metodo::Terminal => {
                         self.passo.parado = true;
@@ -1861,6 +1963,156 @@ fn selo_atual(ui: &egui::Ui, canto: Pos2, numero: &str) {
     );
 }
 
+fn estado_falhou(instalacao: Option<&login_agente::Instalacao>) -> bool {
+    instalacao.is_some_and(|i| i.estado() == EstadoInstalacao::Falhou)
+}
+
+/// Passo 1 ativo: "Instalar …", o instalador em andamento (ou a falha) e o comando.
+fn passo_um_instalando(
+    ui: &mut egui::Ui,
+    lista: f32,
+    direita: f32,
+    topo: f32,
+    agente: &Agente,
+    falhou: bool,
+) -> f32 {
+    let texto_x = lista + 32.;
+    selo_atual(ui, Pos2::new(lista, topo), "1");
+    texto_linha(
+        ui,
+        texto_x,
+        topo + 10.,
+        &format!("Instalar {}", agente.nome),
+        fonte(14., false),
+        TEXTO,
+        20.,
+    );
+    let explicacao = if falhou {
+        "Não foi possível instalar. Rode o comando num terminal e volte aqui."
+    } else {
+        "Iniciando o instalador oficial…"
+    };
+    let largura = direita - texto_x;
+    let altura = paragrafo(
+        ui,
+        Pos2::new(texto_x, topo + 22.),
+        largura,
+        explicacao.to_owned(),
+    );
+    let linha = topo + 22. + altura + 8.;
+    let chave = egui::Id::new("primeira_mostrar_comando");
+    let mut mostrar = ui.data(|d| d.get_temp::<bool>(chave)).unwrap_or(false) || falhou;
+    let rotulo = if mostrar {
+        "Ocultar comando"
+    } else {
+        "Mostrar comando"
+    };
+    let largura_botao = medir(ui, rotulo, fonte(12., false)).x + 16.;
+    if botao(
+        ui,
+        texto_x + largura_botao,
+        linha,
+        24.,
+        7.,
+        rotulo,
+        rotulo,
+        12.,
+        false,
+    )
+    .clicked()
+    {
+        mostrar = !mostrar;
+        ui.data_mut(|d| d.insert_temp(chave, mostrar));
+    }
+    let mut fim = linha + 24.;
+    if mostrar && let Some(comando) = agente.instalador {
+        texto_linha(
+            ui,
+            texto_x,
+            fim + 8. + 10.,
+            &format!("$ {comando}"),
+            FontId::monospace(12.),
+            TEXTO,
+            20.,
+        );
+        fim += 28.;
+    }
+    fim + 12.
+}
+
+/// Passos 1 e 2 enquanto o Agente instala (`instalado` vazio) ou o login prepara o link.
+fn passo_instalar(
+    ui: &mut egui::Ui,
+    lista: f32,
+    direita: f32,
+    topo: f32,
+    agente: &Agente,
+    instalado: Option<&str>,
+    falhou: bool,
+) -> f32 {
+    let texto_x = lista + 32.;
+    let passo2 = if let Some(versao) = instalado {
+        imagem(
+            ui,
+            Icone::Check.fonte_publica(),
+            Rect::from_min_size(Pos2::new(lista + 3., topo + 7.), Vec2::splat(14.)),
+            CONCLUIDO,
+        );
+        texto(
+            ui,
+            texto_x,
+            topo + 14.,
+            &format!("Instalado · {versao}"),
+            fonte(14., false),
+            TEXTO,
+        );
+        topo + 36.
+    } else {
+        passo_um_instalando(ui, lista, direita, topo, agente, falhou)
+    };
+    // Passo 2: apagado durante a instalação; depois, à espera do link.
+    let rotulo = format!("Entrar no {}", agente.nome);
+    if instalado.is_some() {
+        selo_atual(ui, Pos2::new(lista, passo2), "2");
+        texto_linha(
+            ui,
+            texto_x,
+            passo2 + 10.,
+            &rotulo,
+            fonte(14., false),
+            TEXTO,
+            20.,
+        );
+        let altura = paragrafo(
+            ui,
+            Pos2::new(texto_x, passo2 + 22.),
+            direita - texto_x,
+            "Preparando a página de login…".to_owned(),
+        );
+        return passo2 + 22. + altura;
+    }
+    let selo = Rect::from_min_size(Pos2::new(lista, passo2), Vec2::splat(20.));
+    ui.painter()
+        .circle(selo.center(), 9.5, FUNDO, Stroke::new(1_f32, SELO_APAGADO));
+    ui.painter().text(
+        selo.center(),
+        egui::Align2::CENTER_CENTER,
+        "2",
+        fonte(12., false),
+        NUMERO_APAGADO,
+    );
+    texto_linha(
+        ui,
+        texto_x,
+        passo2 + 10.,
+        &rotulo,
+        fonte(14., false),
+        PASSO_APAGADO,
+        20.,
+    );
+    passo2 + 20.
+}
+
 /// Passo 3 do Antigravity: apagado até a página do Google abrir; depois, o campo do código
 /// e "Concluir" (`campo` presente). Devolve se o código foi enviado e o fim do passo.
 fn passo_do_codigo(
@@ -2001,18 +2253,7 @@ fn ler_versao(
 ) {
     let (ctx, versoes) = (ctx.clone(), Arc::clone(versoes));
     std::thread::spawn(move || {
-        let versao = std::process::Command::new(executavel)
-            .arg("--version")
-            .output()
-            .ok()
-            .filter(|saida| saida.status.success())
-            .and_then(|saida| {
-                // "2.1.346 (Claude Code)" e "codex-cli 0.177.4": a primeira palavra numérica.
-                String::from_utf8_lossy(&saida.stdout)
-                    .split_whitespace()
-                    .find(|p| p.starts_with(|c: char| c.is_ascii_digit()))
-                    .map(str::to_owned)
-            });
+        let versao = login_agente::versao(&executavel);
         if let Ok(mut v) = versoes.lock() {
             v[i] = versao;
         }

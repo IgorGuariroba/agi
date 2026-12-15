@@ -199,8 +199,9 @@ fn antigravity_tem_tres_passos_e_entra_pelo_google() {
     h.run();
     h.get_by_label("Configurar Antigravity").click();
     h.run();
-    esperar(&mut h, "Instalado · 1.5.30");
+    esperar(&mut h, "Abrir accounts.google.com");
     for nome in [
+        "Instalado · 1.5.30",
         "Passo 2 de 3",
         "Entrar em accounts.google.com",
         "Abrir accounts.google.com",
@@ -303,4 +304,45 @@ fn esc_no_terminal_mantem_o_foco_e_fechar_volta_a_iniciar_sem_agente() {
     h.get_by_label("Fechar").click();
     h.run();
     assert!(h.get_by_label("Iniciar sem Agente").is_focused());
+}
+
+#[test]
+fn antigravity_ausente_roda_o_instalador_oficial() {
+    let pasta = tempfile::tempdir().unwrap();
+    let bin = pasta.path().join("bin");
+    executaveis_falsos(&bin).unwrap();
+    // Sem `agy`: o instalador (`curl … | bash`) o cria. `curl` e `bash` falsos vêm antes do PATH.
+    let agy = std::fs::read_to_string(bin.join("agy")).unwrap();
+    std::fs::remove_file(bin.join("agy")).unwrap();
+    std::fs::write(bin.join("agy.novo"), agy).unwrap();
+    escrever(&bin, "curl", "#!/bin/sh\nsleep 0.5\necho instalar\n").unwrap();
+    escrever(
+        &bin,
+        "bash",
+        "#!/bin/sh\ncat >/dev/null\nd=$(dirname \"$0\")\n\
+         mv \"$d/agy.novo\" \"$d/agy\"\nchmod +x \"$d/agy\"\n",
+    )
+    .unwrap();
+    let mut h = harness(pasta.path());
+    h.run();
+    h.get_by_label("Configurar Antigravity").click();
+    h.run();
+    for nome in [
+        "Passo 1 de 2",
+        "Instalar Antigravity",
+        "Iniciando o instalador oficial…",
+        "Entrar no Antigravity",
+    ] {
+        assert!(h.query_by_label(nome).is_some(), "falta {nome:?}");
+    }
+    h.get_by_label("Mostrar comando").click();
+    h.run();
+    assert!(
+        h.query_by_label("$ curl -fsSL https://antigravity.google/cli/install.sh | bash")
+            .is_some()
+    );
+    assert!(h.query_by_label("Ocultar comando").is_some());
+    esperar(&mut h, "Abrir accounts.google.com");
+    assert!(h.query_by_label("Instalado · 1.5.30").is_some());
+    assert!(bin.join("agy").exists());
 }
