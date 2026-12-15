@@ -211,10 +211,13 @@ fn antigravity_tem_tres_passos_e_entra_pelo_google() {
     assert!(h.query_by_label("Outras formas de entrar").is_none());
     h.get_by_label("Abrir accounts.google.com").click();
     h.run();
+    // casca.30: passo 2 concluído com a falha em cinza e só "Copiar link".
     esperar(
         &mut h,
-        "Termine de entrar em accounts.google.com. Esta página atualiza quando você terminar.",
+        "Não foi possível abrir a página de login. Copie o link e abra no seu navegador.",
     );
+    assert!(h.query_by_label("Abrir de novo").is_none());
+    assert!(h.query_by_label("Copiar link").is_some());
     for nome in [
         "Passo 3 de 3",
         "Colar o código",
@@ -237,6 +240,20 @@ fn antigravity_tem_tres_passos_e_entra_pelo_google() {
     esperar(&mut h, "· Conta Google");
     assert!(h.query_by_label("Pronto").is_some());
     assert!(pasta.path().join("bin/agy-logado").exists());
+    // casca.31: título "Tudo pronto." e a faixa Projetos de casca.29.
+    assert!(h.query_by_label("Tudo pronto. 1 Agente pronto.").is_some());
+    assert!(h.query_by_label("Iniciar sem Agente").is_none());
+    assert!(h.query_by_label("Encontrar meus projetos").is_some());
+    assert!(
+        !h.get_by_label("Iniciar").accesskit_node().is_disabled(),
+        "Iniciar desabilitado com um Agente pronto"
+    );
+    h.get_by_label("Iniciar").click();
+    h.run();
+    assert!(
+        h.query_by_label("Encontrar meus projetos").is_none(),
+        "Iniciar não saiu da primeira tela"
+    );
 }
 
 #[test]

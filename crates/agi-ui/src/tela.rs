@@ -326,7 +326,9 @@ impl<T: TransporteDaemon> AppUi<T> {
         }
         self.drenar(Some(ctx.input(|i| i.focused)));
         if !self.estado.dispositivo.inicio_concluido {
-            if let Some(primeira::Acao::IniciarSemAgente) = self.primeira.desenhar(ctx) {
+            if let Some(primeira::Acao::IniciarSemAgente | primeira::Acao::Iniciar) =
+                self.primeira.desenhar(ctx)
+            {
                 self.concluir_inicio();
             }
             return;
