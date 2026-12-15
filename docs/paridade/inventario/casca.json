@@ -4036,5 +4036,1191 @@
       "target/paridade/explorar/casca/evidencias/login-agy-05-pronto/aria.json"
     ],
     "somente_fonte": "Exige login real numa conta Google (serviço externo e credencial do usuário). Observado uma vez com o usuário; a comparação automática não reproduz o estado."
+  },
+  {
+    "id": "casca.32",
+    "titulo": "'Turn on' do Grok Build: vira cartão 'Not authenticated' com 'Sign in'",
+    "roteiro": {
+      "fixture": "Raiz nova da régua (home e pasta de projeto vazias): `t3 serve` isolado, sem Agente configurado e sem login, janela 1440x900, escala 1, prefers-color-scheme escuro, tela inicial /welcome e stub de window.open que guarda a URL e devolve null. Depende do que a máquina tem instalado: nesta, o executável `pi` e o do Grok Build existem; fx, Kiro, Muse Code e OpenCode não. Não pressione Enter em terminal, 'Finish', 'Add' do registro nem instaladores.",
+      "passos": [
+        "Abrir a primeira tela (1440x900, escala 1, tema escuro) com o stub de window.open e clicar em 'Add more agents' para expandir.",
+        "Medir o botão 'Turn on' do Grok Build (x=1023, y=358, 57x24).",
+        "Clicar em 'Turn on: Grok Build' e esperar ~1,5 s.",
+        "Medir o cartão novo na lista Agents e o reflow de 'Add more agents'."
+      ],
+      "esperado": "Antes: 'Turn on' de 57x24 (12px/500, fundo branco a 3,5%, borda branca a 11%) na coluna direita (x=1023, y=358). Depois de ~0,4 s, sem estado intermediário visível (nem spinner, nem 'Turning on', nem toast): o item some da grade e entra um cartão na lista Agents, logo abaixo do Antigravity (x=496, y=311.5, 584x47.5), com o ícone do Grok Build (18x18), o nome 'Grok Build' (14px) e o subtítulo cinza 'Not authenticated' (12px, y=335.5). À direita, o link 'Sign in' ('Sign in: Grok Build', 53x24, x=1027, y=324) é um <a> com o mesmo estilo de botão secundário. A lista expandida desce 47.5px ('Add more agents' passa de y=311.5 a y=359) e fica aberta; a grade de 2 colunas passa a ter 5 itens (fx, Kiro, Muse Code, OpenCode, Pi) e reflui. Nenhuma outra tela abre: a URL continua /welcome, window.open não é chamado, 'Start' continua desabilitado e a faixa Projetos mantém 'Projects · after your first agent is ready'. O botão 'Set up' do Claude continua o único primário.",
+      "cliques": [
+        {
+          "regua": "texto=Add more agents",
+          "agi": "Adicionar mais Agentes"
+        },
+        {
+          "regua": "button[aria-label=\"Turn on: Grok Build\"]",
+          "agi": "Ativar: Grok Build"
+        }
+      ],
+      "controles": [
+        {
+          "regua": "Grok Build",
+          "agi": "Grok Build",
+          "texto": [
+            "largura"
+          ]
+        },
+        {
+          "regua": "Not authenticated",
+          "agi": "Não autenticado",
+          "texto": [
+            "largura"
+          ]
+        },
+        {
+          "regua": "Sign in: Grok Build",
+          "agi": "Entrar: Grok Build",
+          "texto": [
+            "largura"
+          ],
+          "ancora": "direita"
+        }
+      ]
+    },
+    "estados": [
+      "Turn on (padrão)",
+      "ativado: cartão Not authenticated"
+    ],
+    "comportamento": "O clique ativa o Agente na configuração local do servidor e a tela relê o estado: como o executável do Grok Build existe na máquina, ele aparece como cartão no topo com o estado de autenticação. O link 'Sign in' vai para /settings/providers?environmentId=<id>&instanceId=cursor (o Grok Build usa o id interno 'cursor'); a página de Configurações é de outra área e não foi exercitada. Se o executável não existisse, o resultado seria o de casca.33.",
+    "medidas": [
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "valores": {
+          "turn": {
+            "x": 1023.1,
+            "y": 358.0,
+            "largura": 56.9,
+            "altura": 24.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#f5f5f5",
+            "fundo": "#090909",
+            "raio": "8px",
+            "padding": "0px 7px",
+            "borda": "1px #1c1c1c",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px",
+            "nome": "Turn on: Grok Build"
+          },
+          "nome": {
+            "x": 836.0,
+            "y": 359.5,
+            "largura": 175.1,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "400",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Grok Build"
+          },
+          "add": {
+            "x": 496.0,
+            "y": 311.5,
+            "largura": 584.0,
+            "altura": 40.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "16px",
+            "peso": "400",
+            "altura_linha": "24px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "6px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Add more agents"
+          },
+          "browse": {
+            "x": 1024.0,
+            "y": 465.5,
+            "largura": 56.0,
+            "altura": 24.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#f5f5f5",
+            "fundo": "#090909",
+            "raio": "8px",
+            "padding": "0px 7px",
+            "borda": "1px #1c1c1c",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px",
+            "nome": "Browse"
+          },
+          "iniciar": {
+            "x": 1026.4,
+            "y": 536.5,
+            "largura": 53.6,
+            "altura": 32.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#ffffff",
+            "fundo": "#346bf1",
+            "raio": "8px",
+            "padding": "0px 11px",
+            "borda": "1px #346bf1",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px",
+            "nome": "Start"
+          }
+        },
+        "amostras": [
+          [
+            1050,
+            370
+          ],
+          [
+            1030,
+            362
+          ]
+        ]
+      },
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "valores": {
+          "cartao": {
+            "x": 496.0,
+            "y": 311.5,
+            "largura": 584.0,
+            "altura": 47.5,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "16px",
+            "peso": "400",
+            "altura_linha": "24px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "4px 0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Grok Build\nNot authenticated\nSign in"
+          },
+          "nome": {
+            "x": 528.0,
+            "y": 315.5,
+            "largura": 487.3,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Grok Build"
+          },
+          "estado": {
+            "x": 528.0,
+            "y": 335.5,
+            "largura": 487.3,
+            "altura": 19.5,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "400",
+            "altura_linha": "19.5px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Not authenticated"
+          },
+          "entrar": {
+            "x": 1027.3,
+            "y": 323.8,
+            "largura": 52.7,
+            "altura": 24.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#f5f5f5",
+            "fundo": "#090909",
+            "raio": "8px",
+            "padding": "0px 7px",
+            "borda": "1px #1c1c1c",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px",
+            "nome": "Sign in: Grok Build"
+          },
+          "add": {
+            "x": 496.0,
+            "y": 359.0,
+            "largura": 584.0,
+            "altura": 40.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "16px",
+            "peso": "400",
+            "altura_linha": "24px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "6px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Add more agents"
+          },
+          "fx": {
+            "x": 715.1,
+            "y": 405.5,
+            "largura": 56.9,
+            "altura": 24.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#f5f5f5",
+            "fundo": "#090909",
+            "raio": "8px",
+            "padding": "0px 7px",
+            "borda": "1px #1c1c1c",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px",
+            "nome": "Turn on: fx"
+          },
+          "pi": {
+            "x": 715.1,
+            "y": 477.5,
+            "largura": 56.9,
+            "altura": 24.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#f5f5f5",
+            "fundo": "#090909",
+            "raio": "8px",
+            "padding": "0px 7px",
+            "borda": "1px #1c1c1c",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px",
+            "nome": "Turn on: Pi"
+          },
+          "browse": {
+            "x": 1024.0,
+            "y": 513.0,
+            "largura": 56.0,
+            "altura": 24.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#f5f5f5",
+            "fundo": "#090909",
+            "raio": "8px",
+            "padding": "0px 7px",
+            "borda": "1px #1c1c1c",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px",
+            "nome": "Browse"
+          },
+          "iniciar": {
+            "x": 1026.4,
+            "y": 584.0,
+            "largura": 53.6,
+            "altura": 32.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#ffffff",
+            "fundo": "#346bf1",
+            "raio": "8px",
+            "padding": "0px 11px",
+            "borda": "1px #346bf1",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px",
+            "nome": "Start"
+          }
+        },
+        "amostras": [
+          [
+            1030,
+            335
+          ],
+          [
+            1050,
+            335
+          ]
+        ]
+      }
+    ],
+    "textos": [
+      "Turn on",
+      "Turn on: Grok Build",
+      "Grok Build",
+      "Not authenticated",
+      "Sign in",
+      "Sign in: Grok Build"
+    ],
+    "atalhos": [],
+    "persistencia": "Persiste: o estado ativado fica na home do servidor. Com o servidor reiniciado sobre a mesma home, a primeira tela mostra de novo o mesmo resultado (cartão no topo ou 'Set up' no lugar de 'Turn on'); a lista 'Add more agents' volta recolhida e, expandida, mantém o resultado. Sem rede: nada é baixado nem instalado ao clicar.",
+    "fontes": [
+      "target/paridade/explorar/casca/evidencias/10-expandido/regua.png",
+      "target/paridade/explorar/casca/evidencias/10-expandido/dom.json",
+      "target/paridade/explorar/casca/evidencias/10-expandido/aria.json",
+      "target/paridade/explorar/casca/evidencias/17-grok-so/regua.png",
+      "target/paridade/explorar/casca/evidencias/17-grok-so/dom.json",
+      "target/paridade/explorar/casca/evidencias/17-grok-so/aria.json",
+      "target/paridade/explorar/casca/evidencias/10-hover-turnon/regua.png",
+      "target/paridade/explorar/casca/evidencias/11-todos/regua.png",
+      "target/paridade/explorar/casca/evidencias/17-grok-so-claro/regua.png"
+    ]
+  },
+  {
+    "id": "casca.33",
+    "titulo": "'Turn on' de fx, Kiro, Muse Code e OpenCode: vira o link 'Set up'",
+    "roteiro": {
+      "fixture": "Raiz nova da régua (home e pasta de projeto vazias): `t3 serve` isolado, sem Agente configurado e sem login, janela 1440x900, escala 1, prefers-color-scheme escuro, tela inicial /welcome e stub de window.open que guarda a URL e devolve null. Depende do que a máquina tem instalado: nesta, o executável `pi` e o do Grok Build existem; fx, Kiro, Muse Code e OpenCode não. Não pressione Enter em terminal, 'Finish', 'Add' do registro nem instaladores.",
+      "passos": [
+        "Abrir a primeira tela (1440x900, escala 1, tema escuro) com o stub de window.open e clicar em 'Add more agents' para expandir.",
+        "Clicar em 'Turn on: fx' e esperar ~1,5 s.",
+        "Medir o item (x=721, y=358).",
+        "Repetir com Kiro, Muse Code e OpenCode e comparar."
+      ],
+      "esperado": "Antes: 'Turn on' de 57x24. Depois de ~0,4 s, sem estado intermediário: o botão é trocado por um link 'Set up' de 51x24 (12px/500, mesmo fundo e borda do botão secundário; x=721 e não 715, porque é 6px mais estreito e alinhado à direita da célula), com aria-label 'Set up: fx'. O item continua na grade de 'Add more agents', na mesma posição, e nada reflui: não há cartão novo, 'Add more agents' continua em y=311.5. Kiro, Muse Code e OpenCode se comportam do mesmo modo nesta máquina (só mudam o nome e o instanceId do link). Sem toast, sem navegação (/welcome) e sem janela nova.",
+      "cliques": [
+        {
+          "regua": "texto=Add more agents",
+          "agi": "Adicionar mais Agentes"
+        },
+        {
+          "regua": "button[aria-label=\"Turn on: fx\"]",
+          "agi": "Ativar: fx"
+        }
+      ],
+      "controles": [
+        {
+          "regua": "Set up: fx",
+          "agi": "Configurar: fx",
+          "texto": [
+            "largura"
+          ],
+          "ancora": "direita"
+        }
+      ]
+    },
+    "estados": [
+      "Turn on (padrão)",
+      "ativado: link Set up"
+    ],
+    "comportamento": "O clique ativa o Agente, mas o executável não está instalado nesta máquina; por isso a linha fica na grade e o rótulo vira 'Set up'. O link vai para /settings/providers?environmentId=<id>&instanceId=<fx|kiro|muse|opencode> e, ao clicar, a navegação é no próprio app (Kiro: Configurações > Providers, com 'Kiro, Early Access, Status: Not found · Kiro CLI (`kiro-cli`) is not installed or not on PATH.'); voltar (history.back) traz /welcome com a lista de Agentes recolhida. Nenhum instalador roda. Diferenças entre os quatro: nenhuma no cartão; só a posição na grade (fx x=721,y=358; Kiro x=1029,y=405.5 quando Grok Build já foi ativado; Muse Code x=721; OpenCode x=1029).",
+    "medidas": [
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "valores": {
+          "turn": {
+            "x": 715.1,
+            "y": 358.0,
+            "largura": 56.9,
+            "altura": 24.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#f5f5f5",
+            "fundo": "#090909",
+            "raio": "8px",
+            "padding": "0px 7px",
+            "borda": "1px #1c1c1c",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px",
+            "nome": "Turn on: fx"
+          },
+          "nome": {
+            "x": 528.0,
+            "y": 359.5,
+            "largura": 175.1,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "400",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "fx"
+          }
+        }
+      },
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "valores": {
+          "link": {
+            "x": 721.3,
+            "y": 358.0,
+            "largura": 50.7,
+            "altura": 24.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#f5f5f5",
+            "fundo": "#121212",
+            "raio": "8px",
+            "padding": "0px 7px",
+            "borda": "1px #1c1c1c",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px",
+            "nome": "Set up: fx"
+          },
+          "nome": {
+            "x": 528.0,
+            "y": 359.5,
+            "largura": 181.3,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "400",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "fx"
+          },
+          "grok": {
+            "x": 1023.1,
+            "y": 358.0,
+            "largura": 56.9,
+            "altura": 24.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#f5f5f5",
+            "fundo": "#090909",
+            "raio": "8px",
+            "padding": "0px 7px",
+            "borda": "1px #1c1c1c",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px",
+            "nome": "Turn on: Grok Build"
+          },
+          "add": {
+            "x": 496.0,
+            "y": 311.5,
+            "largura": 584.0,
+            "altura": 40.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "16px",
+            "peso": "400",
+            "altura_linha": "24px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "6px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Add more agents"
+          },
+          "browse": {
+            "x": 1024.0,
+            "y": 465.5,
+            "largura": 56.0,
+            "altura": 24.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#f5f5f5",
+            "fundo": "#090909",
+            "raio": "8px",
+            "padding": "0px 7px",
+            "borda": "1px #1c1c1c",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px",
+            "nome": "Browse"
+          }
+        }
+      }
+    ],
+    "textos": [
+      "Turn on",
+      "Turn on: fx",
+      "Set up",
+      "Set up: fx",
+      "Kiro",
+      "Muse Code",
+      "OpenCode"
+    ],
+    "atalhos": [],
+    "persistencia": "Persiste: o estado ativado fica na home do servidor. Com o servidor reiniciado sobre a mesma home, a primeira tela mostra de novo o mesmo resultado (cartão no topo ou 'Set up' no lugar de 'Turn on'); a lista 'Add more agents' volta recolhida e, expandida, mantém o resultado. Sem rede: nada é baixado nem instalado ao clicar.",
+    "fontes": [
+      "target/paridade/explorar/casca/evidencias/10-expandido/regua.png",
+      "target/paridade/explorar/casca/evidencias/10-expandido/dom.json",
+      "target/paridade/explorar/casca/evidencias/10-expandido/aria.json",
+      "target/paridade/explorar/casca/evidencias/17-fx-so/regua.png",
+      "target/paridade/explorar/casca/evidencias/17-fx-so/dom.json",
+      "target/paridade/explorar/casca/evidencias/17-fx-so/aria.json",
+      "target/paridade/explorar/casca/evidencias/11-fx-depois/regua.png",
+      "target/paridade/explorar/casca/evidencias/15-destino-kiro/regua.png",
+      "target/paridade/explorar/casca/evidencias/15.json"
+    ]
+  },
+  {
+    "id": "casca.34",
+    "titulo": "'Turn on' do Pi: cartão 'Not authenticated · pi' com 'Sign in'",
+    "roteiro": {
+      "fixture": "Raiz nova da régua (home e pasta de projeto vazias): `t3 serve` isolado, sem Agente configurado e sem login, janela 1440x900, escala 1, prefers-color-scheme escuro, tela inicial /welcome e stub de window.open que guarda a URL e devolve null. Depende do que a máquina tem instalado: nesta, o executável `pi` e o do Grok Build existem; fx, Kiro, Muse Code e OpenCode não. Não pressione Enter em terminal, 'Finish', 'Add' do registro nem instaladores.",
+      "passos": [
+        "Abrir a primeira tela (1440x900, escala 1, tema escuro) com o stub de window.open e clicar em 'Add more agents' para expandir.",
+        "Clicar em 'Turn on: Pi' (x=1023, y=430) e esperar ~1,5 s.",
+        "Medir o cartão e a grade."
+      ],
+      "esperado": "Igual ao Grok Build (casca.32): o item sai da grade e entra na lista Agents abaixo do Antigravity (x=496, y=311.5, 584x47.5), com 'Pi' e o subtítulo 'Not authenticated · pi' (a parte ' · pi' vem do Agente e não existe no Grok Build); link 'Sign in: Pi' (53x24, x=1027, y=324). A grade fica com 5 itens (fx, Grok Build, Kiro, Muse Code, OpenCode) e 'Add more agents' desce 47.5px. Ativar Grok Build e Pi em sequência empilha os cartões na ordem dos cliques (Grok Build y=311.5, Pi y=359; 'Add more agents' y=406.5). Espaço e Enter com o botão focado também ativam.",
+      "cliques": [
+        {
+          "regua": "texto=Add more agents",
+          "agi": "Adicionar mais Agentes"
+        },
+        {
+          "regua": "button[aria-label=\"Turn on: Pi\"]",
+          "agi": "Ativar: Pi"
+        }
+      ],
+      "controles": [
+        {
+          "regua": "Pi",
+          "agi": "Pi",
+          "texto": [
+            "largura"
+          ]
+        },
+        {
+          "regua": "Sign in: Pi",
+          "agi": "Entrar: Pi",
+          "texto": [
+            "largura"
+          ],
+          "ancora": "direita"
+        }
+      ]
+    },
+    "estados": [
+      "Turn on (padrão)",
+      "ativado: cartão Not authenticated · pi"
+    ],
+    "comportamento": "Diferença para o Grok Build: só o subtítulo (' · pi') e o instanceId do link (pi). O link vai para /settings/providers?environmentId=<id>&instanceId=pi, onde o Pi aparece como 'v1.10.0 · Not authenticated · pi · Pi has no usable models. Run `pi` in a terminal and use /login, or configure an API key in ~/.pi/agent.'",
+    "medidas": [
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "valores": {
+          "cartao": {
+            "x": 496.0,
+            "y": 311.5,
+            "largura": 584.0,
+            "altura": 47.5,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "16px",
+            "peso": "400",
+            "altura_linha": "24px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "4px 0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Pi\nNot authenticated · pi\nSign in"
+          },
+          "nome": {
+            "x": 528.0,
+            "y": 315.5,
+            "largura": 487.3,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Pi"
+          },
+          "estado": {
+            "x": 528.0,
+            "y": 335.5,
+            "largura": 487.3,
+            "altura": 19.5,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "400",
+            "altura_linha": "19.5px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Not authenticated · pi"
+          },
+          "entrar": {
+            "x": 1027.3,
+            "y": 323.8,
+            "largura": 52.7,
+            "altura": 24.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#f5f5f5",
+            "fundo": "#090909",
+            "raio": "8px",
+            "padding": "0px 7px",
+            "borda": "1px #1c1c1c",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px",
+            "nome": "Sign in: Pi"
+          },
+          "add": {
+            "x": 496.0,
+            "y": 359.0,
+            "largura": 584.0,
+            "altura": 40.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "16px",
+            "peso": "400",
+            "altura_linha": "24px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "6px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Add more agents"
+          },
+          "grok": {
+            "x": 1023.1,
+            "y": 405.5,
+            "largura": 56.9,
+            "altura": 24.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#f5f5f5",
+            "fundo": "#090909",
+            "raio": "8px",
+            "padding": "0px 7px",
+            "borda": "1px #1c1c1c",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px",
+            "nome": "Turn on: Grok Build"
+          }
+        },
+        "amostras": [
+          [
+            1030,
+            335
+          ]
+        ]
+      }
+    ],
+    "textos": [
+      "Turn on: Pi",
+      "Pi",
+      "Not authenticated · pi",
+      "Sign in",
+      "Sign in: Pi"
+    ],
+    "atalhos": [],
+    "persistencia": "Persiste: o estado ativado fica na home do servidor. Com o servidor reiniciado sobre a mesma home, a primeira tela mostra de novo o mesmo resultado (cartão no topo ou 'Set up' no lugar de 'Turn on'); a lista 'Add more agents' volta recolhida e, expandida, mantém o resultado. Sem rede: nada é baixado nem instalado ao clicar.",
+    "fontes": [
+      "target/paridade/explorar/casca/evidencias/17-pi-so/regua.png",
+      "target/paridade/explorar/casca/evidencias/17-pi-so/dom.json",
+      "target/paridade/explorar/casca/evidencias/17-pi-so/aria.json",
+      "target/paridade/explorar/casca/evidencias/15-grok-pi/regua.png",
+      "target/paridade/explorar/casca/evidencias/15-grok-pi/dom.json",
+      "target/paridade/explorar/casca/evidencias/15-grok-pi/aria.json",
+      "target/paridade/explorar/casca/evidencias/15.json"
+    ]
+  },
+  {
+    "id": "casca.35",
+    "titulo": "'Turn on': hover, foco por teclado, Enter e Espaço",
+    "roteiro": {
+      "fixture": "Raiz nova da régua (home e pasta de projeto vazias): `t3 serve` isolado, sem Agente configurado e sem login, janela 1440x900, escala 1, prefers-color-scheme escuro, tela inicial /welcome e stub de window.open que guarda a URL e devolve null. Depende do que a máquina tem instalado: nesta, o executável `pi` e o do Grok Build existem; fx, Kiro, Muse Code e OpenCode não. Não pressione Enter em terminal, 'Finish', 'Add' do registro nem instaladores.",
+      "passos": [
+        "Abrir a primeira tela (1440x900, escala 1, tema escuro) com o stub de window.open e clicar em 'Add more agents' para expandir.",
+        "Passar o mouse sobre 'Turn on: Kiro' e ler o fundo.",
+        "Focar com Tab e ler o anel.",
+        "Focar 'Turn on: Grok Build' e pressionar Enter; focar 'Turn on: Pi' e pressionar Espaço."
+      ],
+      "esperado": "Padrão: fundo branco a 3,5%, texto #f5f5f5, borda branca a 11%, sombra de 1px; transição de 0,15 s (box-shadow e scale). Hover: fundo branco a 7%, cursor pointer, sem tooltip. Foco por teclado: anel interno de 3px na cor primária (#346bf1) mais uma linha interna preta de 1px, sem outline. Enter e Espaço ativam o botão focado com o mesmo resultado do clique (casca.32 e casca.34); depois da troca, o botão deixa de existir."
+    },
+    "estados": [
+      "padrão",
+      "hover",
+      "foco por teclado"
+    ],
+    "comportamento": "Cada 'Turn on' tem aria-label 'Turn on: <Agente>'; o papel de 'Sign in' e 'Set up' depois da troca é link, o de 'Turn on' é botão.",
+    "medidas": [],
+    "textos": [
+      "Turn on: Kiro"
+    ],
+    "atalhos": [
+      "Enter",
+      "Espaço"
+    ],
+    "persistencia": "Nada é gravado por hover ou foco.",
+    "fontes": [
+      "target/paridade/explorar/casca/evidencias/15-foco-kiro/regua.png",
+      "target/paridade/explorar/casca/evidencias/15-foco-kiro/dom.json",
+      "target/paridade/explorar/casca/evidencias/15-foco-kiro/aria.json",
+      "target/paridade/explorar/casca/evidencias/10-hover-turnon/regua.png",
+      "target/paridade/explorar/casca/evidencias/15.json"
+    ]
+  },
+  {
+    "id": "casca.36",
+    "titulo": "'Turn on' persiste em nova abertura da régua",
+    "roteiro": {
+      "fixture": "Raiz nova da régua (home e pasta de projeto vazias): `t3 serve` isolado, sem Agente configurado e sem login, janela 1440x900, escala 1, prefers-color-scheme escuro, tela inicial /welcome e stub de window.open que guarda a URL e devolve null. Depende do que a máquina tem instalado: nesta, o executável `pi` e o do Grok Build existem; fx, Kiro, Muse Code e OpenCode não. Não pressione Enter em terminal, 'Finish', 'Add' do registro nem instaladores.",
+      "passos": [
+        "Abrir a primeira tela (1440x900, escala 1, tema escuro) com o stub de window.open e clicar em 'Add more agents' para expandir.",
+        "Ativar Grok Build e Kiro.",
+        "Encerrar o servidor, subir outro sobre a mesma home e abrir a primeira tela."
+      ],
+      "esperado": "Na nova abertura a primeira tela mostra o cartão 'Grok Build / Not authenticated / Sign in' no topo e, com 'Add more agents' expandido, Kiro com o link 'Set up' (os demais continuam 'Turn on'). A lista abre recolhida. Nada se perde ao recarregar a página (F5) com o mesmo servidor."
+    },
+    "estados": [
+      "após recarregar",
+      "após reiniciar o servidor"
+    ],
+    "comportamento": "A ativação é guardada pelo servidor (home), não pelo navegador: localStorage só guarda ids de dispositivo.",
+    "medidas": [],
+    "textos": [
+      "Grok Build",
+      "Not authenticated",
+      "Sign in",
+      "Set up: Kiro"
+    ],
+    "atalhos": [],
+    "persistencia": "Persiste: o estado ativado fica na home do servidor. Com o servidor reiniciado sobre a mesma home, a primeira tela mostra de novo o mesmo resultado (cartão no topo ou 'Set up' no lugar de 'Turn on'); a lista 'Add more agents' volta recolhida e, expandida, mantém o resultado. Sem rede: nada é baixado nem instalado ao clicar.",
+    "fontes": [
+      "target/paridade/explorar/casca/evidencias/16-nova-abertura/regua.png",
+      "target/paridade/explorar/casca/evidencias/16-nova-abertura/dom.json",
+      "target/paridade/explorar/casca/evidencias/16-nova-abertura/aria.json",
+      "target/paridade/explorar/casca/evidencias/16-nova-abertura-expandido/regua.png",
+      "target/paridade/explorar/casca/evidencias/16-nova-abertura-expandido/dom.json",
+      "target/paridade/explorar/casca/evidencias/16-nova-abertura-expandido/aria.json",
+      "target/paridade/explorar/casca/evidencias/16.json",
+      "target/paridade/explorar/casca/evidencias/11-reload/regua.png",
+      "target/paridade/explorar/casca/evidencias/11.json"
+    ]
+  },
+  {
+    "id": "casca.37",
+    "titulo": "'Browse' da linha ACP Registry abre o diálogo 'Add provider'",
+    "roteiro": {
+      "fixture": "Raiz nova da régua (home e pasta de projeto vazias): `t3 serve` isolado, sem Agente configurado e sem login, janela 1440x900, escala 1, prefers-color-scheme escuro, tela inicial /welcome e stub de window.open que guarda a URL e devolve null. Depende do que a máquina tem instalado: nesta, o executável `pi` e o do Grok Build existem; fx, Kiro, Muse Code e OpenCode não. Não pressione Enter em terminal, 'Finish', 'Add' do registro nem instaladores.",
+      "passos": [
+        "Abrir a primeira tela (1440x900, escala 1, tema escuro) com o stub de window.open e clicar em 'Add more agents' para expandir.",
+        "Medir 'Browse' (x=1024, y=466, 56x24).",
+        "Clicar em 'Browse' e esperar ~1,5 s.",
+        "Medir o diálogo e anotar os textos."
+      ],
+      "esperado": "'Browse' abre, sobre a tela, um diálogo modal central 'Add provider' (768x868, x=336, y=16, raio 16px, fundo preto a 80% com borda branca a 8%) sobre um fundo escuro que cobre a janela (1440x900); a URL continua /welcome e nada abre em outra aba. Cabeçalho (padding 24/24/12): título 'Add provider' (20px/600, x=361, y=41) e descrição 'Add an account or configure a provider on omarchy-desk.' (14px cinza; o nome é o da máquina). Abaixo, 3 passos numerados em uma faixa 718x44: '1 Provider' (selecionado), '2 Identity', '3 Config' (234x36 cada). Botão 'Close' (32x32, x=1063, y=25). Rodapé (60px): 'Cancel', 'Configure manually' e o primário 'Sign in to Codex' (Codex vem pré-selecionado). O foco inicial vai ao passo 1. Enquanto o registro é consultado (~1 s), a seção mostra 'Searching the ACP Registry.' e a janela é mais baixa; depois mostra '38 compatible agents found.' e cresce para 868 de altura.",
+      "cliques": [
+        {
+          "regua": "texto=Add more agents",
+          "agi": "Adicionar mais Agentes"
+        },
+        {
+          "regua": "texto=Browse",
+          "agi": "Explorar"
+        }
+      ],
+      "controles": [
+        {
+          "regua": "Add provider",
+          "agi": "Adicionar Agente",
+          "texto": [
+            "largura"
+          ]
+        },
+        {
+          "regua": "Cancel",
+          "agi": "Cancelar",
+          "texto": [
+            "largura"
+          ],
+          "ancora": "direita"
+        }
+      ]
+    },
+    "estados": [
+      "fechado",
+      "carregando o registro",
+      "aberto"
+    ],
+    "comportamento": "Os passos têm aria-label 'Provider, step 1', 'Identity, step 2' e 'Config, step 3'. O diálogo mostra o nome da máquina (omarchy-desk) no texto. O fundo atrás é a primeira tela inalterada e inerte.",
+    "medidas": [
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "valores": {
+          "janela": {
+            "x": 336.0,
+            "y": 16.0,
+            "largura": 768.0,
+            "altura": 868.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "16px",
+            "peso": "400",
+            "altura_linha": "24px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "16px",
+            "padding": "0px",
+            "borda": "1px #141414",
+            "sombra": "rgba(255, 255, 255, 0.04) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0.9) 0px 24px 72px -20px",
+            "nome": "Add provider\n\nAdd an account or configure a provider on omarchy-desk.\n\n1\nProvider\n2\nIdentity\n3\nConfig\nProvider\nCodex\nClaude\nGrok Build\nOpenCode\nAntigravity\nMuse Code\nPi\nShow less\nfx\nKiro\nEarly Access"
+          },
+          "titulo": {
+            "x": 361.0,
+            "y": 41.0,
+            "largura": 718.0,
+            "altura": 27.5,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "20px",
+            "peso": "600",
+            "altura_linha": "27.5px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Add provider"
+          },
+          "descricao": {
+            "x": 361.0,
+            "y": 76.5,
+            "largura": 718.0,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "400",
+            "altura_linha": "20px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Add an account or configure a provider on omarchy-desk."
+          },
+          "passo1": {
+            "x": 365.0,
+            "y": 108.5,
+            "largura": 234.0,
+            "altura": 36.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "16px",
+            "peso": "400",
+            "altura_linha": "24px",
+            "cor": "#f5f5f5",
+            "fundo": "#111111",
+            "raio": "8px",
+            "padding": "8px 10px",
+            "borda": "0px",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0.999994 0.0000455678 0.0000200868 / 0.05) 0px 0px 0px 1px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px",
+            "nome": "Provider, step 1"
+          },
+          "passo2": {
+            "x": 603.0,
+            "y": 108.5,
+            "largura": 234.0,
+            "altura": 36.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "16px",
+            "peso": "400",
+            "altura_linha": "24px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "8px",
+            "padding": "8px 10px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Identity, step 2"
+          },
+          "passo3": {
+            "x": 841.0,
+            "y": 108.5,
+            "largura": 234.0,
+            "altura": 36.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "16px",
+            "peso": "400",
+            "altura_linha": "24px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "8px",
+            "padding": "8px 10px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Config, step 3"
+          },
+          "fechar": {
+            "x": 1063.0,
+            "y": 25.0,
+            "largura": 32.0,
+            "altura": 32.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "8px",
+            "padding": "0px",
+            "borda": "1px #000000",
+            "sombra": "nenhuma",
+            "nome": "Close"
+          },
+          "cancelar": {
+            "x": 736.0,
+            "y": 839.0,
+            "largura": 63.6,
+            "altura": 28.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "8px",
+            "padding": "0px 9px",
+            "borda": "1px #000000",
+            "sombra": "nenhuma",
+            "nome": "Cancel"
+          },
+          "manual": {
+            "x": 807.6,
+            "y": 839.0,
+            "largura": 140.6,
+            "altura": 28.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#090909",
+            "raio": "8px",
+            "padding": "0px 9px",
+            "borda": "1px #1c1c1c",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px",
+            "nome": "Configure manually"
+          },
+          "entrar": {
+            "x": 956.3,
+            "y": 839.0,
+            "largura": 122.7,
+            "altura": 28.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#ffffff",
+            "fundo": "#346bf1",
+            "raio": "8px",
+            "padding": "0px 9px",
+            "borda": "1px #346bf1",
+            "sombra": "oklab(0.999994 0.0000455678 0.0000200868 / 0.16) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0.571 -0.021951 -0.20885 / 0.24) 0px 1px 2px 0px",
+            "nome": "Sign in to Codex"
+          }
+        },
+        "amostras": [
+          [
+            345,
+            30
+          ],
+          [
+            1090,
+            700
+          ]
+        ]
+      }
+    ],
+    "textos": [
+      "Add provider",
+      "Add an account or configure a provider on omarchy-desk.",
+      "Provider",
+      "Identity",
+      "Config",
+      "Close",
+      "Cancel",
+      "Configure manually",
+      "Sign in to Codex",
+      "Searching the ACP Registry."
+    ],
+    "atalhos": [],
+    "persistencia": "Abrir ou fechar o diálogo não grava nada; ele sempre reabre no passo 1 com Codex selecionado.",
+    "fontes": [
+      "target/paridade/explorar/casca/evidencias/13-dialogo/regua.png",
+      "target/paridade/explorar/casca/evidencias/13-dialogo/dom.json",
+      "target/paridade/explorar/casca/evidencias/13-dialogo/aria.json",
+      "target/paridade/explorar/casca/evidencias/12-browse-aberto/regua.png",
+      "target/paridade/explorar/casca/evidencias/12-browse-hover/regua.png",
+      "target/paridade/explorar/casca/evidencias/12.json",
+      "target/paridade/explorar/casca/evidencias/13.json"
+    ]
+  },
+  {
+    "id": "casca.38",
+    "titulo": "Fechar o diálogo 'Add provider': Esc, clique fora, 'Close' e 'Cancel'",
+    "roteiro": {
+      "fixture": "Raiz nova da régua (home e pasta de projeto vazias): `t3 serve` isolado, sem Agente configurado e sem login, janela 1440x900, escala 1, prefers-color-scheme escuro, tela inicial /welcome e stub de window.open que guarda a URL e devolve null. Depende do que a máquina tem instalado: nesta, o executável `pi` e o do Grok Build existem; fx, Kiro, Muse Code e OpenCode não. Não pressione Enter em terminal, 'Finish', 'Add' do registro nem instaladores.",
+      "passos": [
+        "Abrir o diálogo por 'Browse' (casca.37).",
+        "Fechar com Esc; reabrir e clicar no fundo (100,450); reabrir e clicar em 'Close'; reabrir e clicar em 'Cancel'."
+      ],
+      "esperado": "Os quatro modos fecham o diálogo de uma vez (<0,8 s), voltam à primeira tela (/welcome) sem alterar nada e devolvem o foco ao botão 'Browse'. Reabrir recomeça no passo 1 com Codex marcado. No passo 2 (depois de 'Next' com outro provedor marcado) Esc também fecha."
+    },
+    "estados": [
+      "aberto",
+      "fechado"
+    ],
+    "comportamento": "O diálogo é modal: clique no fundo (backdrop 1440x900) fecha em vez de passar o clique. 'Close' tem 32x32 e raio 8px.",
+    "medidas": [
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "valores": {
+          "fechar": {
+            "x": 1063.0,
+            "y": 25.0,
+            "largura": 32.0,
+            "altura": 32.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "8px",
+            "padding": "0px",
+            "borda": "1px #000000",
+            "sombra": "nenhuma",
+            "nome": "Close"
+          },
+          "cancelar": {
+            "x": 736.0,
+            "y": 839.0,
+            "largura": 63.6,
+            "altura": 28.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "8px",
+            "padding": "0px 9px",
+            "borda": "1px #000000",
+            "sombra": "nenhuma",
+            "nome": "Cancel"
+          }
+        }
+      }
+    ],
+    "textos": [
+      "Close",
+      "Cancel"
+    ],
+    "atalhos": [
+      "Esc"
+    ],
+    "persistencia": "Nada é gravado.",
+    "fontes": [
+      "target/paridade/explorar/casca/evidencias/13-dialogo/regua.png",
+      "target/paridade/explorar/casca/evidencias/13-dialogo/dom.json",
+      "target/paridade/explorar/casca/evidencias/13-dialogo/aria.json",
+      "target/paridade/explorar/casca/evidencias/13-apos-esc/regua.png",
+      "target/paridade/explorar/casca/evidencias/13-apos-fora/regua.png",
+      "target/paridade/explorar/casca/evidencias/13-x-hover/regua.png",
+      "target/paridade/explorar/casca/evidencias/14-x-hover/regua.png",
+      "target/paridade/explorar/casca/evidencias/13.json",
+      "target/paridade/explorar/casca/evidencias/14.json"
+    ]
+  },
+  {
+    "id": "casca.39",
+    "titulo": "'Add provider', passo 1: cartões de Agente, 'Show less', registro e 'Enter manually'",
+    "roteiro": {
+      "fixture": "Raiz nova da régua (home e pasta de projeto vazias): `t3 serve` isolado, sem Agente configurado e sem login, janela 1440x900, escala 1, prefers-color-scheme escuro, tela inicial /welcome e stub de window.open que guarda a URL e devolve null. Depende do que a máquina tem instalado: nesta, o executável `pi` e o do Grok Build existem; fx, Kiro, Muse Code e OpenCode não. Não pressione Enter em terminal, 'Finish', 'Add' do registro nem instaladores.",
+      "passos": [
+        "Abrir o diálogo por 'Browse'.",
+        "Ler o passo 1; clicar em 'Show less'; clicar em 'Grok Build'; clicar em 'Enter manually'; clicar em 'Next'."
+      ],
+      "esperado": "Passo 1: título 'Provider' e grade de 2 colunas de cartões 353x44 (Codex marcado com selo azul, Claude, Grok Build, OpenCode, Antigravity, Muse Code, Pi); 'Show less' (86x24) recolhe a grade e tudo o que vem abaixo ('Show more' reaparece); abaixo, 'More providers': fx e Kiro (selo 'Early Access' 65x16). Divisor 'Or choose from ACP Registry'. Linha com a busca 'Search ACP Registry' (placeholder 'Search agents…', 413x26) e dois botões: 'Enter manually' (113x28) e 'Local ACP command' (150x28). Lista de 38 agentes (nome 14px, descrição 12px cinza, link 'About <nome>' de 24x24 e botão 'Add <nome>' de 37x24). Busca 'kilo' filtra para '1 compatible agent found.' (Kilo); 'zzzqq' mostra '0 compatible agents found.' com 'No compatible agents found' e 'Try a broader search.'; apagar o texto devolve os 38. Marcar outro provedor (Grok Build) troca o rodapé para 'Cancel' e 'Next'; 'Next' abre o passo 'Identity' com os campos 'Label' ('Shown in the provider list.'), 'Instance ID' ('Letters, digits, '-', or '_'.') e 'Accent color' ('Optional marker shown in the picker.') e os botões 'Back' e 'Next'. 'Enter manually' troca a lista por um formulário: 'Enter an official registry ID and any local executable or auth override.', campos 'ACP source', 'Registry agent ID', 'Executable override', 'Authentication method' e o botão 'Search registry'. Não pressionei 'Add', 'Sign in to Codex', 'Configure manually' nem os links 'About'."
+    },
+    "estados": [
+      "passo 1",
+      "Show less",
+      "busca com resultado",
+      "busca vazia",
+      "Enter manually",
+      "passo 2 Identity"
+    ],
+    "comportamento": "A lista, a contagem e as descrições vêm do ACP Registry, consultado pela rede ao abrir; podem mudar. 'Add' e 'Sign in to Codex' iniciariam configuração real e ficam fora.",
+    "medidas": [],
+    "textos": [
+      "Show less",
+      "More providers",
+      "Early Access",
+      "Or choose from ACP Registry",
+      "Search ACP Registry",
+      "Search agents…",
+      "Enter manually",
+      "Local ACP command",
+      "38 compatible agents found.",
+      "No compatible agents found",
+      "Try a broader search.",
+      "Back",
+      "Next",
+      "Label",
+      "Instance ID",
+      "Accent color"
+    ],
+    "atalhos": [],
+    "persistencia": "Buscar e marcar nada gravam; a escolha só vale ao concluir o assistente (não exercitado).",
+    "fontes": [
+      "target/paridade/explorar/casca/evidencias/13-dialogo/regua.png",
+      "target/paridade/explorar/casca/evidencias/13-dialogo/dom.json",
+      "target/paridade/explorar/casca/evidencias/13-dialogo/aria.json",
+      "target/paridade/explorar/casca/evidencias/14-busca-foco/regua.png",
+      "target/paridade/explorar/casca/evidencias/14-busca-kilo/regua.png",
+      "target/paridade/explorar/casca/evidencias/14-busca-vazia/regua.png",
+      "target/paridade/explorar/casca/evidencias/14-showless/regua.png",
+      "target/paridade/explorar/casca/evidencias/14-next/regua.png",
+      "target/paridade/explorar/casca/evidencias/13-manual/regua.png",
+      "target/paridade/explorar/casca/evidencias/13-grok/regua.png",
+      "target/paridade/explorar/casca/evidencias/14.json",
+      "target/paridade/explorar/casca/evidencias/13.json"
+    ],
+    "somente_fonte": "A lista do ACP Registry vem da rede (contagem e textos mudam), e 'Add', 'Sign in to Codex', 'Configure manually' e os links 'About' configuram ou abrem serviços reais; a régua foi explorada só até o passo 'Identity'."
   }
 ]
