@@ -818,16 +818,7 @@ impl EstadoApp {
                 caminho: None,
             });
         }
-        let id = loop {
-            self.contador_thread_local += 1;
-            let candidato = ThreadId(format!(
-                "{}-{}",
-                self.prefixo_thread, self.contador_thread_local
-            ));
-            if !self.threads.contains_key(&candidato) {
-                break candidato;
-            }
-        };
+        let id = self.novo_id_thread();
         self.ordem_threads.push(id.clone());
         let mut nova = EstadoThread::nova(id.clone(), projeto_id);
         if !self.preferencias.ambiente.is_empty() {
@@ -1765,6 +1756,46 @@ impl EstadoApp {
             .iter()
             .filter_map(|p| p.caminho.clone())
             .collect()
+    }
+
+    /// Id livre para uma **Thread** nova desta UI.
+    fn novo_id_thread(&mut self) -> ThreadId {
+        loop {
+            self.contador_thread_local += 1;
+            let candidato = ThreadId(format!(
+                "{}-{}",
+                self.prefixo_thread, self.contador_thread_local
+            ));
+            if !self.threads.contains_key(&candidato) {
+                return candidato;
+            }
+        }
+    }
+
+    /// Comando que traz uma sessão feita fora do AGI como **Thread** nova na `pasta`; a
+    /// Thread aparece quando o daemon publicar os eventos dela (casca.44).
+    pub(crate) fn comando_importar(
+        &mut self,
+        pasta: PathBuf,
+        agente: agi_protocolo::Agente,
+        sessao: String,
+        pedido: String,
+        resposta: Option<String>,
+        inicio_unix_s: Option<u64>,
+    ) -> Comando {
+        Comando::ImportarThread {
+            comando: self.proximo_comando_id(),
+            thread: self.novo_id_thread(),
+            destino: agi_protocolo::Destino {
+                pasta: Some(pasta),
+                agente: Some(agente),
+                ..agi_protocolo::Destino::default()
+            },
+            sessao,
+            pedido,
+            resposta,
+            inicio_unix_s,
+        }
     }
 
     fn proximo_comando_id(&mut self) -> ComandoId {

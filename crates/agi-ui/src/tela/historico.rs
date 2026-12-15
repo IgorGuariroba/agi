@@ -13,6 +13,19 @@ pub(super) enum Origem {
     Codex,
 }
 
+/// Uma sessão que dá para trazer como **Thread**: tem id e uma mensagem do usuário.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Sessao {
+    pub id: String,
+    pub origem: Origem,
+    pub pasta: PathBuf,
+    /// Primeira mensagem do usuário.
+    pub pedido: String,
+    /// Última resposta do Agente.
+    pub resposta: Option<String>,
+    pub quando: SystemTime,
+}
+
 /// Uma linha da revisão: um repositório (pelo remoto git) ou uma pasta sem remoto.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Achado {
@@ -20,7 +33,10 @@ pub(super) struct Achado {
     pub remoto: Option<String>,
     /// Pasta mais recente do grupo: é ela que vira o Projeto.
     pub pasta: PathBuf,
+    /// Todas as sessões no histórico, importáveis ou não.
     pub sessoes: usize,
+    /// As que viram Threads, da mais antiga para a mais recente.
+    pub importaveis: Vec<Sessao>,
     pub origens: Vec<Origem>,
     pub ultima: SystemTime,
 }
@@ -31,18 +47,16 @@ pub(super) struct Achado {
 pub(super) fn achar(home: &Path) -> Vec<Achado> {
     let mut sessoes = Vec::new();
     for arquivo in jsonl(&home.join(".claude/projects"), 1) {
-        if let Some(pasta) = cwd(&arquivo, |v| v.get("cwd")) {
-            sessoes.push((pasta, Origem::Claude, modificado(&arquivo)));
-        }
+        sessoes.extend(ler(&arquivo, Origem::Claude));
     }
     for arquivo in jsonl(&home.join(".codex/sessions"), 3) {
-        if let Some(pasta) = cwd(&arquivo, cwd_do_codex) {
-            sessoes.push((pasta, Origem::Codex, modificado(&arquivo)));
-        }
+        sessoes.extend(ler(&arquivo, Origem::Codex));
     }
+    sessoes.sort_by_key(|(s, _)| s.quando);
     let mut grupos: BTreeMap<(Option<String>, Option<PathBuf>), Achado> = BTreeMap::new();
     let mut remotos: BTreeMap<PathBuf, Option<String>> = BTreeMap::new();
-    for (pasta, origem, quando) in sessoes {
+    for (sessao, importavel) in sessoes {
+        let pasta = sessao.pasta.clone();
         if !pasta.is_dir() {
             continue;
         }
@@ -58,17 +72,21 @@ pub(super) fn achar(home: &Path) -> Vec<Achado> {
             remoto,
             pasta: pasta.clone(),
             sessoes: 0,
+            importaveis: Vec::new(),
             origens: Vec::new(),
             ultima: SystemTime::UNIX_EPOCH,
         });
         grupo.sessoes += 1;
-        if !grupo.origens.contains(&origem) {
-            grupo.origens.push(origem);
+        if !grupo.origens.contains(&sessao.origem) {
+            grupo.origens.push(sessao.origem);
             grupo.origens.sort();
         }
-        if quando >= grupo.ultima {
-            grupo.ultima = quando;
+        if sessao.quando >= grupo.ultima {
+            grupo.ultima = sessao.quando;
             grupo.pasta = pasta;
+        }
+        if importavel {
+            grupo.importaveis.push(sessao);
         }
     }
     let mut lista: Vec<Achado> = grupos.into_values().collect();
@@ -81,12 +99,127 @@ pub(super) fn achar(home: &Path) -> Vec<Achado> {
     lista
 }
 
-/// No Codex, o `cwd` fica no `payload` da linha `session_meta`.
-fn cwd_do_codex(v: &serde_json::Value) -> Option<&serde_json::Value> {
-    if v.get("type")?.as_str()? != "session_meta" {
-        return None;
+/// Lê uma sessão. Sem `cwd` não há pasta e a sessão some; sem id ou sem mensagem do
+/// usuário ela conta na pasta, mas não vira Thread.
+fn ler(arquivo: &Path, origem: Origem) -> Option<(Sessao, bool)> {
+    let leitor = BufReader::new(std::fs::File::open(arquivo).ok()?);
+    let (mut pasta, mut id, mut pedido, mut resposta) = (None, None, None, None);
+    for linha in leitor.lines().map_while(Result::ok) {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(&linha) else {
+            continue;
+        };
+        let lido = match origem {
+            Origem::Claude => linha_do_claude(&v),
+            Origem::Codex => linha_do_codex(&v),
+        };
+        pasta = pasta.or(lido.pasta);
+        id = id.or(lido.id);
+        if pedido.is_none() {
+            pedido = lido.pedido;
+        }
+        if lido.resposta.is_some() {
+            resposta = lido.resposta;
+        }
     }
-    v.get("payload")?.get("cwd")
+    let pasta = PathBuf::from(pasta.filter(|p: &String| !p.is_empty())?);
+    let importavel = id.is_some() && pedido.is_some();
+    Some((
+        Sessao {
+            id: id.unwrap_or_default(),
+            origem,
+            pasta,
+            pedido: pedido.unwrap_or_default(),
+            resposta,
+            quando: modificado(arquivo),
+        },
+        importavel,
+    ))
+}
+
+/// O que uma linha do histórico diz sobre a sessão.
+#[derive(Default)]
+struct Linha {
+    pasta: Option<String>,
+    id: Option<String>,
+    pedido: Option<String>,
+    resposta: Option<String>,
+}
+
+fn texto(v: Option<&serde_json::Value>) -> Option<String> {
+    v?.as_str().map(str::to_owned)
+}
+
+/// Junta os blocos de texto de um `content` (texto puro ou lista de blocos).
+fn conteudo(v: Option<&serde_json::Value>, tipos: &[&str]) -> Option<String> {
+    let v = v?;
+    if let Some(t) = v.as_str() {
+        return Some(t.to_owned());
+    }
+    let partes: Vec<&str> = v
+        .as_array()?
+        .iter()
+        .filter(|b| {
+            b.get("type")
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(|t| tipos.contains(&t))
+        })
+        .filter_map(|b| b.get("text")?.as_str())
+        .collect();
+    (!partes.is_empty()).then(|| partes.join("\n"))
+}
+
+/// Mensagem escrita pelo usuário: sem marcação do próprio CLI (`<command-name>`,
+/// `<environment_context>`, instruções do `AGENTS.md`).
+fn do_usuario(t: Option<String>) -> Option<String> {
+    let t = t?.trim().to_owned();
+    (!t.is_empty() && !t.starts_with('<') && !t.starts_with("# AGENTS.md")).then_some(t)
+}
+
+fn linha_do_claude(v: &serde_json::Value) -> Linha {
+    let mut l = Linha {
+        pasta: texto(v.get("cwd")),
+        id: texto(v.get("sessionId")),
+        ..Linha::default()
+    };
+    let mensagem = v.get("message").and_then(|m| m.get("content"));
+    match v.get("type").and_then(serde_json::Value::as_str) {
+        Some("user") if v.get("isMeta") != Some(&serde_json::Value::Bool(true)) => {
+            l.pedido = do_usuario(conteudo(mensagem, &["text"]));
+        }
+        Some("assistant") => l.resposta = conteudo(mensagem, &["text"]),
+        _ => {}
+    }
+    l
+}
+
+fn tipo(o: &serde_json::Value) -> Option<&str> {
+    o.get("type").and_then(serde_json::Value::as_str)
+}
+
+fn linha_do_codex(v: &serde_json::Value) -> Linha {
+    let mut l = Linha::default();
+    let Some(p) = v.get("payload") else {
+        return l;
+    };
+    match (tipo(v), tipo(p)) {
+        (Some("session_meta"), _) => {
+            l.pasta = texto(p.get("cwd"));
+            l.id = texto(p.get("id"));
+        }
+        (Some("event_msg"), Some("user_message")) => l.pedido = do_usuario(texto(p.get("message"))),
+        (Some("event_msg"), Some("agent_message")) => l.resposta = texto(p.get("message")),
+        (Some("response_item"), Some("message")) => {
+            match p.get("role").and_then(serde_json::Value::as_str) {
+                Some("user") => {
+                    l.pedido = do_usuario(conteudo(p.get("content"), &["input_text"]));
+                }
+                Some("assistant") => l.resposta = conteudo(p.get("content"), &["output_text"]),
+                _ => {}
+            }
+        }
+        _ => {}
+    }
+    l
 }
 
 /// Arquivos `.jsonl` até `fundo` níveis abaixo de `raiz`.
@@ -106,23 +239,6 @@ fn jsonl(raiz: &Path, fundo: usize) -> Vec<PathBuf> {
         }
     }
     saida
-}
-
-/// A pasta de trabalho da sessão: o primeiro `cwd` das primeiras linhas do arquivo.
-fn cwd(
-    arquivo: &Path,
-    campo: fn(&serde_json::Value) -> Option<&serde_json::Value>,
-) -> Option<PathBuf> {
-    let leitor = BufReader::new(std::fs::File::open(arquivo).ok()?);
-    leitor
-        .lines()
-        .take(50)
-        .map_while(Result::ok)
-        .find_map(|linha| {
-            let valor: serde_json::Value = serde_json::from_str(&linha).ok()?;
-            let texto = campo(&valor)?.as_str()?;
-            (!texto.is_empty()).then(|| PathBuf::from(texto))
-        })
 }
 
 fn modificado(arquivo: &Path) -> SystemTime {
@@ -209,13 +325,21 @@ mod testes {
         let claude = home.join(".claude/projects/x");
         std::fs::create_dir_all(&claude).unwrap();
         for (i, nome) in ["alfa", "gama", "sumiu"].iter().enumerate() {
-            let linha = serde_json::json!({"type": "user", "cwd": proj.join(nome)});
-            std::fs::write(claude.join(format!("{i}.jsonl")), format!("{linha}\n")).unwrap();
+            let linhas = [
+                serde_json::json!({"type": "user", "cwd": proj.join(nome), "sessionId": format!("c{i}"),
+                    "message": {"role": "user", "content": "<command-name>/clear</command-name>"}}),
+                serde_json::json!({"type": "user", "cwd": proj.join(nome), "sessionId": format!("c{i}"),
+                    "message": {"role": "user", "content": [{"type": "text", "text": "faça X"}]}}),
+                serde_json::json!({"type": "assistant", "sessionId": format!("c{i}"),
+                    "message": {"content": [{"type": "text", "text": "feito"}]}}),
+            ];
+            let texto: String = linhas.iter().map(|l| l.to_string() + "\n").collect();
+            std::fs::write(claude.join(format!("{i}.jsonl")), texto).unwrap();
         }
         let codex = home.join(".codex/sessions/2026/12/13");
         std::fs::create_dir_all(&codex).unwrap();
-        let meta =
-            serde_json::json!({"type": "session_meta", "payload": {"cwd": proj.join("alfa")}});
+        // Só metadados: conta na pasta, mas não vira Thread.
+        let meta = serde_json::json!({"type": "session_meta", "payload": {"id": "x1", "cwd": proj.join("alfa")}});
         std::fs::write(codex.join("rollout-1.jsonl"), format!("{meta}\n")).unwrap();
 
         let achados = achar(&home);
@@ -223,8 +347,34 @@ mod testes {
         assert_eq!(achados[0].remoto.as_deref(), Some("exemplo/alfa"));
         assert_eq!(achados[0].sessoes, 2);
         assert_eq!(achados[0].origens, [Origem::Claude, Origem::Codex]);
+        let importadas: Vec<_> = achados[0]
+            .importaveis
+            .iter()
+            .map(|s| (s.id.as_str(), s.pedido.as_str(), s.resposta.as_deref()))
+            .collect();
+        assert_eq!(importadas, [("c0", "faça X", Some("feito"))]);
         assert_eq!(achados[1].remoto, None);
         assert_eq!(achados[1].pasta, proj.join("gama"));
+    }
+
+    #[test]
+    fn codex_traz_id_primeira_mensagem_e_ultima_resposta() {
+        let raiz = tempfile::tempdir().unwrap();
+        let arquivo = raiz.path().join("rollout.jsonl");
+        let linhas = [
+            serde_json::json!({"type": "session_meta", "payload": {"id": "s9", "cwd": raiz.path()}}),
+            serde_json::json!({"type": "response_item", "payload": {"type": "message", "role": "user",
+                "content": [{"type": "input_text", "text": "<environment_context>x</environment_context>"}]}}),
+            serde_json::json!({"type": "event_msg", "payload": {"type": "user_message", "message": "oi"}}),
+            serde_json::json!({"type": "event_msg", "payload": {"type": "agent_message", "message": "um"}}),
+            serde_json::json!({"type": "event_msg", "payload": {"type": "agent_message", "message": "dois"}}),
+        ];
+        let texto: String = linhas.iter().map(|l| l.to_string() + "\n").collect();
+        std::fs::write(&arquivo, texto).unwrap();
+        let (sessao, importavel) = ler(&arquivo, Origem::Codex).unwrap();
+        assert!(importavel);
+        assert_eq!((sessao.id.as_str(), sessao.pedido.as_str()), ("s9", "oi"));
+        assert_eq!(sessao.resposta.as_deref(), Some("dois"));
     }
 
     #[test]

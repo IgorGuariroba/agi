@@ -444,20 +444,54 @@ impl<T: TransporteDaemon> AppUi<T> {
                 self.concluir_inicio();
             }
             Some(primeira::Acao::Provedores) => self.configuracoes.abrir_provedores(),
-            Some(primeira::Acao::Importar(pastas)) => {
-                // A mais recente abre por último, numa Thread nova (casca.44).
-                let mut pastas = pastas.into_iter();
-                let primeira = pastas.next();
-                for pasta in pastas {
-                    self.estado.incluir_pasta(pasta);
-                }
-                if let Some(pasta) = primeira {
-                    self.estado.abrir_projeto(pasta);
-                }
-                self.concluir_inicio();
-            }
+            Some(primeira::Acao::Importar(achados)) => self.importar_projetos(&achados),
             None => {}
         }
+    }
+
+    /// "Importar N Projetos e começar" (casca.44): cada pasta vira um Projeto e cada sessão
+    /// com mensagem vira uma Thread pelo daemon; o app abre o Projeto mais recente.
+    fn importar_projetos(&mut self, achados: &[historico::Achado]) {
+        let mut importadas = 0_usize;
+        for achado in achados {
+            self.estado.incluir_pasta(achado.pasta.clone());
+            for sessao in &achado.importaveis {
+                let agente = match sessao.origem {
+                    historico::Origem::Claude => agi_protocolo::Agente::Claude,
+                    historico::Origem::Codex => agi_protocolo::Agente::Codex,
+                };
+                let inicio = sessao
+                    .quando
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .ok()
+                    .map(|d| d.as_secs());
+                let comando = self.estado.comando_importar(
+                    sessao.pasta.clone(),
+                    agente,
+                    sessao.id.clone(),
+                    sessao.pedido.clone(),
+                    sessao.resposta.clone(),
+                    inicio,
+                );
+                match self.transporte.enviar(comando) {
+                    Ok(()) => importadas += 1,
+                    Err(e) => self
+                        .estado
+                        .registrar_aviso(format!("Uma Thread não foi importada: {e}")),
+                }
+            }
+        }
+        if let Some(achado) = achados.first() {
+            self.estado.abrir_projeto(achado.pasta.clone());
+        }
+        if importadas > 0 {
+            self.estado.registrar_aviso(if importadas == 1 {
+                "1 Thread importada".to_owned()
+            } else {
+                format!("{importadas} Threads importadas")
+            });
+        }
+        self.concluir_inicio();
     }
 
     /// Sai da primeira tela e guarda a escolha para os próximos inícios.

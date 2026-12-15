@@ -96,8 +96,8 @@ pub(super) enum Acao {
     Iniciar,
     /// "Entrar" ou "Configurar" de um Agente ativado: Configurações > Provedores.
     Provedores,
-    /// "Importar N Projetos e começar": as pastas marcadas, da mais recente à mais antiga.
-    Importar(Vec<PathBuf>),
+    /// "Importar N Projetos e começar": os achados marcados, do mais recente ao mais antigo.
+    Importar(Vec<super::historico::Achado>),
 }
 
 #[derive(Debug, Default)]

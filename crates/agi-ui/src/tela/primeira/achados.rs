@@ -243,7 +243,7 @@ pub(super) fn faixa(
         busca
             .marcados
             .iter()
-            .filter_map(|&i| achados.get(i).map(|a| a.pasta.clone()))
+            .filter_map(|&i| achados.get(i).cloned())
             .collect(),
     ))
 }

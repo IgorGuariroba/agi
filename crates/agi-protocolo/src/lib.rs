@@ -445,6 +445,24 @@ pub enum Comando {
         #[serde(default)]
         depois_de: u64,
     },
+    /// Traz para o AGI uma sessão de um **Agente** feita fora dele (histórico do Claude
+    /// Code ou do Codex). Vira uma **Thread** nova e concluída na pasta do `destino`; o
+    /// próximo pedido nela retoma a mesma sessão do CLI. Recusado se a Thread já existir.
+    ImportarThread {
+        comando: ComandoId,
+        thread: ThreadId,
+        /// Pasta e **Agente** da sessão; os dois são obrigatórios.
+        destino: Destino,
+        /// Id da sessão no CLI (`--resume` do Claude, `thread/resume` do Codex).
+        sessao: String,
+        /// Primeira mensagem do usuário na sessão.
+        pedido: String,
+        /// Última resposta do Agente, se houver.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        resposta: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        inicio_unix_s: Option<u64>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

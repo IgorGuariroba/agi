@@ -175,6 +175,32 @@ async fn tratar(
         Comando::RegistrarEdicaoHarness { comando, registro } => {
             tratar_registrar_harness(escrita, publicador, comando, &registro).await?;
         }
+        Comando::ImportarThread {
+            comando,
+            thread,
+            destino,
+            sessao,
+            pedido,
+            resposta,
+            inicio_unix_s,
+        } => {
+            let importacao = Importacao {
+                thread: thread.clone(),
+                destino,
+                sessao,
+                pedido,
+                resposta,
+                inicio_unix_s,
+            };
+            if let Err(motivo) = importar(publicador, importacao).await {
+                let recusa = agi_protocolo::PedidoRecusado {
+                    recusado: comando,
+                    thread,
+                    motivo,
+                };
+                enviar_mensagem(escrita, &recusa).await?;
+            }
+        }
         Comando::ListarEdicoesHarness {
             comando,
             problema_id,
@@ -293,6 +319,57 @@ async fn tratar_pedido(
         motivo,
     };
     enviar_mensagem(escrita, &resposta).await
+}
+
+/// Sessão de um Agente feita fora do AGI, a importar como Thread.
+struct Importacao {
+    thread: agi_protocolo::ThreadId,
+    destino: agi_protocolo::Destino,
+    sessao: String,
+    pedido: String,
+    resposta: Option<String>,
+    inicio_unix_s: Option<u64>,
+}
+
+/// Grava a Thread importada como um **Turno** concluído na pasta e no Agente da sessão;
+/// o próximo pedido nela retoma a sessão do CLI. Devolve o motivo da recusa.
+async fn importar(publicador: &Publicador, i: Importacao) -> Result<(), String> {
+    use agi_protocolo::{Agente, CorpoEvento};
+    let provedor = match i.destino.agente {
+        Some(Agente::Claude) => "claude",
+        Some(Agente::Codex) => "codex",
+        None => return Err("A importação precisa do Agente da sessão.".into()),
+    };
+    let pasta_ok = match &i.destino.pasta {
+        Some(p) if p.is_absolute() => tokio::fs::metadata(p).await.is_ok_and(|m| m.is_dir()),
+        _ => false,
+    };
+    if !pasta_ok {
+        return Err("Pasta do Projeto indisponível".into());
+    }
+    if i.sessao.trim().is_empty() || i.pedido.trim().is_empty() {
+        return Err("Sessão sem id ou sem mensagem para importar.".into());
+    }
+    let mut corpos = vec![CorpoEvento::TurnoNoProjeto {
+        esforco: None,
+        inicio_unix_s: i.inicio_unix_s,
+        modelo: None,
+        destino: i.destino,
+        pedido: i.pedido,
+    }];
+    if let Some(texto) = i.resposta.filter(|t| !t.trim().is_empty()) {
+        corpos.push(CorpoEvento::TextoParcial { texto });
+    }
+    corpos.push(CorpoEvento::TurnoConcluido);
+    publicador
+        .importar_thread(
+            i.thread,
+            crate::diario::ProvedorId(provedor.into()),
+            crate::diario::SessaoCliId(i.sessao),
+            corpos,
+        )
+        .await
+        .map_err(|e| format!("A Thread não foi importada: {e}"))
 }
 
 async fn tratar_registrar_harness(

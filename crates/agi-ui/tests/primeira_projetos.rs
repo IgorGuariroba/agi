@@ -80,8 +80,10 @@ fn historico(raiz: &Path) -> Resultado {
     .enumerate()
     {
         let cwd = raiz.join("projetos").join(nome);
+        // Como na régua: as sessões do Claude têm mensagem; as do Codex, só metadados.
         let linha = if onde == &claude {
-            serde_json::json!({"type": "user", "cwd": cwd})
+            serde_json::json!({"type": "user", "cwd": cwd, "sessionId": format!("s{i}"),
+                "message": {"role": "user", "content": format!("olá {nome}")}})
         } else {
             serde_json::json!({"type": "session_meta", "payload": {"cwd": cwd}})
         };
@@ -181,7 +183,35 @@ fn encontrar_revisar_marcar_e_importar_os_projetos() {
     h.get_by_label("Importar 2 Projetos e começar").click();
     h.run();
 
-    // casca.44: a primeira tela some e o app abre no Projeto mais recente.
+    // casca.44: cada sessão com mensagem vira uma Thread pelo daemon, com aviso.
+    let importadas: Vec<(String, String, String)> = h
+        .state()
+        .transporte()
+        .comandos_enviados()
+        .iter()
+        .filter_map(|c| match c {
+            agi_protocolo::Comando::ImportarThread {
+                destino,
+                sessao,
+                pedido,
+                ..
+            } => Some((
+                destino.pasta.as_ref()?.file_name()?.to_str()?.to_owned(),
+                sessao.clone(),
+                pedido.clone(),
+            )),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        importadas,
+        [
+            ("alfa".to_owned(), "s2".to_owned(), "olá alfa".to_owned()),
+            ("gama".to_owned(), "s0".to_owned(), "olá gama".to_owned()),
+        ]
+    );
+    assert!(h.query_by_label("2 Threads importadas").is_some());
+    // A primeira tela some e o app abre no Projeto mais recente.
     assert!(h.query_by_label("Revisar os 3").is_none());
     assert!(h.query_by_label("Ocultar").is_none());
     assert!(

@@ -1328,3 +1328,86 @@ async fn socket_transporta_anexo_sem_publicar_conteudo_no_historico() {
     ui.fechar().await;
     daemon.derrubar().await;
 }
+
+#[tokio::test]
+async fn thread_importada_vira_turno_concluido_e_o_proximo_pedido_retoma_a_sessao() {
+    let dir = DirTemp::novo();
+    let projeto = dir.caminho("proj");
+    std::fs::create_dir(&projeto).expect("cria projeto");
+    let log_chamadas = dir.caminho("chamadas.jsonl");
+    let script = criar_cli_falso(
+        &dir,
+        "claude-importada",
+        &format!(
+            r#"
+import json, sys
+sys.stdin.readline()
+sys.stdin.readline()
+with open({log:?}, "a") as f:
+    f.write(json.dumps({{"argv": sys.argv[1:]}}) + "\n")
+print(json.dumps({{"type": "system", "subtype": "init", "session_id": "ses-importada"}}), flush=True)
+print(json.dumps({{"type": "result", "subtype": "success", "is_error": False}}), flush=True)
+"#,
+            log = log_chamadas.to_string_lossy(),
+        ),
+    );
+    let daemon = DaemonTeste::subir(
+        Diario::em_memoria().expect("diário"),
+        Arc::new(Claude::padrao().com_binario(script)),
+        projeto.clone(),
+    );
+    let destino = agi_protocolo::Destino {
+        permissao: agi_protocolo::Permissao::Padrao,
+        pasta: Some(projeto.clone()),
+        agente: Some(agi_protocolo::Agente::Claude),
+    };
+    let mut ui = daemon.conectar().await;
+    ui.assinar(0).await;
+    ui.enviar(&Comando::ImportarThread {
+        comando: ComandoId("i1".into()),
+        thread: ThreadId("t1".into()),
+        destino: destino.clone(),
+        sessao: "ses-importada".into(),
+        pedido: "olá".into(),
+        resposta: Some("oi".into()),
+        inicio_unix_s: Some(1),
+    })
+    .await;
+    assert!(matches!(
+        ui.receber().await.corpo,
+        CorpoEvento::TurnoNoProjeto { pedido, .. } if pedido == "olá"
+    ));
+    assert_eq!(
+        ui.receber().await.corpo,
+        CorpoEvento::TextoParcial { texto: "oi".into() }
+    );
+    assert_eq!(ui.receber().await.corpo, CorpoEvento::TurnoConcluido);
+
+    ui.enviar(&Comando::EnviarNoProjeto {
+        comando: ComandoId("c2".into()),
+        thread: ThreadId("t1".into()),
+        texto: "continuar".into(),
+        modelo: None,
+        esforco: None,
+        destino,
+    })
+    .await;
+    assert!(matches!(
+        ui.receber().await.corpo,
+        CorpoEvento::TurnoNoProjeto { pedido, .. } if pedido == "continuar"
+    ));
+    assert_eq!(ui.receber().await.corpo, CorpoEvento::TurnoConcluido);
+    let chamadas = ler_linhas_json(&log_chamadas);
+    let argv: Vec<&str> = chamadas[0]["argv"]
+        .as_array()
+        .expect("argv")
+        .iter()
+        .map(|v| v.as_str().expect("str"))
+        .collect();
+    assert!(
+        argv.windows(2).any(|w| w == ["--resume", "ses-importada"]),
+        "{argv:?}"
+    );
+    ui.fechar().await;
+    daemon.derrubar().await;
+}
