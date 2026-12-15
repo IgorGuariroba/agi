@@ -481,7 +481,7 @@ impl<T: TransporteDaemon> AppUi<T> {
                     Ok(()) => {
                         importadas += 1;
                         self.estado
-                            .registrar_importada(thread, achado.pasta.clone());
+                            .registrar_importada(&thread, achado.pasta.clone());
                     }
                     Err(e) => self
                         .estado
@@ -489,8 +489,11 @@ impl<T: TransporteDaemon> AppUi<T> {
                 }
             }
         }
+        // Abre o Projeto mais recente sem filtrar a barra lateral: as Threads importadas
+        // continuam todas em Concluídas (casca.44).
         if let Some(achado) = achados.first() {
-            self.estado.abrir_projeto(achado.pasta.clone());
+            let projeto = self.estado.incluir_pasta(achado.pasta.clone());
+            self.estado.criar_thread_local(Some(projeto));
         }
         if importadas > 0 {
             self.toast_importacao = Some(if importadas == 1 {
@@ -1097,21 +1100,44 @@ impl<T: TransporteDaemon> AppUi<T> {
                             .text_styles
                             .insert(egui::TextStyle::Body, egui::FontId::monospace(14.));
                         ui.add_space(8.);
-                        barra_lateral::desenhar_selo_projeto(ui, &projeto_curto, 14.0, false);
-                        ui.weak(&projeto_curto);
-                        ui.add_space(5.);
                         if novo {
-                            // Migalhas de uma thread nova (casca.44): "alfa" e o botão de nova conversa.
-                            let rotulo = format!("Nova conversa em {projeto_curto}");
-                            let texto = egui::RichText::new(rotulo)
-                                .size(14.)
-                                .strong()
-                                .color(egui::Color32::from_rgb(161, 161, 161));
-                            if ui.add(egui::Button::new(texto).frame(false)).clicked() {
+                            // Migalhas de uma thread nova (casca.44): selo e "alfa" formam o botão
+                            // de nova conversa, medido em x=276, y=19 (14px/500, #a1a1a1).
+                            ui.add_space(8.);
+                            let grupo = ui.horizontal(|ui| {
+                                barra_lateral::desenhar_selo_projeto(
+                                    ui,
+                                    &projeto_curto,
+                                    14.0,
+                                    false,
+                                );
+                                ui.add(egui::Label::new(
+                                    egui::RichText::new(&projeto_curto)
+                                        .size(14.)
+                                        .strong()
+                                        .color(egui::Color32::from_rgb(161, 161, 161)),
+                                ));
+                            });
+                            // Caixa de 14px centralizada na barra de 52px: y=19, como na régua.
+                            let linha = grupo.response.rect;
+                            let caixa = egui::Rect::from_center_size(
+                                linha.center(),
+                                egui::vec2(linha.width(), 14.),
+                            );
+                            let resp = ui.interact(
+                                caixa,
+                                ui.id().with("nova_conversa_projeto"),
+                                egui::Sense::click(),
+                            );
+                            visual::rotulo(&resp, &format!("Nova conversa em {projeto_curto}"));
+                            if resp.clicked() {
                                 self.estado.criar_thread_local(Some(projeto));
                                 self.foco_pendente = Some(FocoPendente::Compositor);
                             }
                         } else {
+                            barra_lateral::desenhar_selo_projeto(ui, &projeto_curto, 14.0, false);
+                            ui.weak(&projeto_curto);
+                            ui.add_space(5.);
                             ui.weak("/");
                             ui.add_space(5.);
                             let largura = (ui.available_width() - 274.).max(40.);

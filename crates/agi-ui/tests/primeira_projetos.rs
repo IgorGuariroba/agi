@@ -126,13 +126,19 @@ fn desabilitado(h: &Harness<'static, AppUi<TransporteMemoria>>, rotulo: &str) ->
     h.get_by_label(rotulo).accesskit_node().is_disabled()
 }
 
-/// casca.44: início no Projeto importado, grupo Importadas e toast de 360x46 dispensável.
+/// casca.44: início no Projeto importado, grupo Concluídas com as 2 Threads e toast de 360x46
+/// dispensável.
 fn conferir_inicio_e_toast(h: &mut Harness<'static, AppUi<TransporteMemoria>>) {
     // Migalhas e início: botão de nova conversa no Projeto, linha sem Projeto e o grupo
-    // Importadas com as 2 Threads reais.
-    assert!(h.query_by_label("Nova conversa em alfa").is_some());
+    // Concluídas com as 2 Threads importadas (o daemon as grava com um Turno concluído).
+    let nova = h.get_by_label("Nova conversa em alfa").rect();
+    assert!(
+        (nova.min.x - 276.).abs() <= 2. && (nova.min.y - 19.).abs() <= 2.,
+        "Nova conversa em alfa em {nova:?}"
+    );
     assert!(h.query_by_label("ou comece sem um Projeto").is_some());
-    assert!(h.query_by_label("Importadas (2)").is_some());
+    assert!(h.query_by_label("Concluídas (2)").is_some());
+    assert!(h.query_by_label("Importadas (2)").is_none());
     // Toast de 360x46 no canto superior direito, com botão de dispensar.
     let toast = h.get_by_label("Notificação: 2 conversas importadas").rect();
     assert!(
@@ -149,7 +155,36 @@ fn conferir_inicio_e_toast(h: &mut Harness<'static, AppUi<TransporteMemoria>>) {
         h.query_by_label("Notificação: 2 conversas importadas")
             .is_none()
     );
-    assert!(h.query_by_label("Importadas (2)").is_some());
+    assert!(h.query_by_label("Concluídas (2)").is_some());
+}
+
+/// Reabrir a tela a partir de barra.json: quando o daemon reenvia os Turnos concluídos das
+/// Threads salvas, elas voltam a Concluídas (2), sem grupo Importadas.
+fn reabrir_com_concluidas(raiz: &Path, salvo: &str) -> Resultado {
+    let dados: serde_json::Value = serde_json::from_str(salvo)?;
+    let concluidas: Vec<String> = dados["concluidas"]
+        .as_array()
+        .ok_or("concluidas ausente")?
+        .iter()
+        .map(|v| v.as_str().map(str::to_owned).ok_or("id inválido"))
+        .collect::<Result<_, _>>()?;
+    assert_eq!(concluidas.len(), 2, "{salvo}");
+    let mut reaberta = harness(raiz);
+    reaberta.run();
+    for (i, id) in concluidas.iter().enumerate() {
+        reaberta
+            .state_mut()
+            .estado_mut()
+            .aplicar_evento(agi_protocolo::Evento {
+                seq: agi_protocolo::Sequencia(i as u64 + 1),
+                thread: agi_protocolo::ThreadId(id.clone()),
+                corpo: agi_protocolo::CorpoEvento::TurnoConcluido,
+            });
+    }
+    reaberta.run();
+    assert!(reaberta.query_by_label("Concluídas (2)").is_some());
+    assert!(reaberta.query_by_label("Importadas (2)").is_none());
+    Ok(())
 }
 
 #[test]
@@ -251,6 +286,7 @@ fn encontrar_revisar_marcar_e_importar_os_projetos() {
         let caminho = serde_json::to_string(&projetos.join(nome)).unwrap();
         assert_eq!(salvo.contains(&caminho), importado, "{nome} em {salvo}");
     }
+    reabrir_com_concluidas(raiz.path(), &salvo).unwrap();
 }
 
 #[test]
