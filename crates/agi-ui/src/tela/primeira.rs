@@ -38,6 +38,11 @@ const SEGMENTO_FUTURO: Color32 = Color32::from_gray(20);
 const PASSO_APAGADO: Color32 = Color32::from_gray(111);
 const NUMERO_APAGADO: Color32 = Color32::from_gray(72);
 const SELO_APAGADO: Color32 = Color32::from_gray(9);
+/// Campo do código: fundo branco a 3,5% e borda branca a 11% sobre o preto.
+const CAMPO_FUNDO: Color32 = Color32::from_gray(9);
+const CAMPO_BORDA: Color32 = Color32::from_gray(28);
+/// Largura do formulário do código (campo + "Concluir").
+const FORMULARIO_CODIGO: f32 = 448.;
 /// Mensagem de erro do passo de login.
 const ERRO: Color32 = Color32::from_rgb(0xfb, 0x41, 0x4a);
 /// Opacidade dos botões desabilitados na régua.
@@ -112,6 +117,8 @@ struct Passo {
     terminal: Option<login_agente::TerminalLogin>,
     /// O terminal acabou de abrir e recebe o foco no próximo quadro.
     focar_terminal: bool,
+    /// Código colado no passo 3 (Antigravity).
+    codigo: String,
 }
 
 impl PrimeiraTela {
@@ -138,6 +145,8 @@ struct Agente {
     outras: &'static [(&'static str, Metodo)],
     /// O login devolve um código para colar no passo 3 ("Colar o código").
     codigo: bool,
+    /// Tipo de conta mostrado depois de "Pronto" ("· Conta Google").
+    conta: Option<&'static str>,
 }
 
 /// Outra forma de entrar na conta do Agente.
@@ -163,6 +172,7 @@ fn principais() -> [Agente; 3] {
                 ("Usar um terminal", Metodo::Terminal),
             ],
             codigo: false,
+            conta: None,
         },
         Agente {
             nome: "Codex",
@@ -173,6 +183,7 @@ fn principais() -> [Agente; 3] {
             status: &["login", "status"],
             outras: &[("Usar um terminal", Metodo::Terminal)],
             codigo: false,
+            conta: None,
         },
         Agente {
             nome: "Antigravity",
@@ -184,6 +195,7 @@ fn principais() -> [Agente; 3] {
             status: &["login", "--status"],
             outras: &[],
             codigo: true,
+            conta: Some("Conta Google"),
         },
     ]
 }
@@ -636,7 +648,7 @@ impl PrimeiraTela {
                 TEXTO,
             );
             if pronto {
-                linha_pronta(ui, lista, linha);
+                linha_pronta(ui, lista, linha, agente.conta);
                 linha += LINHA_AGENTE;
                 continue;
             }
@@ -694,7 +706,16 @@ impl PrimeiraTela {
         i: usize,
         agente: &Agente,
     ) -> f32 {
-        progresso(ui, lista + 32., linha + 33.75, 2 + u8::from(agente.codigo));
+        let fase = self.login.as_ref().map(Login::fase);
+        // Com a página do Google aberta, o passo 3 ("Colar o código") é o atual.
+        let colando = agente.codigo && matches!(fase, Some(Fase::Aguardando { aberto: true, .. }));
+        progresso(
+            ui,
+            lista + 32.,
+            linha + 33.75,
+            2 + u8::from(agente.codigo),
+            2 + u8::from(colando),
+        );
         let nome = format!("Cancelar configuração: {}", agente.nome);
         let cancelar = botao(
             ui,
@@ -708,7 +729,6 @@ impl PrimeiraTela {
             false,
         );
         let versao = self.versoes.lock().map_or(None, |v| v[i].clone());
-        let fase = self.login.as_ref().map(Login::fase);
         let vista = Vista {
             fase: fase.as_ref(),
             login: if self.passo.metodo == Some(Metodo::Console) {
@@ -719,7 +739,7 @@ impl PrimeiraTela {
             parado: self.passo.parado,
             outras_abertas: self.passo.outras_abertas,
         };
-        let (acao, fim) = passos(
+        let (acao, mut fim) = passos(
             ui,
             lista + 32.,
             direita,
@@ -728,6 +748,17 @@ impl PrimeiraTela {
             versao.as_deref(),
             vista,
         );
+        if agente.codigo {
+            let campo = colando.then_some(&mut self.passo.codigo);
+            let (concluir, fim_codigo) = passo_do_codigo(ui, lista + 32., fim + 12., agente, campo);
+            fim = fim_codigo;
+            if concluir
+                && let Some(login) = &self.login
+                && login.enviar(self.passo.codigo.trim())
+            {
+                self.passo.codigo.clear();
+            }
+        }
         if cancelar.clicked() {
             self.proximo(i);
             self.reler(ui.ctx(), i);
@@ -1105,15 +1136,19 @@ fn grade(ui: &mut egui::Ui, lista: f32, direita: f32, topo: f32) -> f32 {
 }
 
 /// "Passo 2 de 2" e a barra de progresso de dois segmentos, centrados em `centro_y`.
-fn progresso(ui: &mut egui::Ui, x: f32, centro_y: f32, total: u8) {
-    let rotulo = format!("Passo 2 de {total}");
+fn progresso(ui: &mut egui::Ui, x: f32, centro_y: f32, total: u8, atual: u8) {
+    let rotulo = format!("Passo {atual} de {total}");
     let largura = texto_linha(ui, x, centro_y, &rotulo, fonte(12., false), FRACO, 19.5)
         .rect
         .width();
     let inicio = x + largura + 12.;
     // Feito, atual e, no Antigravity, o passo do código ainda por vir.
-    let cores = [SEGMENTO_FEITO, TEXTO, SEGMENTO_FUTURO];
-    for (i, cor) in (0_u8..).zip(cores.into_iter().take(usize::from(total))) {
+    for i in 0..total {
+        let cor = match (i + 1).cmp(&atual) {
+            std::cmp::Ordering::Less => SEGMENTO_FEITO,
+            std::cmp::Ordering::Equal => TEXTO,
+            std::cmp::Ordering::Greater => SEGMENTO_FUTURO,
+        };
         let esquerda = inicio + f32::from(i) * 18.;
         ui.painter().rect_filled(
             Rect::from_min_size(Pos2::new(esquerda, centro_y - 1.), vec2(16., 2.)),
@@ -1124,21 +1159,32 @@ fn progresso(ui: &mut egui::Ui, x: f32, centro_y: f32, total: u8) {
 }
 
 /// Subtítulo do Agente pronto: check e "Pronto" em verde.
-fn linha_pronta(ui: &mut egui::Ui, lista: f32, linha: f32) {
+fn linha_pronta(ui: &mut egui::Ui, lista: f32, linha: f32, conta: Option<&str>) {
     imagem(
         ui,
         Icone::Check.fonte_publica(),
         Rect::from_min_size(Pos2::new(lista + 32., linha + 26.75), Vec2::splat(14.)),
         CONCLUIDO,
     );
-    texto(
+    let pronto = texto_linha(
         ui,
         lista + 52.,
         linha + 33.75,
         "Pronto",
         fonte(12., false),
         CONCLUIDO,
+        caixa(12.),
     );
+    if let Some(conta) = conta {
+        texto(
+            ui,
+            pronto.rect.right() + 6.,
+            linha + 33.75,
+            &format!("· {conta}"),
+            fonte(12., false),
+            FRACO,
+        );
+    }
 }
 
 /// O que o usuário pediu no passo de login.
@@ -1228,11 +1274,13 @@ fn paragrafo(ui: &mut egui::Ui, canto: Pos2, largura: f32, conteudo: String) -> 
             },
         )
     };
-    // O retângulo tem o tamanho do texto: maior, o `put` centralizaria o rótulo.
     let tamanho = ui.fonts_mut(|f| f.layout_job(job.clone())).size();
-    ui.put(
-        Rect::from_min_size(canto, tamanho),
-        egui::Label::new(job).selectable(false).wrap(),
+    // Layout à esquerda: com o `put`, o layout centrado alinharia e justificaria cada linha.
+    ui.scope_builder(
+        egui::UiBuilder::new()
+            .max_rect(Rect::from_min_size(canto, vec2(largura, tamanho.y)))
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+        |ui| ui.add(egui::Label::new(job).selectable(false).wrap()),
     );
     tamanho.y
 }
@@ -1413,15 +1461,17 @@ fn passos(
     );
 
     let passo = topo + 36.;
-    let selo = Rect::from_min_size(Pos2::new(lista, passo), Vec2::splat(20.));
-    ui.painter().circle_filled(selo.center(), 10., TEXTO);
-    ui.painter().text(
-        selo.center(),
-        egui::Align2::CENTER_CENTER,
-        "2",
-        fonte(12., true),
-        FUNDO,
-    );
+    if agente.codigo && matches!(vista.fase, Some(Fase::Aguardando { aberto: true, .. })) {
+        // Página do Google aberta: o passo 2 está feito e a vez é do código.
+        imagem(
+            ui,
+            Icone::Check.fonte_publica(),
+            Rect::from_min_size(Pos2::new(lista + 3., passo + 3.), Vec2::splat(14.)),
+            CONCLUIDO,
+        );
+    } else {
+        selo_atual(ui, Pos2::new(lista, passo), "2");
+    }
     let largura = direita - texto_x;
     let Conteudo {
         titulo,
@@ -1465,34 +1515,121 @@ fn passos(
         });
         fim = fim.max(linha_acoes + 44.);
     }
-    if agente.codigo {
-        fim = passo_do_codigo(ui, lista, texto_x, fim + 12.);
-    }
     (acao, fim)
 }
 
-/// Passo 3 do Antigravity, apagado até o Google devolver o código. Devolve o fim.
-fn passo_do_codigo(ui: &mut egui::Ui, lista: f32, texto_x: f32, topo: f32) -> f32 {
-    let selo = Rect::from_min_size(Pos2::new(lista, topo), Vec2::splat(20.));
-    ui.painter()
-        .circle(selo.center(), 9.5, FUNDO, Stroke::new(1_f32, SELO_APAGADO));
+/// Selo branco com o número do passo atual.
+fn selo_atual(ui: &egui::Ui, canto: Pos2, numero: &str) {
+    let selo = Rect::from_min_size(canto, Vec2::splat(20.));
+    ui.painter().circle_filled(selo.center(), 10., TEXTO);
     ui.painter().text(
         selo.center(),
         egui::Align2::CENTER_CENTER,
-        "3",
-        fonte(12., false),
-        NUMERO_APAGADO,
+        numero,
+        fonte(12., true),
+        FUNDO,
     );
+}
+
+/// Passo 3 do Antigravity: apagado até a página do Google abrir; depois, o campo do código
+/// e "Concluir" (`campo` presente). Devolve se o código foi enviado e o fim do passo.
+fn passo_do_codigo(
+    ui: &mut egui::Ui,
+    lista: f32,
+    topo: f32,
+    agente: &Agente,
+    campo: Option<&mut String>,
+) -> (bool, f32) {
+    let texto_x = lista + 32.;
+    let Some(codigo) = campo else {
+        let selo = Rect::from_min_size(Pos2::new(lista, topo), Vec2::splat(20.));
+        ui.painter()
+            .circle(selo.center(), 9.5, FUNDO, Stroke::new(1_f32, SELO_APAGADO));
+        ui.painter().text(
+            selo.center(),
+            egui::Align2::CENTER_CENTER,
+            "3",
+            fonte(12., false),
+            NUMERO_APAGADO,
+        );
+        texto_linha(
+            ui,
+            texto_x,
+            topo + 10.,
+            "Colar o código",
+            fonte(14., false),
+            PASSO_APAGADO,
+            20.,
+        );
+        return (false, topo + 20.);
+    };
+    selo_atual(ui, Pos2::new(lista, topo), "3");
     texto_linha(
         ui,
         texto_x,
         topo + 10.,
         "Colar o código",
         fonte(14., false),
-        PASSO_APAGADO,
+        TEXTO,
         20.,
     );
-    topo + 20.
+    let explicacao = format!(
+        "{} mostra um código quando você terminar. Cole aqui.",
+        agente.login
+    );
+    let linha = topo
+        + 22.
+        + texto_linha(
+            ui,
+            texto_x,
+            topo + 32.,
+            &explicacao,
+            fonte(14., false),
+            FRACO,
+            20.,
+        )
+        .rect
+        .height()
+        + 8.;
+    // Formulário de 448 px: campo com moldura e "Concluir" primário de 28 px, 8 px à direita.
+    let direita = texto_x + FORMULARIO_CODIGO;
+    let largura_concluir = medir(ui, "Concluir", fonte(14., false)).x + 2. * 9. + 2.;
+    let moldura = Rect::from_min_max(
+        Pos2::new(texto_x, linha),
+        Pos2::new(direita - largura_concluir - 8., linha + 28.),
+    );
+    ui.painter()
+        .rect_filled(moldura, CornerRadius::same(8), CAMPO_FUNDO);
+    ui.painter().rect_stroke(
+        moldura,
+        CornerRadius::same(8),
+        Stroke::new(1_f32, CAMPO_BORDA),
+        egui::StrokeKind::Inside,
+    );
+    let rotulo = format!("Código de {}", agente.login);
+    let resposta = ui.put(
+        moldura.shrink(1.),
+        egui::TextEdit::singleline(codigo)
+            .frame(false)
+            .margin(vec2(9., 0.))
+            .vertical_align(egui::Align::Center)
+            .font(fonte(14., false))
+            .text_color(TEXTO)
+            .hint_text(egui::RichText::new(&rotulo).color(FRACO))
+            .desired_width(f32::INFINITY),
+    );
+    ui.ctx()
+        .accesskit_node_builder(resposta.id, |n| n.set_label(rotulo.as_str()));
+    let enter = resposta.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+    let preenchido = !codigo.trim().is_empty();
+    let concluir = ui
+        .add_enabled_ui(preenchido, |ui| {
+            botao(
+                ui, direita, linha, 28., 9., "Concluir", "Concluir", 14., true,
+            )
+        })
+        .inner;
+    (preenchido && (enter || concluir.clicked()), linha + 28.)
 }
 
 /// Bytes que uma tecla ou texto do egui envia ao terminal.

@@ -4,7 +4,7 @@
 //! com `xdg-open`; quando o processo termina com sucesso, o Agente está pronto.
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::{Arc, Mutex};
 
 use eframe::egui;
@@ -31,6 +31,8 @@ pub(super) enum Fase {
 pub(super) struct Login {
     fase: Arc<Mutex<Fase>>,
     filho: Arc<Mutex<Option<Child>>>,
+    /// Entrada do processo: o código colado no passo 3 (`agy login --no-browser`).
+    entrada: Arc<Mutex<Option<ChildStdin>>>,
     pasta: Option<PathBuf>,
 }
 
@@ -45,7 +47,9 @@ impl Login {
     ) -> Self {
         let fase = Arc::new(Mutex::new(Fase::Preparando));
         let filho = Arc::new(Mutex::new(None));
+        let entrada = Arc::new(Mutex::new(None));
         let (ctx, fase_t, filho_t) = (ctx.clone(), Arc::clone(&fase), Arc::clone(&filho));
+        let entrada_t = Arc::clone(&entrada);
         let pasta_t = pasta.clone();
         std::thread::spawn(move || {
             let definir = |nova: Fase| {
@@ -68,6 +72,9 @@ impl Login {
                 return;
             };
             let saida = processo.stdout.take();
+            if let Ok(mut e) = entrada_t.lock() {
+                *e = processo.stdin.take();
+            }
             if let Ok(mut f) = filho_t.lock() {
                 *f = Some(processo);
             }
@@ -86,7 +93,21 @@ impl Login {
                 .is_some_and(|s| s.success());
             definir(if sucesso { Fase::Pronto } else { Fase::Falhou });
         });
-        Self { fase, filho, pasta }
+        Self {
+            fase,
+            filho,
+            entrada,
+            pasta,
+        }
+    }
+
+    /// Envia `codigo` ao processo, como se colado no terminal e seguido de Enter.
+    pub(super) fn enviar(&self, codigo: &str) -> bool {
+        let Ok(mut e) = self.entrada.lock() else {
+            return false;
+        };
+        e.as_mut()
+            .is_some_and(|e| writeln!(e, "{codigo}").and_then(|()| e.flush()).is_ok())
     }
 
     pub(super) fn fase(&self) -> Fase {

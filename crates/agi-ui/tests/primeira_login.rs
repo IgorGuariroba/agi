@@ -12,7 +12,7 @@ use agi_ui::tela::AppUi;
 use agi_ui::transporte::TransporteMemoria;
 use eframe::egui;
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable as _;
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
 
 fn escrever(pasta: &Path, nome: &str, script: &str) -> std::io::Result<()> {
     let caminho = pasta.join(nome);
@@ -46,11 +46,12 @@ fn executaveis_falsos(pasta: &Path) -> std::io::Result<()> {
         pasta,
         "agy",
         "#!/bin/sh\n[ \"$1\" = --version ] && { echo '1.5.30'; exit 0; }\n\
-         [ \"$2\" = --status ] && exit 1\n\
+         [ \"$2\" = --status ] && { [ -e \"$(dirname \"$0\")/agy-logado\" ]; exit $?; }\n\
          echo 'Open this URL in a browser to sign in with Google:'\n\
          echo '  https://accounts.google.com/o/oauth2/auth?teste'\n\
          echo 'Paste the authorization code (or full callback URL) and press Enter:'\n\
-         read codigo\nexit 1\n",
+         read codigo\n[ \"$codigo\" = 4/codigo-teste ] || exit 1\n\
+         touch \"$(dirname \"$0\")/agy-logado\"\n",
     )?;
     escrever(
         pasta,
@@ -214,5 +215,26 @@ fn antigravity_tem_tres_passos_e_entra_pelo_google() {
         &mut h,
         "Termine de entrar em accounts.google.com. Esta página atualiza quando você terminar.",
     );
-    assert!(h.query_by_label("Colar o código").is_some());
+    for nome in [
+        "Passo 3 de 3",
+        "Colar o código",
+        "Código de accounts.google.com",
+    ] {
+        assert!(h.query_by_label(nome).is_some(), "falta {nome:?}");
+    }
+    assert!(
+        h.query_by_label("Concluir")
+            .is_some_and(|n| n.accesskit_node().is_disabled()),
+        "Concluir habilitado com o campo vazio"
+    );
+    h.get_by_label("Código de accounts.google.com").click();
+    h.run();
+    h.get_by_label("Código de accounts.google.com")
+        .type_text("4/codigo-teste");
+    h.run();
+    h.key_press(egui::Key::Enter);
+    h.run();
+    esperar(&mut h, "· Conta Google");
+    assert!(h.query_by_label("Pronto").is_some());
+    assert!(pasta.path().join("bin/agy-logado").exists());
 }
