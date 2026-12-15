@@ -274,7 +274,14 @@ fn configurar_todos_poe_os_agentes_em_fila_e_se_desabilita() {
             .is_disabled()
     );
 
+    // Cancelar com a fila ativa passa ao próximo Agente (casca.18).
     h.get_by_label("Cancelar configuração: Claude").click();
+    h.run();
+    assert!(h.query_by_label("Cancelar configuração: Codex").is_some());
+    assert_eq!(h.query_all_by_label("Instalado · a seguir").count(), 1);
+    h.get_by_label("Cancelar configuração: Codex").click();
+    h.run();
+    h.get_by_label("Cancelar configuração: Antigravity").click();
     h.run();
     assert_eq!(h.query_all_by_label("Não configurado").count(), 3);
     assert!(

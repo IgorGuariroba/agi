@@ -3,11 +3,13 @@
 //! Reproduz a régua de paridade (`docs/paridade/inventario/casca.json`, itens
 //! casca.1–12, tema escuro): coluna de 720 px centrada, título em duas cores,
 //! lista de Agentes, lista recolhível de outros Agentes e a faixa de início.
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use eframe::egui;
 use egui::{Color32, CornerRadius, FontFamily, FontId, Pos2, Rect, Sense, Stroke, Vec2, vec2};
 
+use super::login_agente::{self, Fase, Login};
 use super::lucide::Icone;
 
 const FUNDO: Color32 = Color32::from_rgb(0, 0, 0);
@@ -29,6 +31,8 @@ const SOMBRA: Color32 = Color32::from_rgb(0x08, 0x13, 0x2a);
 /// Passo concluído: check e segmento da barra de progresso.
 const CONCLUIDO: Color32 = Color32::from_rgb(0x00, 0xd4, 0x92);
 const SEGMENTO_FEITO: Color32 = Color32::from_rgb(0x00, 0xbc, 0x7d);
+/// Mensagem de erro do passo de login.
+const ERRO: Color32 = Color32::from_rgb(0xfb, 0x41, 0x4a);
 /// Opacidade dos botões desabilitados na régua.
 const DESABILITADO: f32 = 0.64;
 /// Opacidade dos ícones da linha recolhida: pico #999999 sobre o fundo, como a régua.
@@ -72,6 +76,22 @@ pub(super) struct PrimeiraTela {
     versoes_lidas: bool,
     /// "Configurar todos": os outros Agentes esperam a vez ("Instalado · a seguir").
     fila: bool,
+    /// Login em andamento do Agente em `configurando`.
+    login: Option<Login>,
+    /// Agentes que já entraram na conta nesta tela.
+    prontos: [bool; 3],
+    /// Pasta dos executáveis dos Agentes no lugar do `PATH` (testes).
+    pasta: Option<PathBuf>,
+}
+
+impl PrimeiraTela {
+    /// Tela que busca os executáveis dos Agentes em `pasta`.
+    pub(super) fn com_executaveis(pasta: PathBuf) -> Self {
+        Self {
+            pasta: Some(pasta),
+            ..Self::default()
+        }
+    }
 }
 
 struct Agente {
@@ -80,6 +100,8 @@ struct Agente {
     executavel: &'static str,
     /// Site onde o usuário entra na conta do Agente.
     login: &'static str,
+    /// Argumentos do executável para entrar na conta; vazio enquanto o fluxo não existe.
+    entrar: &'static [&'static str],
 }
 
 fn principais() -> [Agente; 3] {
@@ -89,18 +111,21 @@ fn principais() -> [Agente; 3] {
             icone: egui::include_image!("../../assets/agentes/claude.svg"),
             executavel: "claude",
             login: "claude.com",
+            entrar: &["auth", "login"],
         },
         Agente {
             nome: "Codex",
             icone: egui::include_image!("../../assets/agentes/codex.svg"),
             executavel: "codex",
             login: "auth.openai.com",
+            entrar: &["login"],
         },
         Agente {
             nome: "Antigravity",
             icone: egui::include_image!("../../assets/agentes/antigravity.png"),
             executavel: "agy",
             login: "accounts.google.com",
+            entrar: &[],
         },
     ]
 }
@@ -342,7 +367,9 @@ impl PrimeiraTela {
                 if !self.versoes_lidas {
                     self.versoes_lidas = true;
                     for (i, agente) in principais().into_iter().enumerate() {
-                        ler_versao(ctx, &self.versoes, i, agente.executavel);
+                        let caminho =
+                            login_agente::executavel(self.pasta.as_deref(), agente.executavel);
+                        ler_versao(ctx, &self.versoes, i, caminho);
                     }
                 }
                 let estilo = ui.style_mut();
@@ -500,8 +527,10 @@ impl PrimeiraTela {
                 Color32::WHITE,
             );
             // Como o flex da régua, o nome ocupa a linha até 12 px antes do botão.
-            let na_fila = !em_andamento && self.fila && self.configurando.is_some();
-            let botao_largura = match (em_andamento, na_fila) {
+            let pronto = self.prontos[i];
+            // Na fila ficam só os Agentes depois do que está em andamento.
+            let na_fila = !pronto && self.fila && self.configurando.is_some_and(|c| i > c);
+            let botao_largura = match (em_andamento, na_fila || pronto) {
                 (true, _) => medir(ui, "Cancelar", fonte(12., false)).x + 16. + 12.,
                 (false, true) => 0.,
                 (false, false) => medir(ui, "Configurar", fonte(12., false)).x + 16. + 12.,
@@ -516,6 +545,11 @@ impl PrimeiraTela {
                 fonte(14., false),
                 TEXTO,
             );
+            if pronto {
+                linha_pronta(ui, lista, linha);
+                linha += LINHA_AGENTE;
+                continue;
+            }
             if na_fila {
                 texto(
                     ui,
@@ -583,20 +617,58 @@ impl PrimeiraTela {
             12.,
             false,
         );
-        if cancelar.clicked() {
-            self.configurando = None;
-            self.fila = false;
-        }
         let versao = self.versoes.lock().map_or(None, |v| v[i].clone());
-        passos(
+        let fase = self.login.as_ref().map(Login::fase);
+        let (acao, extra) = passos(
             ui,
             lista + 32.,
             direita,
             linha + PASSOS,
             agente,
             versao.as_deref(),
+            fase.as_ref(),
         );
-        linha + LINHA_AGENTE + LISTA_PASSOS + DEPOIS_PASSOS
+        if cancelar.clicked() {
+            self.proximo(i);
+        } else if fase == Some(Fase::Pronto) {
+            self.prontos[i] = true;
+            self.proximo(i);
+        } else if let Some(acao) = acao {
+            self.agir(ui.ctx(), acao, agente);
+        }
+        linha + LINHA_AGENTE + LISTA_PASSOS + extra + DEPOIS_PASSOS
+    }
+
+    /// Encerra o cartão `i` e, com "Configurar todos", passa ao próximo Agente da fila.
+    fn proximo(&mut self, i: usize) {
+        self.login = None;
+        let seguinte = (i + 1..3).find(|&j| !self.prontos[j]);
+        self.configurando = if self.fila { seguinte } else { None };
+        if self.configurando.is_none() {
+            self.fila = false;
+        }
+    }
+
+    fn agir(&mut self, ctx: &egui::Context, acao: AcaoPasso, agente: &Agente) {
+        match acao {
+            AcaoPasso::Abrir if !agente.entrar.is_empty() => {
+                let caminho = login_agente::executavel(self.pasta.as_deref(), agente.executavel);
+                let argumentos = agente.entrar.iter().map(|&a| a.to_owned()).collect();
+                self.login = Some(Login::iniciar(ctx, caminho, argumentos, self.pasta.clone()));
+            }
+            AcaoPasso::AbrirDeNovo => {
+                if let Some(login) = &self.login {
+                    login.abrir_de_novo();
+                }
+            }
+            AcaoPasso::Copiar => {
+                if let Some(Fase::Aguardando { url, .. }) = self.login.as_ref().map(Login::fase) {
+                    ctx.copy_text(url);
+                }
+            }
+            AcaoPasso::Recomecar => self.login = None,
+            AcaoPasso::Abrir | AcaoPasso::Outras => {}
+        }
     }
 }
 
@@ -770,7 +842,224 @@ fn progresso(ui: &mut egui::Ui, x: f32, centro_y: f32) {
     }
 }
 
-/// Lista numerada do cartão em andamento: instalado e entrar na conta.
+/// Subtítulo do Agente pronto: check e "Pronto" em verde.
+fn linha_pronta(ui: &mut egui::Ui, lista: f32, linha: f32) {
+    imagem(
+        ui,
+        Icone::Check.fonte_publica(),
+        Rect::from_min_size(Pos2::new(lista + 32., linha + 26.75), Vec2::splat(14.)),
+        CONCLUIDO,
+    );
+    texto(
+        ui,
+        lista + 52.,
+        linha + 33.75,
+        "Pronto",
+        fonte(12., false),
+        CONCLUIDO,
+    );
+}
+
+/// O que o usuário pediu no passo de login.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AcaoPasso {
+    Abrir,
+    AbrirDeNovo,
+    Copiar,
+    Outras,
+    Recomecar,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tipo {
+    Primario,
+    Secundario,
+    Link,
+}
+
+/// Linha de ações do passo, da esquerda para a direita com 12 px entre elas.
+fn acoes(
+    ui: &mut egui::Ui,
+    x: f32,
+    topo: f32,
+    itens: &[(Tipo, String, AcaoPasso)],
+) -> Option<AcaoPasso> {
+    let mut esquerda = x;
+    let mut escolhida = None;
+    for &(tipo, ref rotulo, acao) in itens {
+        let resposta = if tipo == Tipo::Link {
+            link(ui, Pos2::new(esquerda, topo + 2.), rotulo)
+        } else {
+            let largura = medir(ui, rotulo, fonte(12., false)).x + 16.;
+            botao(
+                ui,
+                esquerda + largura,
+                topo,
+                24.,
+                7.,
+                rotulo,
+                rotulo,
+                12.,
+                tipo == Tipo::Primario,
+            )
+        };
+        if resposta.clicked() {
+            escolhida = Some(acao);
+        }
+        esquerda = resposta.rect.right() + 12.;
+    }
+    escolhida
+}
+
+/// Link sem moldura de 14 px, cinza, com a caixa de linha de 20 px.
+fn link(ui: &mut egui::Ui, canto: Pos2, rotulo: &str) -> egui::Response {
+    let rect = Rect::from_min_size(canto, vec2(medir(ui, rotulo, fonte(14., false)).x, 20.));
+    let resposta = ui
+        .interact(rect, ui.id().with(("link", rotulo)), Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    resposta.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, rotulo));
+    ui.painter().text(
+        rect.left_center(),
+        egui::Align2::LEFT_CENTER,
+        rotulo,
+        fonte(14., false),
+        FRACO,
+    );
+    if resposta.has_focus() {
+        anel(ui, rect.expand(2.), 4.);
+    }
+    resposta
+}
+
+/// Parágrafo cinza de 14/20 px que quebra na largura `largura`.
+fn paragrafo(ui: &mut egui::Ui, canto: Pos2, largura: f32, conteudo: String) {
+    let job = egui::text::LayoutJob {
+        wrap: egui::text::TextWrapping {
+            max_width: largura,
+            ..Default::default()
+        },
+        ..egui::text::LayoutJob::single_section(
+            conteudo,
+            egui::TextFormat {
+                line_height: Some(20.),
+                ..egui::TextFormat::simple(fonte(14., false), FRACO)
+            },
+        )
+    };
+    // O retângulo tem o tamanho do texto: maior, o `put` centralizaria o rótulo.
+    let tamanho = ui.fonts_mut(|f| f.layout_job(job.clone())).size();
+    ui.put(
+        Rect::from_min_size(canto, tamanho),
+        egui::Label::new(job).selectable(false).wrap(),
+    );
+}
+
+/// Textos e ações do passo de login em cada fase.
+struct Conteudo {
+    titulo: String,
+    explicacao: String,
+    /// Distância do topo do passo até a linha de ações.
+    linha_acoes: f32,
+    itens: Vec<(Tipo, String, AcaoPasso)>,
+    erro: bool,
+    /// Quanto a lista cresce (ou encolhe) em relação ao passo inicial.
+    extra: f32,
+}
+
+fn conteudo_passo(agente: &Agente, fase: Option<&Fase>) -> Conteudo {
+    let login = agente.login;
+    let abrir = format!("Abrir {login}");
+    let (titulo, explicacao, linha_acoes, itens, erro, extra) = match fase {
+        Some(Fase::Falhou) => (
+            format!("Entrar no {}", agente.nome),
+            format!(
+                "O login no {} não foi concluído. Comece de novo.",
+                agente.nome
+            ),
+            50.,
+            vec![
+                (Tipo::Primario, "Recomeçar".to_owned(), AcaoPasso::Recomecar),
+                (
+                    Tipo::Link,
+                    "Outras formas de entrar".to_owned(),
+                    AcaoPasso::Outras,
+                ),
+            ],
+            false,
+            -20.,
+        ),
+        Some(Fase::Aguardando { aberto: true, .. }) => (
+            format!("Entrar em {login}"),
+            format!("Termine de entrar em {login}. Esta página atualiza quando você terminar."),
+            50.,
+            vec![
+                (
+                    Tipo::Link,
+                    "Abrir de novo".to_owned(),
+                    AcaoPasso::AbrirDeNovo,
+                ),
+                (
+                    Tipo::Secundario,
+                    "Copiar link".to_owned(),
+                    AcaoPasso::Copiar,
+                ),
+                (
+                    Tipo::Link,
+                    "Outras formas de entrar".to_owned(),
+                    AcaoPasso::Outras,
+                ),
+            ],
+            false,
+            -20.,
+        ),
+        Some(Fase::Aguardando { aberto: false, .. }) => (
+            format!("Entrar em {login}"),
+            format!("Isto abre {login} numa nova aba. Entre com sua conta e volte aqui."),
+            70.,
+            vec![
+                (Tipo::Primario, abrir, AcaoPasso::AbrirDeNovo),
+                (
+                    Tipo::Secundario,
+                    "Copiar link".to_owned(),
+                    AcaoPasso::Copiar,
+                ),
+                (
+                    Tipo::Link,
+                    "Outras formas de entrar".to_owned(),
+                    AcaoPasso::Outras,
+                ),
+            ],
+            true,
+            20.,
+        ),
+        _ => (
+            format!("Entrar em {login}"),
+            format!("Isto abre {login} numa nova aba. Entre com sua conta e volte aqui."),
+            70.,
+            vec![
+                (Tipo::Primario, abrir, AcaoPasso::Abrir),
+                (
+                    Tipo::Link,
+                    "Outras formas de entrar".to_owned(),
+                    AcaoPasso::Outras,
+                ),
+            ],
+            false,
+            0.,
+        ),
+    };
+    Conteudo {
+        titulo,
+        explicacao,
+        linha_acoes,
+        itens,
+        erro,
+        extra,
+    }
+}
+
+/// Lista numerada do cartão em andamento: instalado e entrar na conta. Devolve a ação pedida
+/// e quanto a lista cresce (ou encolhe) em relação ao passo inicial.
 fn passos(
     ui: &mut egui::Ui,
     lista: f32,
@@ -778,7 +1067,8 @@ fn passos(
     topo: f32,
     agente: &Agente,
     versao: Option<&str>,
-) {
+    fase: Option<&Fase>,
+) -> (Option<AcaoPasso>, f32) {
     let texto_x = lista + 32.;
     imagem(
         ui,
@@ -806,75 +1096,38 @@ fn passos(
         fonte(12., true),
         FUNDO,
     );
+    let largura = direita - texto_x;
+    let Conteudo {
+        titulo,
+        explicacao,
+        linha_acoes,
+        itens,
+        erro,
+        extra,
+    } = conteudo_passo(agente, fase);
     texto_linha(
         ui,
         texto_x,
         passo + 10.,
-        &format!("Entrar em {}", agente.login),
+        &titulo,
         fonte(14., false),
         TEXTO,
         20.,
     );
-    let explicacao = format!(
-        "Isto abre {} numa nova aba. Entre com sua conta e volte aqui.",
-        agente.login
-    );
-    let largura = direita - texto_x;
-    let job = egui::text::LayoutJob {
-        wrap: egui::text::TextWrapping {
-            max_width: largura,
-            ..Default::default()
-        },
-        ..egui::text::LayoutJob::single_section(
-            explicacao,
-            egui::TextFormat {
-                line_height: Some(20.),
-                ..egui::TextFormat::simple(fonte(14., false), FRACO)
-            },
-        )
-    };
-    // O retângulo tem o tamanho do texto: maior, o `put` centralizaria o rótulo.
-    let tamanho = ui.fonts_mut(|f| f.layout_job(job.clone())).size();
-    ui.put(
-        Rect::from_min_size(Pos2::new(texto_x, passo + 22.), tamanho),
-        egui::Label::new(job).selectable(false).wrap(),
-    );
-
-    let acoes = passo + 70.;
-    let abrir_rotulo = format!("Abrir {}", agente.login);
-    let abrir_largura = medir(ui, &abrir_rotulo, fonte(12., false)).x + 16.;
-    let abrir = botao(
-        ui,
-        texto_x + abrir_largura,
-        acoes,
-        24.,
-        7.,
-        &abrir_rotulo,
-        &abrir_rotulo,
-        12.,
-        true,
-    );
-    let outras = "Outras formas de entrar";
-    let tamanho = medir(ui, outras, fonte(14., false));
-    // Link sem moldura: a caixa é a linha de 20 px do texto.
-    let rect = Rect::from_min_size(
-        Pos2::new(abrir.rect.right() + 12., acoes + 2.),
-        vec2(tamanho.x, 20.),
-    );
-    let resposta = ui
-        .interact(rect, ui.id().with("outras_formas"), Sense::click())
-        .on_hover_cursor(egui::CursorIcon::PointingHand);
-    resposta.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, outras));
-    ui.painter().text(
-        rect.left_center(),
-        egui::Align2::LEFT_CENTER,
-        outras,
-        fonte(14., false),
-        FRACO,
-    );
-    if resposta.has_focus() {
-        anel(ui, rect.expand(2.), 4.);
+    paragrafo(ui, Pos2::new(texto_x, passo + 22.), largura, explicacao);
+    let acao = acoes(ui, texto_x, passo + linha_acoes, &itens);
+    if erro {
+        texto_linha(
+            ui,
+            texto_x,
+            passo + linha_acoes + 36.,
+            "Não foi possível abrir a página de login. Copie o link e abra no seu navegador.",
+            fonte(12., false),
+            ERRO,
+            16.,
+        );
     }
+    (acao, extra)
 }
 
 /// Lê a versão do Agente instalado sem travar a tela (`<executável> --version`).
@@ -882,7 +1135,7 @@ fn ler_versao(
     ctx: &egui::Context,
     versoes: &Arc<Mutex<[Option<String>; 3]>>,
     i: usize,
-    executavel: &'static str,
+    executavel: PathBuf,
 ) {
     let (ctx, versoes) = (ctx.clone(), Arc::clone(versoes));
     std::thread::spawn(move || {
@@ -892,9 +1145,10 @@ fn ler_versao(
             .ok()
             .filter(|saida| saida.status.success())
             .and_then(|saida| {
+                // "2.1.346 (Claude Code)" e "codex-cli 0.177.4": a primeira palavra numérica.
                 String::from_utf8_lossy(&saida.stdout)
                     .split_whitespace()
-                    .next()
+                    .find(|p| p.starts_with(|c: char| c.is_ascii_digit()))
                     .map(str::to_owned)
             });
         if let Ok(mut v) = versoes.lock() {
