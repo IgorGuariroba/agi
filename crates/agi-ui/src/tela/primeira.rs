@@ -374,19 +374,7 @@ fn botao(
         pintor.rect_filled(rect, raio, cor(fundo));
         pintor.hline(cima, rect.top() + 1.5, Stroke::new(1_f32, cor(BRILHO)));
     } else {
-        let fundo = if resposta.hovered() {
-            BOTAO_HOVER
-        } else {
-            BOTAO
-        };
-        pintor.rect_filled(rect, raio, cor(fundo));
-        pintor.rect_stroke(
-            rect,
-            raio,
-            Stroke::new(1_f32, cor(BORDA)),
-            egui::StrokeKind::Inside,
-        );
-        pintor.hline(cima, rect.top() + 0.5, Stroke::new(1_f32, cor(BORDA_TOPO)));
+        fundo_secundario(pintor, rect, resposta.hovered());
     }
     pintor.text(
         rect.center(),
@@ -394,6 +382,62 @@ fn botao(
         rotulo,
         fonte(tamanho, false),
         cor(if primario { Color32::WHITE } else { TEXTO }),
+    );
+    if resposta.has_focus() {
+        anel(ui, rect, 8.);
+    }
+    resposta
+}
+
+/// Fundo do botão secundário: preto 9%, borda de duas cores e hover.
+fn fundo_secundario(pintor: &egui::Painter, rect: Rect, hover: bool) {
+    let raio = CornerRadius::same(8);
+    pintor.rect_filled(rect, raio, if hover { BOTAO_HOVER } else { BOTAO });
+    pintor.rect_stroke(
+        rect,
+        raio,
+        Stroke::new(1_f32, BORDA),
+        egui::StrokeKind::Inside,
+    );
+    pintor.hline(
+        (rect.left() + 8.)..=(rect.right() - 8.),
+        rect.top() + 0.5,
+        Stroke::new(1_f32, BORDA_TOPO),
+    );
+}
+
+/// Botão secundário de 24 px com ícone de 14 px à esquerda ("Copiar link"): ícone a 6 px da
+/// borda, 4 px até o texto e 8 px depois dele (7 de padding e 1 de borda).
+fn botao_icone(
+    ui: &mut egui::Ui,
+    esquerda: f32,
+    topo: f32,
+    icone: Icone,
+    rotulo: &str,
+) -> egui::Response {
+    let texto_largura = medir(ui, rotulo, fonte(12., false)).x;
+    let largura = 6. + 14. + 4. + texto_largura + 8.;
+    let rect = Rect::from_min_size(Pos2::new(esquerda, topo), vec2(largura, 24.));
+    let resposta = ui
+        .interact(rect, ui.id().with(("botao", rotulo)), Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    resposta.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, rotulo));
+    fundo_secundario(ui.painter(), rect, resposta.hovered());
+    imagem(
+        ui,
+        icone.fonte_publica(),
+        Rect::from_min_size(
+            Pos2::new(rect.left() + 6., rect.top() + 5.),
+            Vec2::splat(14.),
+        ),
+        FRACO,
+    );
+    ui.painter().text(
+        Pos2::new(rect.left() + 24., rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        rotulo,
+        fonte(12., false),
+        TEXTO,
     );
     if resposta.has_focus() {
         anel(ui, rect, 8.);
@@ -1217,6 +1261,8 @@ fn acoes(
     for &(tipo, ref rotulo, acao) in itens {
         let resposta = if tipo == Tipo::Link {
             link(ui, Pos2::new(esquerda, topo + 2.), rotulo)
+        } else if acao == AcaoPasso::Copiar {
+            botao_icone(ui, esquerda, topo, Icone::Copiar, rotulo)
         } else {
             let largura = medir(ui, rotulo, fonte(12., false)).x + 16.;
             botao(
