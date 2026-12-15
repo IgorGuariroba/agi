@@ -12,9 +12,10 @@ use eframe::egui;
 use egui::{Color32, CornerRadius, Pos2, Rect, Sense, Stroke, StrokeKind, UiBuilder, vec2};
 use serde::Deserialize;
 
+use super::super::lucide::Icone;
 use super::{
-    BORDA, BOTAO, BOTAO_HOVER, FRACO, LINHA, PASSO_APAGADO, PRIMARIA, TEXTO, botao, fonte,
-    icone_do_agente, imagem, medir,
+    BORDA, BOTAO, BOTAO_HOVER, FRACO, LINHA, PRIMARIA, TEXTO, botao, fonte, icone_do_agente,
+    imagem, medir,
 };
 
 /// Endereço do Registro ACP (catálogo de Agentes).
@@ -304,7 +305,7 @@ impl Explorar {
             .show(ctx, |ui| {
                 let resposta = ui.interact(tela, ui.id().with("fundo"), Sense::click());
                 ui.painter()
-                    .rect_filled(tela, CornerRadius::ZERO, Color32::from_black_alpha(160));
+                    .rect_filled(tela, CornerRadius::ZERO, Color32::from_black_alpha(235));
                 if resposta.clicked() {
                     fechar = true;
                 }
@@ -322,11 +323,7 @@ impl Explorar {
                 // Registrado antes dos filhos: o fundo do diálogo fica por baixo dos botões.
                 ui.interact(dialogo, ui.id().with("corpo"), Sense::click());
                 let p = ui.painter();
-                p.rect_filled(
-                    dialogo,
-                    CornerRadius::same(16),
-                    Color32::from_black_alpha(204),
-                );
+                p.rect_filled(dialogo, CornerRadius::same(16), Color32::BLACK);
                 p.rect_stroke(
                     dialogo,
                     CornerRadius::same(16),
@@ -335,12 +332,20 @@ impl Explorar {
                 );
                 self.cabecalho(ui, dialogo, &mut fechar);
                 self.passos(ui, dialogo);
+                // Separadores: abaixo da faixa de passos e acima do rodapé (60 px).
+                ui.painter().hline(
+                    dialogo.left() + MARGEM..=dialogo.right() - MARGEM,
+                    dialogo.top() + 144.,
+                    Stroke::new(1_f32, BORDA),
+                );
+                ui.painter().hline(
+                    dialogo.left() + MARGEM..=dialogo.right() - MARGEM,
+                    dialogo.bottom() - 60.,
+                    Stroke::new(1_f32, BORDA),
+                );
                 let corpo = Rect::from_min_max(
-                    Pos2::new(dialogo.left() + MARGEM, dialogo.top() + 148.),
-                    Pos2::new(
-                        dialogo.right() - MARGEM,
-                        dialogo.bottom() - RODAPE_BASE - RODAPE_ALTURA - 16.,
-                    ),
+                    Pos2::new(dialogo.left() + MARGEM, dialogo.top() + 145.),
+                    Pos2::new(dialogo.right() - MARGEM, dialogo.bottom() - 61.),
                 );
                 ui.scope_builder(UiBuilder::new().max_rect(corpo), |ui| {
                     self.corpo(ui);
@@ -355,8 +360,18 @@ impl Explorar {
     }
 
     fn cabecalho(&mut self, ui: &mut egui::Ui, d: Rect, fechar: &mut bool) {
-        let pintor = ui.painter();
         let esq = d.left() + MARGEM;
+        let titulo = Rect::from_min_size(Pos2::new(esq, d.top() + 25.), vec2(600., 28.));
+        let resposta_titulo = ui.interact(titulo, ui.id().with("titulo"), Sense::hover());
+        resposta_titulo.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::WidgetType::Label, true, "Adicionar Provedor")
+        });
+        ui.ctx().accesskit_node_builder(resposta_titulo.id, |n| {
+            n.set_role(egui::accesskit::Role::Heading);
+            n.set_level(1);
+            n.set_label("Adicionar Provedor");
+        });
+        let pintor = ui.painter();
         pintor.text(
             Pos2::new(esq, d.top() + 25.),
             egui::Align2::LEFT_TOP,
@@ -387,28 +402,29 @@ impl Explorar {
             pintor.rect_filled(x_rect, CornerRadius::same(8), BOTAO_HOVER);
         }
         let centro = x_rect.center();
-        let meio = 6.;
-        for (de, ate) in [
-            ((-meio, -meio), (meio, meio)),
-            ((-meio, meio), (meio, -meio)),
-        ] {
-            pintor.line_segment(
-                [
-                    Pos2::new(centro.x + de.0, centro.y + de.1),
-                    Pos2::new(centro.x + ate.0, centro.y + ate.1),
-                ],
-                Stroke::new(1.5_f32, TEXTO),
-            );
-        }
+        let cor = if resposta.hovered() { TEXTO } else { FRACO };
+        imagem(
+            ui,
+            Icone::Limpar.fonte_publica(),
+            Rect::from_center_size(centro, vec2(16., 16.)),
+            cor,
+        );
         if resposta.clicked() {
             *fechar = true;
         }
     }
 
-    /// Faixa "1 Provedor · 2 Identidade · 3 Configuração"; o passo atual fica em destaque.
+    /// Faixa "1 Provedor · 2 Identidade · 3 Configuração" com círculos numerados; o atual em destaque.
     fn passos(&self, ui: &mut egui::Ui, d: Rect) {
         let faixa =
             Rect::from_min_size(Pos2::new(d.left() + MARGEM, d.top() + 88.), vec2(718., 44.));
+        ui.painter().rect(
+            faixa,
+            CornerRadius::same(8),
+            Color32::from_gray(10),
+            Stroke::new(1_f32, BORDA),
+            StrokeKind::Inside,
+        );
         let nomes = ["Provedor", "Identidade", "Configuração"];
         let atual = match self.etapa {
             Etapa::Provedor => 0,
@@ -423,7 +439,6 @@ impl Explorar {
                 ),
                 vec2(234., PASSO_ALTURA),
             );
-            let rotulo = format!("{} {}", i + 1, nome);
             let resposta = ui.interact(r, ui.id().with(("passo", i)), Sense::hover());
             resposta.widget_info(|| {
                 egui::WidgetInfo::labeled(
@@ -432,21 +447,40 @@ impl Explorar {
                     format!("{nome}, passo {}", i + 1),
                 )
             });
+            let ativo = i == atual;
             let p = ui.painter();
-            let (fundo, cor) = if i == atual {
-                (Color32::from_gray(17), TEXTO)
-            } else {
-                (Color32::TRANSPARENT, PASSO_APAGADO)
-            };
-            if i == atual {
-                p.rect_filled(r, CornerRadius::same(8), fundo);
+            if ativo {
+                p.rect(
+                    r,
+                    CornerRadius::same(8),
+                    Color32::from_gray(17),
+                    Stroke::new(1_f32, BORDA),
+                    StrokeKind::Inside,
+                );
             }
+            let centro = Pos2::new(r.left() + 19., r.center().y);
+            p.circle_filled(
+                centro,
+                9.,
+                if ativo {
+                    PRIMARIA
+                } else {
+                    Color32::from_gray(30)
+                },
+            );
             p.text(
-                Pos2::new(r.left() + 10., r.center().y),
+                centro,
+                egui::Align2::CENTER_CENTER,
+                (i + 1).to_string(),
+                fonte(10., false),
+                if ativo { Color32::WHITE } else { FRACO },
+            );
+            p.text(
+                Pos2::new(r.left() + 36., r.center().y),
                 egui::Align2::LEFT_CENTER,
-                rotulo,
-                fonte(16., false),
-                cor,
+                *nome,
+                fonte(14., false),
+                if ativo { TEXTO } else { FRACO },
             );
         }
     }
@@ -456,6 +490,7 @@ impl Explorar {
         egui::ScrollArea::vertical()
             .id_salt("explorar_corpo")
             .auto_shrink([false, false])
+            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
             .show(ui, |ui| match self.etapa {
                 Etapa::Provedor => self.passo_provedor(ui),
                 Etapa::Identidade => self.passo_identidade(ui),
@@ -470,26 +505,13 @@ impl Explorar {
     }
 
     fn passo_provedor(&mut self, ui: &mut egui::Ui) {
-        if !self.expandido {
-            let r = linha(ui, RODAPE_ALTURA);
-            if botao(
-                ui,
-                r.right(),
-                r.top(),
-                RODAPE_ALTURA,
-                9.,
-                "Mostrar mais",
-                "Mostrar mais",
-                14.,
-                false,
-            )
-            .clicked()
-            {
-                self.expandido = true;
+        ui.add_space(19.);
+        rotulo_secao(ui, "Provedor");
+        ui.add_space(4.);
+        for (i, par) in PRINCIPAIS.chunks(2).enumerate() {
+            if i > 0 {
+                ui.add_space(4.);
             }
-            return;
-        }
-        for par in PRINCIPAIS.chunks(2) {
             let r = linha(ui, CARTAO_ALTURA);
             for (col, nome) in par.iter().enumerate() {
                 let rect = Rect::from_min_size(
@@ -499,24 +521,18 @@ impl Explorar {
                 self.cartao(ui, rect, nome, None);
             }
         }
-        let r = linha(ui, RODAPE_ALTURA);
-        if botao(
-            ui,
-            r.right(),
-            r.top(),
-            RODAPE_ALTURA,
-            9.,
-            "Mostrar menos",
-            "Mostrar menos",
-            14.,
-            false,
-        )
-        .clicked()
-        {
-            self.expandido = false;
+        let (rotulo, subindo) = if self.expandido {
+            ("Mostrar menos", true)
+        } else {
+            ("Mostrar mais", false)
+        };
+        if enlace(ui, rotulo, subindo).clicked() {
+            self.expandido = !self.expandido;
         }
-
-        texto_linha(ui, "Mais Provedores");
+        if !self.expandido {
+            return;
+        }
+        ui.add_space(13.);
         let r = linha(ui, CARTAO_ALTURA);
         for (col, (nome, badge)) in EXTRAS.iter().enumerate() {
             let rect = Rect::from_min_size(
@@ -525,8 +541,9 @@ impl Explorar {
             );
             self.cartao(ui, rect, nome, *badge);
         }
-
+        ui.add_space(4.);
         divisor(ui, "Ou escolha no Registro ACP");
+        ui.add_space(7.);
         self.barra_registro(ui);
         self.lista_registro(ui);
     }
@@ -597,58 +614,59 @@ impl Explorar {
         }
     }
 
-    /// Busca, "Inserir manualmente" e "Comando ACP local".
+    /// Busca com lupa, "Inserir manualmente" (fantasma) e "Comando ACP local" (com borda).
     fn barra_registro(&mut self, ui: &mut egui::Ui) {
-        let r = linha(ui, RODAPE_ALTURA);
+        let r = linha(ui, 26.);
         let direita = r.right();
         let comando = "Comando ACP local";
         let largura_comando = medir(ui, comando, fonte(14., false)).x + 2. * 9. + 2.;
         // Sem efeito nesta fatia: o comando local ainda não existe.
-        botao(
-            ui,
-            direita,
-            r.top(),
-            RODAPE_ALTURA,
-            9.,
-            comando,
-            comando,
-            14.,
-            false,
-        );
-        let manual = "Inserir manualmente";
+        botao(ui, direita, r.top(), 26., 9., comando, comando, 14., false);
         let rotulo_manual = if self.manual {
             "Lista do Registro"
         } else {
-            manual
+            "Inserir manualmente"
         };
-        let largura_manual = medir(ui, rotulo_manual, fonte(14., false)).x + 2. * 9. + 2.;
-        let esquerda_manual = direita - largura_comando - 8.;
-        if botao(
+        if fantasma(
             ui,
-            esquerda_manual,
+            direita - largura_comando - 8.,
             r.top(),
-            RODAPE_ALTURA,
-            9.,
-            rotulo_manual,
+            26.,
             rotulo_manual,
             14.,
-            false,
         )
         .clicked()
         {
             self.manual = !self.manual;
         }
-        // A busca ocupa o que sobra à esquerda dos dois botões.
-        let busca = Rect::from_min_max(
-            r.left_top(),
-            Pos2::new(esquerda_manual - largura_manual - 8., r.bottom()),
+        let busca = Rect::from_min_size(r.left_top(), vec2(413., 26.));
+        ui.painter().rect(
+            busca,
+            CornerRadius::same(8),
+            Color32::TRANSPARENT,
+            Stroke::new(1_f32, BORDA),
+            StrokeKind::Inside,
+        );
+        imagem(
+            ui,
+            Icone::Busca.fonte_publica(),
+            Rect::from_center_size(
+                Pos2::new(busca.left() + 20., busca.center().y),
+                vec2(16., 16.),
+            ),
+            FRACO,
+        );
+        let texto = Rect::from_min_max(
+            Pos2::new(busca.left() + 36., busca.top()),
+            Pos2::new(busca.right() - 8., busca.bottom()),
         );
         let resposta = ui.put(
-            busca,
+            texto,
             egui::TextEdit::singleline(&mut self.busca)
+                .frame(false)
                 .hint_text("Buscar agentes…")
                 .font(fonte(14., false))
-                .desired_width(busca.width()),
+                .desired_width(texto.width()),
         );
         resposta.widget_info(|| {
             egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Buscar agentes…")
@@ -664,126 +682,108 @@ impl Explorar {
         let (lista, contagem, vazio) = {
             let estado = self.registro.lock().unwrap_or_else(PoisonError::into_inner);
             match &*estado {
-                Registro::Nao | Registro::Carregando => {
-                    (Vec::new(), "Buscando no Registro ACP.".to_owned(), false)
-                }
+                Registro::Nao | Registro::Carregando => (
+                    Vec::new(),
+                    Some("Buscando no Registro ACP.".to_owned()),
+                    false,
+                ),
                 Registro::Falhou => (
                     Vec::new(),
-                    "Não foi possível consultar o Registro ACP.".to_owned(),
+                    Some("Não foi possível consultar o Registro ACP.".to_owned()),
                     false,
                 ),
                 Registro::Pronto(todos) => {
                     let achados = filtrar(todos, &self.busca);
-                    let contagem = match achados.len() {
+                    // A contagem só aparece quando há busca digitada.
+                    let contagem = (!self.busca.trim().is_empty()).then(|| match achados.len() {
                         1 => "1 agente compatível encontrado.".to_owned(),
                         n => format!("{n} agentes compatíveis encontrados."),
-                    };
+                    });
                     let vazio = achados.is_empty();
                     (achados.into_iter().cloned().collect(), contagem, vazio)
                 }
             }
         };
-        texto_linha(ui, &contagem);
-        if vazio {
-            ui.label(
-                egui::RichText::new("Nenhum agente compatível encontrado")
-                    .font(fonte(14., true))
-                    .color(TEXTO),
-            );
-            texto_linha(ui, "Tente uma busca mais ampla.");
-        }
+        ui.add_space(8.);
         let ctx = ui.ctx().clone();
-        for entrada in &lista {
-            self.linha_agente(ui, &ctx, entrada);
-        }
+        ui.scope(|ui| {
+            // Linhas do Registro encostadas: cada uma tem 55 px com o próprio separador.
+            ui.spacing_mut().item_spacing.y = 0.;
+            if let Some(contagem) = &contagem {
+                texto_linha(ui, contagem);
+            }
+            if vazio {
+                ui.label(
+                    egui::RichText::new("Nenhum agente compatível encontrado")
+                        .font(fonte(14., true))
+                        .color(TEXTO),
+                );
+                texto_linha(ui, "Tente uma busca mais ampla.");
+            }
+            for entrada in &lista {
+                self.linha_agente(ui, &ctx, entrada);
+            }
+        });
     }
 
     fn linha_agente(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, entrada: &Entrada) {
-        let galley = ui.painter().layout(
-            entrada.descricao.clone(),
-            fonte(12., false),
-            FRACO,
-            718. - 36. - 260.,
-        );
-        let altura = (galley.size().y + 30.).max(56.);
-        let r = linha(ui, altura);
+        let r = linha(ui, 55.);
         let selecionado = self.selecao == Selecao::Registro(entrada.id.clone());
         if selecionado {
             ui.painter().rect_filled(r, CornerRadius::same(8), BOTAO);
         }
-        let inicial_rect =
-            Rect::from_min_size(Pos2::new(r.left() + 4., r.top() + 6.), vec2(24., 24.));
+        let inicial_rect = Rect::from_min_size(Pos2::new(r.left(), r.top() + 15.5), vec2(24., 24.));
         inicial(ui, inicial_rect, &entrada.nome);
-        let x = r.left() + 36.;
-        let p = ui.painter();
-        p.text(
-            Pos2::new(x, r.top() + 6.),
-            egui::Align2::LEFT_TOP,
-            &entrada.nome,
-            fonte(14., false),
-            TEXTO,
-        );
-        p.galley(Pos2::new(x, r.top() + 26.), galley, FRACO);
 
         let adicionar = "Adicionar";
         let rotulo_nome = format!("Adicionar {}", entrada.nome);
         let largura_adicionar = medir(ui, adicionar, fonte(12., false)).x + 2. * 7. + 2.;
-        let resposta_adicionar = botao(
+        let esquerda_adicionar = r.right() - 8. - largura_adicionar;
+        if botao(
             ui,
-            r.right() - 4.,
-            r.top() + 6.,
+            r.right() - 8.,
+            r.top() + 15.5,
             24.,
             7.,
             adicionar,
             &rotulo_nome,
             12.,
             false,
-        );
-        if resposta_adicionar.clicked() {
+        )
+        .clicked()
+        {
             self.selecao = Selecao::Registro(entrada.id.clone());
         }
-        // "Sobre <nome>": abre o site (ou o repositório) no navegador.
-        let sobre = "Sobre";
-        let largura_sobre = medir(ui, sobre, fonte(12., false)).x;
-        let rect_sobre = Rect::from_min_size(
-            Pos2::new(
-                r.right() - 4. - largura_adicionar - 16. - largura_sobre,
-                r.top() + 6.,
-            ),
-            vec2(largura_sobre, 24.),
-        );
-        let resposta_sobre = ui
-            .interact(
-                rect_sobre,
-                ui.id().with(("sobre", &entrada.id)),
-                Sense::click(),
-            )
-            .on_hover_cursor(egui::CursorIcon::PointingHand);
-        resposta_sobre.widget_info(|| {
-            egui::WidgetInfo::labeled(
-                egui::WidgetType::Link,
-                true,
-                format!("Sobre {}", entrada.nome),
-            )
-        });
-        ui.painter().text(
-            rect_sobre.left_center(),
-            egui::Align2::LEFT_CENTER,
-            sobre,
-            fonte(12., false),
-            if resposta_sobre.hovered() {
-                TEXTO
-            } else {
-                FRACO
-            },
-        );
-        if resposta_sobre.clicked()
+        // "Sobre": só o ícone; abre o site (ou o repositório) no navegador.
+        let centro_sobre = Pos2::new(esquerda_adicionar - 8. - 12., r.top() + 27.5);
+        if sobre(ui, centro_sobre, &entrada.nome).clicked()
             && let Some(url) = &entrada.link
         {
             ctx.open_url(egui::OpenUrl::new_tab(url));
         }
-        ui.painter()
-            .hline(r.x_range(), r.bottom(), Stroke::new(1_f32, LINHA));
+
+        // Descrição numa linha só, com reticências.
+        let x = r.left() + 36.;
+        let largura_descricao = (centro_sobre.x - 8. - x).max(10.);
+        let mut job = egui::text::LayoutJob::simple(
+            entrada.descricao.clone(),
+            fonte(12., false),
+            FRACO,
+            largura_descricao,
+        );
+        job.wrap.max_rows = 1;
+        job.wrap.overflow_character = Some('…');
+        let galley = ui.painter().layout_job(job);
+        let p = ui.painter();
+        p.text(
+            Pos2::new(x, r.top() + 19.5),
+            egui::Align2::LEFT_CENTER,
+            &entrada.nome,
+            fonte(14., false),
+            TEXTO,
+        );
+        p.galley(Pos2::new(x, r.top() + 31.5), galley, FRACO);
+        p.hline(r.x_range(), r.bottom(), Stroke::new(1_f32, LINHA));
     }
 
     fn formulario_manual(&mut self, ui: &mut egui::Ui) {
@@ -874,18 +874,24 @@ impl Explorar {
         let mut cursor = d.right() - MARGEM;
         botoes.reverse();
         for (rotulo, primario, acao) in botoes {
-            let largura = medir(ui, rotulo, fonte(14., false)).x + 2. * 9. + 2.;
-            let resposta = botao(
-                ui,
-                cursor,
-                topo,
-                RODAPE_ALTURA,
-                9.,
-                rotulo,
-                rotulo,
-                14.,
-                primario,
-            );
+            let sem_borda = acao == Acao::Cancelar;
+            let largura =
+                medir(ui, rotulo, fonte(14., false)).x + 2. * 9. + if sem_borda { 0. } else { 2. };
+            let resposta = if sem_borda {
+                fantasma(ui, cursor, topo, RODAPE_ALTURA, rotulo, 14.)
+            } else {
+                botao(
+                    ui,
+                    cursor,
+                    topo,
+                    RODAPE_ALTURA,
+                    9.,
+                    rotulo,
+                    rotulo,
+                    14.,
+                    primario,
+                )
+            };
             cursor -= largura + 8.;
             if !resposta.clicked() {
                 continue;
@@ -947,23 +953,23 @@ fn texto_linha(ui: &mut egui::Ui, texto: &str) {
     );
 }
 
-/// Divisor com rótulo e uma linha até a direita.
+/// Divisor centralizado: texto de 12 px cinza entre duas linhas.
 fn divisor(ui: &mut egui::Ui, texto: &str) {
-    let r = linha(ui, 20.);
-    let p = ui.painter();
     let largura = medir(ui, texto, fonte(12., false)).x;
+    let r = linha(ui, 20.);
+    let meio = r.center().x;
+    let y = r.center().y;
+    let metade = largura / 2. + 12.;
+    let p = ui.painter();
     p.text(
-        Pos2::new(r.left(), r.center().y),
-        egui::Align2::LEFT_CENTER,
+        Pos2::new(meio, y),
+        egui::Align2::CENTER_CENTER,
         texto,
         fonte(12., false),
         FRACO,
     );
-    p.hline(
-        (r.left() + largura + 12.)..=r.right(),
-        r.center().y,
-        Stroke::new(1_f32, LINHA),
-    );
+    p.hline(r.left()..=(meio - metade), y, Stroke::new(1_f32, BORDA));
+    p.hline((meio + metade)..=r.right(), y, Stroke::new(1_f32, BORDA));
 }
 
 /// Inicial do nome, num círculo: ícone de Agentes sem arte própria.
@@ -981,6 +987,95 @@ fn inicial(ui: &egui::Ui, rect: Rect, nome: &str) {
         fonte(12., true),
         TEXTO,
     );
+}
+
+/// Título de seção (14 px) sobre um grupo de controles.
+fn rotulo_secao(ui: &mut egui::Ui, texto: &str) {
+    let r = linha(ui, 18.);
+    let resposta = ui.interact(r, ui.id().with(("secao", texto)), Sense::hover());
+    resposta.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, texto));
+    ui.painter().text(
+        r.left_center(),
+        egui::Align2::LEFT_CENTER,
+        texto,
+        fonte(14., false),
+        TEXTO,
+    );
+}
+
+/// Link de 12 px com chevron, alinhado à esquerda ("Mostrar menos" / "Mostrar mais").
+fn enlace(ui: &mut egui::Ui, rotulo: &str, subindo: bool) -> egui::Response {
+    let largura = medir(ui, rotulo, fonte(12., false)).x;
+    let r = linha(ui, 20.);
+    let rect = Rect::from_min_size(r.left_top(), vec2(largura + 4. + 12., 20.));
+    let resposta = ui
+        .interact(rect, ui.id().with(("enlace", rotulo)), Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    resposta.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, rotulo));
+    let cor = if resposta.hovered() { TEXTO } else { FRACO };
+    let p = ui.painter();
+    p.text(
+        Pos2::new(rect.left(), rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        rotulo,
+        fonte(12., false),
+        cor,
+    );
+    let c = Pos2::new(rect.left() + largura + 4. + 6., rect.center().y);
+    let (ponta, base) = if subindo { (-2., 2.) } else { (2., -2.) };
+    let traco = Stroke::new(1.25_f32, cor);
+    p.line_segment([c + vec2(-4., base), c + vec2(0., ponta)], traco);
+    p.line_segment([c + vec2(0., ponta), c + vec2(4., base)], traco);
+    resposta
+}
+
+/// Botão fantasma: só texto, com fundo no hover e sem borda.
+fn fantasma(
+    ui: &mut egui::Ui,
+    direita: f32,
+    topo: f32,
+    altura: f32,
+    rotulo: &str,
+    tamanho: f32,
+) -> egui::Response {
+    let largura = medir(ui, rotulo, fonte(tamanho, false)).x + 2. * 9.;
+    let rect = Rect::from_min_size(Pos2::new(direita - largura, topo), vec2(largura, altura));
+    let resposta = ui
+        .interact(rect, ui.id().with(("fantasma", rotulo)), Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    resposta.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, rotulo));
+    let p = ui.painter();
+    if resposta.hovered() {
+        p.rect_filled(rect, CornerRadius::same(8), BOTAO_HOVER);
+    }
+    let cor = if resposta.hovered() { TEXTO } else { FRACO };
+    p.text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        rotulo,
+        fonte(tamanho, false),
+        cor,
+    );
+    resposta
+}
+
+/// "Sobre <nome>": link de 24x24 com o ícone external-link do Lucide.
+fn sobre(ui: &mut egui::Ui, centro: Pos2, nome: &str) -> egui::Response {
+    let rect = Rect::from_center_size(centro, vec2(24., 24.));
+    let rotulo = format!("Sobre {nome}");
+    let resposta = ui
+        .interact(rect, ui.id().with(("sobre", nome)), Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(&rotulo);
+    resposta.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Link, true, &rotulo));
+    let cor = if resposta.hovered() { TEXTO } else { FRACO };
+    imagem(
+        ui,
+        Icone::Externo.fonte_publica(),
+        Rect::from_center_size(centro, vec2(16., 16.)),
+        cor,
+    );
+    resposta
 }
 
 /// Campo da identidade: rótulo, caixa de texto e a dica abaixo.

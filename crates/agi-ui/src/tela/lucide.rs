@@ -33,7 +33,7 @@ icones! {
     Ambiente => "panel-right", Configuracao => "settings",
     Baixar => "download", Atualizar => "refresh-cw", Nova => "square-pen", Pasta => "folder-open", PastaBusca => "folder-search",
     PastaFechada => "folder", PastaNova => "folder-plus",
-    Busca => "search", Limpar => "x", Subir => "arrow-up", Descer => "arrow-down",
+    Busca => "search", Limpar => "x", Externo => "external-link", Subir => "arrow-up", Descer => "arrow-down",
     Voltar => "arrow-left", Avancar => "arrow-right",
     Check => "check", Relogio => "clock", Reabrir => "rotate-ccw",
     SetaBaixo => "chevron-down", SetaCima => "chevron-up", SetaDireita => "chevron-right",

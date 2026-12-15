@@ -91,7 +91,8 @@ fn explorar_abre_e_os_quatro_modos_fecham_e_devolvem_o_foco() {
     for modo in 0..4 {
         abrir(&mut h);
         assert!(
-            h.query_by_label("Adicionar Provedor").is_some(),
+            h.query_by_role_and_label(Role::Heading, "Adicionar Provedor")
+                .is_some(),
             "modo {modo}: abriu"
         );
         match modo {
@@ -144,10 +145,12 @@ fn contagem_e_busca_seguem_o_registro_falso() {
     let mut h = harness(app(pasta.path()));
     h.run();
     abrir(&mut h);
+    // Sem busca digitada, a contagem fica oculta (casca.39).
     assert!(
         h.query_by_label("3 agentes compatíveis encontrados.")
-            .is_some()
+            .is_none()
     );
+    assert!(h.query_by_label("Adicionar Amp").is_some());
     assert!(
         h.query_by_label("Adicionar Codex ACP").is_none(),
         "nativo fica de fora"
