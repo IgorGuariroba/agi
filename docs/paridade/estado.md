@@ -23,7 +23,9 @@ Fonte única do "onde estamos". Atualize ao concluir cada passo de uma etapa e a
 - **`casca.21` e `casca.28–31` corrigidos**: o Antigravity tem o passo 1 real (lê a versão; sem executável, roda `curl -fsSL https://antigravity.google/cli/install.sh | bash`, com "Mostrar comando"), depois "Preparando a página de login…" até o `agy login --no-browser` imprimir o link; "Abrir" só abre o link pronto. Com a página aberta, o passo 2 mostra a falha cinza e só "Copiar link" com check. Com um Agente pronto: título "Tudo pronto. 1 Agente pronto.", linha pronta 3,5 px mais alta, "Configurar" primário no próximo Agente e a faixa Projetos de `casca.29` (pasta com lupa, "Encontrar meus projetos", caixa das estatísticas marcada, só "Iniciar", habilitado). Conferido contra `login-05` com teste de captura descartável.
 - **Inventário de "Ativar"/"Explorar"** (`casca.32–39`, subagente Sonnet): "Ativar" vira cartão ("Não autenticado" + "Entrar") quando o executável existe, senão link "Configurar" para Configurações > Provedores; persiste. "Explorar" abre o diálogo "Add provider" com o Registro ACP (rede: `casca.39` `somente_fonte`).
 - **Pendências conhecidas**: "Encontrar meus projetos" sem efeito (o resultado exige Agente com login real; falta inventário), plano da conta ("· Claude Pro Subscription") ausente, Claude/Codex sem passo de instalação.
-- **Próximo passo:** PR deste lote (branch `feat/paridade-juiz-2`); depois implementar `casca.32–36` ("Ativar") e `casca.37–39` ("Explorar"), e chamar o juiz de novo para `casca.7`, 10, 12, 16, 17, 21, 30 e 31.
+- **PR #52** (correções do juiz e inventário `casca.32–39`): aberto, checks obrigatórios verdes, espera o "pode mesclar".
+- **"Ativar" implementado** (`casca.32–36`, branch `feat/paridade-ativar`, empilhada sobre o #52): Agente com executável (ou que entra pela conta, como o Grok Build: `canAuthenticate` nos caches da régua) vira cartão "Não autenticado" (Pi: "· pi") com o link "Entrar"; sem executável, o botão vira o link "Configurar". Ambos abrem Configurações > Provedores por cima da primeira tela; fechar volta a ela. Persiste em `agentes.json` ao lado das preferências (não no `dispositivo.json`, que marca o fim do primeiro uso). `comparar casca.32–34` sem divergências; `paridade.py` passou a tratar `a` como Link e `div` como Label. Decisões do usuário (2026-12-15): seguir a regra da régua para o "Ativar" e chamar o diálogo de "Adicionar Provedor".
+- **Próximo passo:** "Explorar" (`casca.37–39`): diálogo "Adicionar Provedor" com 3 passos, Registro ACP pela rede e configuração de Provedor. É grande: falta saber a URL do Registro ACP (só pela interface) e como o daemon guarda Provedores extras. Depois, o juiz de novo para `casca.7`, 10, 12, 16, 17, 21, 30–34.
 
 ## Fila de etapas
 
@@ -42,6 +44,7 @@ Fonte única do "onde estamos". Atualize ao concluir cada passo de uma etapa e a
 | 2026-12-14 | A primeira tela mostra os mesmos Agentes do T3 Code (Claude, Codex, Antigravity e a lista expandida). |
 | 2026-12-14 | "Configurar" faz o mesmo que no T3 Code: abre o fluxo de configuração do Agente (Etapa 2). |
 | 2026-12-14 | O usuário revisa antes do merge: abra o PR e espere o "pode mesclar". |
+| 2026-12-15 | "Ativar" segue a regra da régua (executável instalado ou login pela conta → cartão; senão, "Configurar"). O diálogo de "Explorar" se chama "Adicionar Provedor". |
 | 2026-12-14 | Medidas do tema claro saem de `casca.1–11` até a Etapa 3, para o juiz não cobrá-las agora. Recupere-as de `14628ec:docs/paridade/inventario/casca.json`. |
 
 ## Armadilhas da bancada
