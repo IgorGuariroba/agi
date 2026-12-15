@@ -426,8 +426,6 @@ pub(super) struct Explorar {
     concluindo: bool,
     /// Toast de "Adicionar instância" feito fora do quadro (instalação em segundo plano).
     concluido: Option<Pedido>,
-    /// Marcação de Provedor antes de abrir um formulário; volta ao "Buscar no Registro" (casca.39).
-    anterior: Option<Selecao>,
 }
 
 impl Default for Explorar {
@@ -457,7 +455,6 @@ impl Default for Explorar {
             altura_corpo: 0.,
             concluindo: false,
             concluido: None,
-            anterior: None,
         }
     }
 }
@@ -1623,21 +1620,18 @@ impl Explorar {
     /// Abre "Comando ACP local" (`manual` falso) ou "Inserir manualmente": nenhum Provedor fica
     /// marcado enquanto o formulário está aberto (casca.39).
     fn entrar_formulario(&mut self, manual: bool) {
-        if !self.manual && !self.local {
-            self.anterior = Some(std::mem::replace(&mut self.selecao, Selecao::Nenhuma));
-        }
         self.selecao = Selecao::Nenhuma;
         self.manual = manual;
         self.local = !manual;
         self.erro = None;
     }
 
-    /// "Buscar no Registro": volta à lista e restaura a marcação de antes do formulário.
+    /// "Buscar no Registro": volta à lista sem nenhum cartão marcado (casca.53).
     fn voltar_ao_registro(&mut self) {
         self.manual = false;
         self.local = false;
         self.erro = None;
-        self.selecao = self.anterior.take().unwrap_or(Selecao::Nenhuma);
+        self.selecao = Selecao::Nenhuma;
     }
 
     /// Seletor "Origem do ACP" (casca.52/53): menu com "Registro ACP" e "Comando local".
@@ -1651,7 +1645,7 @@ impl Explorar {
         ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
             egui::ComboBox::from_id_salt("origem_acp")
                 .width(rect.width())
-                .selected_text(atual)
+                .selected_text(egui::RichText::new(atual).font(fonte(14., false)))
                 .show_ui(ui, |ui| {
                     ui.selectable_value(&mut escolha, "Registro ACP", "Registro ACP");
                     ui.selectable_value(&mut escolha, "Comando local", "Comando local");

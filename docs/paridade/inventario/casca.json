@@ -4876,6 +4876,10 @@
         {
           "regua": "texto=Browse",
           "agi": "Explorar"
+        },
+        {
+          "regua": "espera=[aria-label=\"Add Amp\"]",
+          "agi": "espera=Adicionar Amp"
         }
       ],
       "controles": [
@@ -7109,7 +7113,7 @@
         },
         {
           "regua": "input[placeholder=\"e.g. Work\"]",
-          "agi": "Rótulo"
+          "agi": "Campo: Rótulo"
         },
         {
           "regua": "digitar=Grok extra",
@@ -7117,7 +7121,7 @@
         },
         {
           "regua": "input[placeholder=\"cursor_work\"]",
-          "agi": "ID da instância"
+          "agi": "Campo: ID da instância"
         },
         {
           "regua": "digitar=grok_extra",
@@ -7149,8 +7153,8 @@
           ]
         },
         {
-          "regua": "Sign in: Grok Build",
-          "agi": "Entrar: Grok Build",
+          "regua": "Sign in: Grok extra",
+          "agi": "Entrar: Grok extra",
           "texto": [
             "largura"
           ],

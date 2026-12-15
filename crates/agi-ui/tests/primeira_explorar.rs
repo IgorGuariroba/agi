@@ -885,7 +885,7 @@ fn codex_marcado(h: &Harness<'static, AppUi<TransporteMemoria>>) -> bool {
 }
 
 #[test]
-fn formularios_tiram_a_marcacao_dos_provedores_e_buscar_devolve() {
+fn formularios_tiram_a_marcacao_dos_provedores_e_buscar_nao_restaura() {
     let pasta = tempfile::tempdir().unwrap();
     let mut h = harness(app_instalavel(pasta.path(), InstaladorFalso::default()));
     h.run();
@@ -898,8 +898,8 @@ fn formularios_tiram_a_marcacao_dos_provedores_e_buscar_devolve() {
     h.run();
     h.run();
     assert!(
-        codex_marcado(&h),
-        "Buscar volta a marcar o Provedor de antes"
+        !codex_marcado(&h),
+        "Buscar volta sem cartão marcado (casca.53)"
     );
     h.get_by_label("Comando ACP local").click();
     h.run();

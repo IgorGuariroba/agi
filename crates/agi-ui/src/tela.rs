@@ -637,17 +637,24 @@ impl<T: TransporteDaemon> AppUi<T> {
                     n.set_label(texto.clone());
                 });
                 if let Some(corpo) = &toast.texto {
-                    ui.put(
-                        egui::Rect::from_min_size(
-                            caixa_rect.min + egui::vec2(39., 35.),
-                            egui::vec2(largura_texto, altura - 48.),
-                        ),
-                        egui::Label::new(
-                            egui::RichText::new(corpo)
-                                .font(fonte.clone())
-                                .color(egui::Color32::from_rgb(161, 161, 161)),
-                        )
-                        .wrap(),
+                    // Alinhado à esquerda: o layout herdado da caixa esticava as palavras.
+                    ui.scope_builder(
+                        egui::UiBuilder::new()
+                            .max_rect(egui::Rect::from_min_size(
+                                caixa_rect.min + egui::vec2(39., 35.),
+                                egui::vec2(largura_texto, altura - 48.),
+                            ))
+                            .layout(egui::Layout::top_down(egui::Align::LEFT)),
+                        |ui| {
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(corpo)
+                                        .font(fonte.clone())
+                                        .color(egui::Color32::from_rgb(161, 161, 161)),
+                                )
+                                .wrap(),
+                            );
+                        },
                     );
                 }
                 let x_rect = egui::Rect::from_min_size(
