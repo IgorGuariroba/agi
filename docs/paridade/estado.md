@@ -8,7 +8,8 @@ Fonte única do "onde estamos". Atualize ao concluir cada passo de uma etapa e a
 - **Etapa 2 em andamento** (ROADMAP `P.4`, branch `feat/paridade-configurar`, empilhada sobre o PR #50): inventário do fluxo "Configurar" commitado, `casca.13–24`. Login real, instalação e rede ficaram `somente_fonte` (`casca.24` lista o que não foi visto).
 - **Login real do Claude feito com o usuário** (2026-12-14), em raiz isolada já apagada. Os estados viraram `casca.25–29` (link vencido, falha no retorno, código pelo terminal, Agente pronto, faixa Projetos com Agente pronto), todos `somente_fonte`; o gerador é `target/paridade/explorar/casca/build3.py`.
 - **`casca.13` implementado** em `crates/agi-ui/src/tela/primeira.rs`: "Configurar Claude" abre o cartão em "Passo 2 de 2" (barra de progresso, "Instalado · versão", "Entrar em claude.com", "Abrir claude.com", "Outras formas de entrar") e "Cancelar" volta. `comparar casca.13` sem divergências. Os botões do passo 2 ainda não agem (casca.14–17).
-- **Próximo passo:** juiz de `casca.1–13` (passo 4 do ciclo) e PR; depois `casca.14` (efeito de "Abrir claude.com").
+- **Juiz de `casca.1–13` (2026-12-14): 12 reprovados** (`vereditos.jsonl`). Divergências recorrentes: botões sem hover (o `fill` do egui anula o hover), sem cursor pointer, anel de foco em primária a 50% em vez de 2 px sólido, bordas #1c1c1c em vez de #313131/#242424, sem sombra no primário, textos com caixa de 16 px em vez de 20 px, título sem tracking, "Agentes" sem papel de heading, sem região "Welcome". Funcionais: "Configurar todos", "Ativar", "Explorar" e os botões do passo 2 sem efeito. O juiz também cobrou o tema claro, que o usuário adiou para a Etapa 3.
+- **Próximo passo:** corrigir as divergências visuais comuns no `botao()` e no `texto()` de `primeira.rs`, decidir com o usuário como tratar as medidas do tema claro nos itens `casca.1–10` (o juiz as conta) e dar efeito aos botões; depois, juiz de novo.
 
 ## Fila de etapas
 
