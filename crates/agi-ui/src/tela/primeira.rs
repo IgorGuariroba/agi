@@ -477,6 +477,24 @@ fn botao(
     primario: bool,
 ) -> egui::Response {
     let largura = medir(ui, rotulo, fonte(tamanho, false)).x + 2. * padding + 2.;
+    botao_de_largura(
+        ui, direita, topo, largura, altura, rotulo, nome, tamanho, primario,
+    )
+}
+
+/// Botão de largura dada: o rodapé fixa a largura de quem a régua mede (casca.37).
+#[expect(clippy::too_many_arguments, reason = "Cada medida vem da régua.")]
+pub(super) fn botao_de_largura(
+    ui: &mut egui::Ui,
+    direita: f32,
+    topo: f32,
+    largura: f32,
+    altura: f32,
+    rotulo: &str,
+    nome: &str,
+    tamanho: f32,
+    primario: bool,
+) -> egui::Response {
     let rect = Rect::from_min_size(Pos2::new(direita - largura, topo), vec2(largura, altura));
     let ativo = ui.is_enabled();
     let resposta = ui

@@ -4892,9 +4892,6 @@
           "ancora": "direita",
           "texto": [
             "largura"
-          ],
-          "reflui": [
-            "x"
           ]
         },
         {
@@ -5155,10 +5152,44 @@
     "roteiro": {
       "fixture": "Raiz nova da régua (home e pasta de projeto vazias): `t3 serve` isolado, sem Agente configurado e sem login, janela 1440x900, escala 1, prefers-color-scheme escuro, tela inicial /welcome e stub de window.open que guarda a URL e devolve null. Depende do que a máquina tem instalado: nesta, o executável `pi` e o do Grok Build existem; fx, Kiro, Muse Code e OpenCode não. Não pressione Enter em terminal, 'Finish', 'Add' do registro nem instaladores.",
       "passos": [
-        "Abrir o diálogo por 'Browse' (casca.37).",
-        "Fechar com Esc; reabrir e clicar no fundo (100,450); reabrir e clicar em 'Close'; reabrir e clicar em 'Cancel'."
+        "Abrir o diálogo por 'Browse' (casca.37), fechar com 'Close' e medir 'Browse' (x=1024, y=466, 56x24).",
+        "Reabrir por 'Browse': o diálogo volta ao passo 1 com Codex marcado; medir título, 'Close', 'Cancel' e 'Configure manually'.",
+        "Fechar com 'Cancel' e medir a primeira tela de novo.",
+        "Não executável no harness (sem tecla e sem clique fora): Esc e clique no fundo (100,450) ficam como conferência manual."
       ],
-      "esperado": "Os quatro modos fecham o diálogo de uma vez (<0,8 s), voltam à primeira tela (/welcome) sem alterar nada e devolvem o foco ao botão 'Browse'. Reabrir recomeça no passo 1 com Codex marcado. No passo 2 (depois de 'Next' com outro provedor marcado) Esc também fecha."
+      "esperado": "Os quatro modos fecham o diálogo de uma vez (<0,8 s), voltam à primeira tela (/welcome) sem alterar nada e devolvem o foco ao botão 'Browse'. Reabrir recomeça no passo 1 com Codex marcado. No passo 2 (depois de 'Next' com outro provedor marcado) Esc também fecha.",
+      "cliques": [
+        {
+          "regua": "texto=Add more agents",
+          "agi": "Adicionar mais Agentes"
+        },
+        {
+          "regua": "texto=Browse",
+          "agi": "Explorar"
+        },
+        {
+          "regua": "button[aria-label=\"Close\"]",
+          "agi": "Fechar"
+        },
+        {
+          "regua": "texto=Browse",
+          "agi": "Explorar"
+        },
+        {
+          "regua": "texto=Cancel",
+          "agi": "Cancelar"
+        }
+      ],
+      "controles": [
+        {
+          "regua": "Browse",
+          "agi": "Explorar",
+          "ancora": "direita",
+          "texto": [
+            "largura"
+          ]
+        }
+      ]
     },
     "estados": [
       "aberto",
@@ -5169,42 +5200,117 @@
       {
         "largura": 1440,
         "tema": "escuro",
+        "cliques": 3,
         "valores": {
-          "fechar": {
+          "Browse": {
+            "x": 1023.98,
+            "y": 465.5,
+            "largura": 56.02,
+            "altura": 24.0,
+            "nome": "Browse"
+          }
+        },
+        "controles": [
+          {
+            "regua": "Browse",
+            "agi": "Explorar",
+            "ancora": "direita",
+            "texto": [
+              "largura"
+            ]
+          }
+        ]
+      },
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "cliques": 4,
+        "valores": {
+          "Add provider": {
+            "x": 361.0,
+            "y": 41.0,
+            "largura": 718.0,
+            "altura": 27.5,
+            "nome": "Add provider"
+          },
+          "Close": {
             "x": 1063.0,
             "y": 25.0,
             "largura": 32.0,
             "altura": 32.0,
-            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
-            "tamanho": "14px",
-            "peso": "500",
-            "altura_linha": "20px",
-            "cor": "#f5f5f5",
-            "fundo": "#000000",
-            "raio": "8px",
-            "padding": "0px",
-            "borda": "1px #000000",
-            "sombra": "nenhuma",
             "nome": "Close"
           },
-          "cancelar": {
-            "x": 736.0,
+          "Cancel": {
+            "x": 736.05,
             "y": 839.0,
-            "largura": 63.6,
+            "largura": 63.59,
             "altura": 28.0,
-            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
-            "tamanho": "14px",
-            "peso": "500",
-            "altura_linha": "20px",
-            "cor": "#a1a1a1",
-            "fundo": "#000000",
-            "raio": "8px",
-            "padding": "0px 9px",
-            "borda": "1px #000000",
-            "sombra": "nenhuma",
             "nome": "Cancel"
+          },
+          "Configure manually": {
+            "x": 807.64,
+            "y": 839.0,
+            "largura": 140.62,
+            "altura": 28.0,
+            "nome": "Configure manually"
           }
-        }
+        },
+        "controles": [
+          {
+            "regua": "Add provider",
+            "agi": "Adicionar Provedor",
+            "texto": [
+              "largura"
+            ]
+          },
+          {
+            "regua": "Close",
+            "agi": "Fechar"
+          },
+          {
+            "regua": "Cancel",
+            "agi": "Cancelar",
+            "ancora": "direita",
+            "texto": [
+              "largura"
+            ],
+            "reflui": [
+              "x"
+            ]
+          },
+          {
+            "regua": "Configure manually",
+            "agi": "Configurar manual",
+            "ancora": "direita",
+            "texto": [
+              "largura"
+            ]
+          }
+        ]
+      },
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "cliques": 5,
+        "valores": {
+          "Browse": {
+            "x": 1023.98,
+            "y": 465.5,
+            "largura": 56.02,
+            "altura": 24.0,
+            "nome": "Browse"
+          }
+        },
+        "controles": [
+          {
+            "regua": "Browse",
+            "agi": "Explorar",
+            "ancora": "direita",
+            "texto": [
+              "largura"
+            ]
+          }
+        ]
       }
     ],
     "textos": [
@@ -5216,15 +5322,9 @@
     ],
     "persistencia": "Nada é gravado.",
     "fontes": [
-      "target/paridade/explorar/casca/evidencias/13-dialogo/regua.png",
-      "target/paridade/explorar/casca/evidencias/13-dialogo/dom.json",
-      "target/paridade/explorar/casca/evidencias/13-dialogo/aria.json",
-      "target/paridade/explorar/casca/evidencias/13-apos-esc/regua.png",
-      "target/paridade/explorar/casca/evidencias/13-apos-fora/regua.png",
-      "target/paridade/explorar/casca/evidencias/13-x-hover/regua.png",
-      "target/paridade/explorar/casca/evidencias/14-x-hover/regua.png",
-      "target/paridade/explorar/casca/evidencias/13.json",
-      "target/paridade/explorar/casca/evidencias/14.json"
+      "target/paridade/evidencias/casca.38/1440-escuro-3-cliques-_x8iih73/dom.json",
+      "target/paridade/evidencias/casca.38/1440-escuro-4-cliques-386v6kh4/dom.json",
+      "target/paridade/evidencias/casca.38/1440-escuro-5-cliques-6gkarx8p/dom.json"
     ]
   },
   {
@@ -5233,10 +5333,59 @@
     "roteiro": {
       "fixture": "Raiz nova da régua (home e pasta de projeto vazias): `t3 serve` isolado, sem Agente configurado e sem login, janela 1440x900, escala 1, prefers-color-scheme escuro, tela inicial /welcome e stub de window.open que guarda a URL e devolve null. Depende do que a máquina tem instalado: nesta, o executável `pi` e o do Grok Build existem; fx, Kiro, Muse Code e OpenCode não. Não pressione Enter em terminal, 'Finish', 'Add' do registro nem instaladores.",
       "passos": [
-        "Abrir o diálogo por 'Browse'.",
-        "Ler o passo 1; clicar em 'Show less'; clicar em 'Grok Build'; clicar em 'Enter manually'; clicar em 'Next'."
+        "Abrir o diálogo por 'Browse' e clicar em 'Show less': medir 'Show more' (botão, 603,75) e o rodapé 'Cancel'; o diálogo encolhe para 517,5 px e se centraliza.",
+        "Marcar 'Grok Build': o rodapé vira 'Cancel' e 'Next' (medidos).",
+        "Clicar em 'Show more' e em 'Enter manually': medir 'Search registry' (o formulário completo é o casca.53).",
+        "Não executável no harness: busca 'kilo'/'zzzqq', digitação na busca, links 'About' e 'Add' do registro."
       ],
-      "esperado": "Passo 1: título 'Provider' e grade de 2 colunas de cartões 353x44 (Codex marcado com selo azul, Claude, Grok Build, OpenCode, Antigravity, Muse Code, Pi); 'Show less' (86x24) recolhe a grade e tudo o que vem abaixo ('Show more' reaparece); abaixo, 'More providers': fx e Kiro (selo 'Early Access' 65x16). Divisor 'Or choose from ACP Registry'. Linha com a busca 'Search ACP Registry' (placeholder 'Search agents…', 413x26) e dois botões: 'Enter manually' (113x28) e 'Local ACP command' (150x28). Lista de 38 agentes (nome 14px, descrição 12px cinza, link 'About <nome>' de 24x24 e botão 'Add <nome>' de 37x24). Busca 'kilo' filtra para '1 compatible agent found.' (Kilo); 'zzzqq' mostra '0 compatible agents found.' com 'No compatible agents found' e 'Try a broader search.'; apagar o texto devolve os 38. Marcar outro provedor (Grok Build) troca o rodapé para 'Cancel' e 'Next'; 'Next' abre o passo 'Identity' com os campos 'Label' ('Shown in the provider list.'), 'Instance ID' ('Letters, digits, '-', or '_'.') e 'Accent color' ('Optional marker shown in the picker.') e os botões 'Back' e 'Next'. 'Enter manually' troca a lista por um formulário: 'Enter an official registry ID and any local executable or auth override.', campos 'ACP source', 'Registry agent ID', 'Executable override', 'Authentication method' e o botão 'Search registry'. Não pressionei 'Add', 'Sign in to Codex', 'Configure manually' nem os links 'About'."
+      "esperado": "Passo 1: título 'Provider' e grade de 2 colunas de cartões 353x44 (Codex marcado com selo azul, Claude, Grok Build, OpenCode, Antigravity, Muse Code, Pi); 'Show less' (86x24) recolhe a grade e tudo o que vem abaixo ('Show more' reaparece); abaixo, 'More providers': fx e Kiro (selo 'Early Access' 65x16). Divisor 'Or choose from ACP Registry'. Linha com a busca 'Search ACP Registry' (placeholder 'Search agents…', 413x26) e dois botões: 'Enter manually' (113x28) e 'Local ACP command' (150x28). Lista de 38 agentes (nome 14px, descrição 12px cinza, link 'About <nome>' de 24x24 e botão 'Add <nome>' de 37x24). Busca 'kilo' filtra para '1 compatible agent found.' (Kilo); 'zzzqq' mostra '0 compatible agents found.' com 'No compatible agents found' e 'Try a broader search.'; apagar o texto devolve os 38. Marcar outro provedor (Grok Build) troca o rodapé para 'Cancel' e 'Next'; 'Next' abre o passo 'Identity' com os campos 'Label' ('Shown in the provider list.'), 'Instance ID' ('Letters, digits, '-', or '_'.') e 'Accent color' ('Optional marker shown in the picker.') e os botões 'Back' e 'Next'. 'Enter manually' troca a lista por um formulário: 'Enter an official registry ID and any local executable or auth override.', campos 'ACP source', 'Registry agent ID', 'Executable override', 'Authentication method' e o botão 'Search registry'. Não pressionei 'Add', 'Sign in to Codex', 'Configure manually' nem os links 'About'.",
+      "cliques": [
+        {
+          "regua": "texto=Add more agents",
+          "agi": "Adicionar mais Agentes"
+        },
+        {
+          "regua": "texto=Browse",
+          "agi": "Explorar"
+        },
+        {
+          "regua": "texto=Show less",
+          "agi": "Mostrar menos"
+        },
+        {
+          "regua": "texto=Grok Build",
+          "agi": "Grok Build"
+        },
+        {
+          "regua": "texto=Show more",
+          "agi": "Mostrar mais"
+        },
+        {
+          "regua": "texto=Enter manually",
+          "agi": "Inserir manualmente"
+        }
+      ],
+      "controles": [
+        {
+          "regua": "Show more",
+          "agi": "Mostrar mais",
+          "indice": 2,
+          "texto": [
+            "largura"
+          ]
+        },
+        {
+          "regua": "Cancel",
+          "agi": "Cancelar",
+          "ancora": "direita",
+          "texto": [
+            "largura"
+          ],
+          "reflui": [
+            "x"
+          ]
+        }
+      ]
     },
     "estados": [
       "passo 1",
@@ -5247,7 +5396,116 @@
       "passo 2 Identity"
     ],
     "comportamento": "A lista, a contagem e as descrições vêm do ACP Registry, consultado pela rede ao abrir; podem mudar. 'Add' e 'Sign in to Codex' iniciariam configuração real e ficam fora.",
-    "medidas": [],
+    "medidas": [
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "cliques": 3,
+        "valores": {
+          "Show more": {
+            "x": 361.0,
+            "y": 603.75,
+            "largura": 92.7,
+            "altura": 24.0,
+            "nome": "Show more"
+          },
+          "Cancel": {
+            "x": 736.05,
+            "y": 663.75,
+            "largura": 63.59,
+            "altura": 28.0,
+            "nome": "Cancel"
+          }
+        },
+        "controles": [
+          {
+            "regua": "Show more",
+            "agi": "Mostrar mais",
+            "indice": 2,
+            "texto": [
+              "largura"
+            ]
+          },
+          {
+            "regua": "Cancel",
+            "agi": "Cancelar",
+            "ancora": "direita",
+            "texto": [
+              "largura"
+            ],
+            "reflui": [
+              "x"
+            ]
+          }
+        ]
+      },
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "cliques": 4,
+        "valores": {
+          "Next": {
+            "x": 1030.2,
+            "y": 663.75,
+            "largura": 48.8,
+            "altura": 28.0,
+            "nome": "Next"
+          },
+          "Cancel": {
+            "x": 958.61,
+            "y": 663.75,
+            "largura": 63.59,
+            "altura": 28.0,
+            "nome": "Cancel"
+          }
+        },
+        "controles": [
+          {
+            "regua": "Next",
+            "agi": "Próximo",
+            "ancora": "direita",
+            "texto": [
+              "largura"
+            ]
+          },
+          {
+            "regua": "Cancel",
+            "agi": "Cancelar",
+            "ancora": "direita",
+            "texto": [
+              "largura"
+            ],
+            "reflui": [
+              "x"
+            ]
+          }
+        ]
+      },
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "cliques": 6,
+        "valores": {
+          "Search registry": {
+            "x": 982.3,
+            "y": 507.5,
+            "largura": 96.7,
+            "altura": 24.0,
+            "nome": "Search registry"
+          }
+        },
+        "controles": [
+          {
+            "regua": "Search registry",
+            "agi": "Buscar no Registro",
+            "ancora": "direita",
+            "texto": [
+              "largura"
+            ]
+          }
+        ]
+      }
+    ],
     "textos": [
       "Show less",
       "More providers",
@@ -5269,18 +5527,9 @@
     "atalhos": [],
     "persistencia": "Buscar e marcar nada gravam; a escolha só vale ao concluir o assistente (não exercitado).",
     "fontes": [
-      "target/paridade/explorar/casca/evidencias/13-dialogo/regua.png",
-      "target/paridade/explorar/casca/evidencias/13-dialogo/dom.json",
-      "target/paridade/explorar/casca/evidencias/13-dialogo/aria.json",
-      "target/paridade/explorar/casca/evidencias/14-busca-foco/regua.png",
-      "target/paridade/explorar/casca/evidencias/14-busca-kilo/regua.png",
-      "target/paridade/explorar/casca/evidencias/14-busca-vazia/regua.png",
-      "target/paridade/explorar/casca/evidencias/14-showless/regua.png",
-      "target/paridade/explorar/casca/evidencias/14-next/regua.png",
-      "target/paridade/explorar/casca/evidencias/13-manual/regua.png",
-      "target/paridade/explorar/casca/evidencias/13-grok/regua.png",
-      "target/paridade/explorar/casca/evidencias/14.json",
-      "target/paridade/explorar/casca/evidencias/13.json"
+      "target/paridade/evidencias/casca.39/1440-escuro-3-cliques-6kvjmn2w/dom.json",
+      "target/paridade/evidencias/casca.39/1440-escuro-4-cliques-08rf33gw/dom.json",
+      "target/paridade/evidencias/casca.39/1440-escuro-6-cliques-h85k5sir/dom.json"
     ],
     "somente_fonte": "A lista do ACP Registry vem da rede (contagem e textos mudam), e 'Add', 'Sign in to Codex', 'Configure manually' e os links 'About' configuram ou abrem serviços reais; a régua foi explorada só até o passo 'Identity'."
   },
@@ -8860,6 +9109,9 @@
           "ancora": "direita",
           "texto": [
             "largura"
+          ],
+          "reflui": [
+            "x"
           ]
         }
       ]
@@ -9078,6 +9330,9 @@
             "ancora": "direita",
             "texto": [
               "largura"
+            ],
+            "reflui": [
+              "x"
             ]
           },
           {
@@ -9136,11 +9391,9 @@
     "roteiro": {
       "fixture": "Raiz nova da régua (home e pasta de projeto vazias): `t3 serve` isolado, sem Agente configurado e sem login, janela 1440x900, escala 1, prefers-color-scheme escuro, tela inicial /welcome e stub de window.open que guarda a URL e devolve null. Depende do que a máquina tem instalado: nesta, o executável `pi` e o do Grok Build existem; fx, Kiro, Muse Code e OpenCode não. Raiz descartável por fluxo: concluir 'Add instance' grava na home da raiz. Não clique em 'Sign in', 'Sign in to Codex' nem nos links 'Docs' e 'Source'; 'Add' de agente do registro baixa/instala dentro da home da raiz (npm ou binário).",
       "passos": [
-        "Abrir a primeira tela (1440x900, escala 1, tema escuro) com o stub de window.open e clicar em 'Add more agents' para expandir.",
-        "Clicar em 'Browse' e esperar ~2 s (o registro carrega).",
-        "Clicar em 'Enter manually' e medir o formulário (janela 768x868, y=16).",
-        "Digitar 'devin' em 'Registry agent ID' (placeholder 'devin'); clicar em 'Next' e medir o passo 2.",
-        "Voltar à lista: em 'Enter manually', clicar em 'Search registry' e depois em 'Next'."
+        "Abrir 'Browse' e clicar em 'Enter manually': medir o formulário (janela 768x868; 'Search registry' em y=507,5; campos em 631,5, 701,5 e 789,5).",
+        "Clicar em 'Search registry' e depois em 'Next' sem agente marcado: o rodapé fica 'Cancel' e 'Next' (medidos); a mensagem 'Select an ACP or configure one manually.' fica como texto.",
+        "Não executável no harness: digitar 'devin' e 'Next' (passo 2 sem baixar). Hoje 'Próximo' com o ID instala direto (buscar_manual): divergência de comportamento, não medida."
       ],
       "esperado": "Formulário: 'Search registry' (97x24, x=982, y=560.5), 'ACP source' (seletor 'ACP Registry', 224x28, x=839), 'Registry agent ID' (placeholder 'devin'; 'Agent identifier from the official ACP Registry, for example 'devin'.'), 'Executable override' (placeholder 'Registry default'; 'Executable on this environment. For registry agents, this overrides the distribution executable while keeping its arguments and environment.') e 'Authentication method' (placeholder 'auto'; 'Optional ACP authentication method ID. By default, the first agent-managed method is selected.'); rodapé 'Cancel' e 'Next'. Com 'devin', 'Next' vai direto ao passo 2 (janela 768x493.5, y=203.25, sem baixar nada): o passo 1 vira 'Provider, step 1, devin', o 3 se chama 'Sign in'; 'Label' vazio (placeholder 'e.g. Work'), 'Instance ID' = 'acpRegistry_custom' (placeholder 'acpRegistry_work'), seletor 'Add accent color for ACP Registry', rodapé 'Back' e 'Continue to sign-in'. 'Search registry' leva de volta à lista de agentes do registro ('Choose an agent', '38 compatible agents found.'); nesse estado, 'Next' sem nenhum agente marcado mostra 'Select an ACP or configure one manually.' acima do rodapé.",
       "cliques": [
@@ -9155,28 +9408,34 @@
         {
           "regua": "texto=Enter manually",
           "agi": "Inserir manualmente"
+        },
+        {
+          "regua": "texto=Search registry",
+          "agi": "Buscar no Registro"
+        },
+        {
+          "regua": "texto=Next",
+          "agi": "Próximo"
         }
       ],
       "controles": [
         {
-          "regua": "Search registry",
-          "agi": "Buscar no registro",
+          "regua": "Next",
+          "agi": "Próximo",
+          "ancora": "direita",
           "texto": [
             "largura"
           ]
         },
         {
-          "regua": "Registry agent ID",
-          "agi": "ID do agente do registro",
+          "regua": "Cancel",
+          "agi": "Cancelar",
+          "ancora": "direita",
           "texto": [
             "largura"
-          ]
-        },
-        {
-          "regua": "Executable override",
-          "agi": "Executável alternativo",
-          "texto": [
-            "largura"
+          ],
+          "reflui": [
+            "x"
           ]
         }
       ]
@@ -9192,333 +9451,90 @@
       {
         "largura": 1440,
         "tema": "escuro",
+        "cliques": 3,
         "valores": {
-          "janela": {
-            "x": 336.0,
-            "y": 16.0,
-            "largura": 768.0,
-            "altura": 868.0,
-            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
-            "tamanho": "16px",
-            "peso": "400",
-            "altura_linha": "24px",
-            "cor": "#f5f5f5",
-            "fundo": "#000000",
-            "raio": "16px",
-            "padding": "0px",
-            "borda": "1px #141414",
-            "sombra": "rgba(255, 255, 255, 0.04) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0.9) 0px 24px 72px -20px"
-          },
-          "titulo": {
-            "x": 361.0,
-            "y": 41.0,
-            "largura": 718.0,
-            "altura": 27.5,
-            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
-            "tamanho": "20px",
-            "peso": "600",
-            "altura_linha": "27.5px",
-            "cor": "#f5f5f5",
-            "fundo": "#000000",
-            "raio": "0px",
-            "padding": "0px",
-            "borda": "0px",
-            "sombra": "nenhuma",
-            "nome": "Add provider"
-          },
-          "busca": {
+          "Search registry": {
             "x": 982.3,
-            "y": 560.5,
+            "y": 507.5,
             "largura": 96.7,
             "altura": 24.0,
-            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
-            "tamanho": "12px",
-            "peso": "500",
-            "altura_linha": "16px",
-            "cor": "#f5f5f5",
-            "fundo": "#000000",
-            "raio": "8px",
-            "padding": "0px 7px",
-            "borda": "1px #000000",
-            "sombra": "nenhuma",
             "nome": "Search registry"
           },
-          "fonte": {
-            "x": 839.0,
-            "y": 626.5,
-            "largura": 224.0,
-            "altura": 28.0,
-            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
-            "tamanho": "14px",
-            "peso": "400",
-            "altura_linha": "20px",
-            "cor": "#f5f5f5",
-            "fundo": "#090909",
-            "raio": "8px",
-            "padding": "0px 9px",
-            "borda": "1px #1c1c1c",
-            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px",
-            "nome": "ACP source"
-          },
-          "id": {
+          "Registry agent ID": {
             "x": 377.0,
-            "y": 684.5,
-            "largura": 108.2,
+            "y": 631.5,
+            "largura": 108.17,
             "altura": 16.0,
-            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
-            "tamanho": "14px",
-            "peso": "500",
-            "altura_linha": "20px",
-            "cor": "#f5f5f5",
-            "fundo": "#000000",
-            "raio": "0px",
-            "padding": "0px",
-            "borda": "0px",
-            "sombra": "nenhuma",
             "nome": "Registry agent ID"
           },
-          "exec": {
+          "Executable override": {
             "x": 377.0,
-            "y": 754.5,
-            "largura": 123.8,
+            "y": 701.5,
+            "largura": 123.75,
             "altura": 16.0,
-            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
-            "tamanho": "14px",
-            "peso": "500",
-            "altura_linha": "20px",
-            "cor": "#f5f5f5",
-            "fundo": "#000000",
-            "raio": "0px",
-            "padding": "0px",
-            "borda": "0px",
-            "sombra": "nenhuma",
             "nome": "Executable override"
           },
-          "auth": {
+          "Authentication method": {
             "x": 377.0,
-            "y": 842.5,
-            "largura": 139.3,
+            "y": 789.5,
+            "largura": 139.33,
             "altura": 16.0,
-            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
-            "tamanho": "14px",
-            "peso": "500",
-            "altura_linha": "20px",
-            "cor": "#f5f5f5",
-            "fundo": "#000000",
-            "raio": "0px",
-            "padding": "0px",
-            "borda": "0px",
-            "sombra": "nenhuma",
             "nome": "Authentication method"
-          },
-          "cancelar": {
-            "x": 958.6,
-            "y": 839.0,
-            "largura": 63.6,
-            "altura": 28.0,
-            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
-            "tamanho": "14px",
-            "peso": "500",
-            "altura_linha": "20px",
-            "cor": "#a1a1a1",
-            "fundo": "#000000",
-            "raio": "8px",
-            "padding": "0px 9px",
-            "borda": "1px #000000",
-            "sombra": "nenhuma",
-            "nome": "Cancel"
-          },
-          "proximo": {
-            "x": 1030.2,
-            "y": 839.0,
-            "largura": 48.8,
-            "altura": 28.0,
-            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
-            "tamanho": "14px",
-            "peso": "500",
-            "altura_linha": "20px",
-            "cor": "#ffffff",
-            "fundo": "#346bf1",
-            "raio": "8px",
-            "padding": "0px 9px",
-            "borda": "1px #346bf1",
-            "sombra": "oklab(0.999994 0.0000455678 0.0000200868 / 0.16) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0.571 -0.021951 -0.20885 / 0.24) 0px 1px 2px 0px",
-            "nome": "Next"
           }
-        }
+        },
+        "controles": [
+          {
+            "regua": "Search registry",
+            "agi": "Buscar no Registro",
+            "ancora": "direita",
+            "texto": [
+              "largura"
+            ]
+          },
+          {
+            "regua": "Registry agent ID",
+            "agi": "ID do agente no Registro",
+            "indice": 2,
+            "texto": [
+              "largura"
+            ]
+          },
+          {
+            "regua": "Executable override",
+            "agi": "Substituir executável",
+            "indice": 2,
+            "texto": [
+              "largura"
+            ]
+          },
+          {
+            "regua": "Authentication method",
+            "agi": "Método de autenticação",
+            "indice": 2,
+            "texto": [
+              "largura"
+            ]
+          }
+        ]
       },
       {
         "largura": 1440,
         "tema": "escuro",
+        "cliques": 5,
         "valores": {
-          "janela": {
-            "x": 336.0,
-            "y": 203.2,
-            "largura": 768.0,
-            "altura": 493.5,
-            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
-            "tamanho": "16px",
-            "peso": "400",
-            "altura_linha": "24px",
-            "cor": "#f5f5f5",
-            "fundo": "#000000",
-            "raio": "16px",
-            "padding": "0px",
-            "borda": "1px #141414",
-            "sombra": "rgba(255, 255, 255, 0.04) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0.9) 0px 24px 72px -20px"
-          },
-          "titulo": {
-            "x": 361.0,
-            "y": 228.2,
-            "largura": 718.0,
-            "altura": 27.5,
-            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
-            "tamanho": "20px",
-            "peso": "600",
-            "altura_linha": "27.5px",
-            "cor": "#f5f5f5",
-            "fundo": "#000000",
-            "raio": "0px",
-            "padding": "0px",
-            "borda": "0px",
-            "sombra": "nenhuma",
-            "nome": "Add provider"
-          },
-          "descricao": {
-            "x": 361.0,
-            "y": 263.8,
-            "largura": 718.0,
-            "altura": 20.0,
-            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
-            "tamanho": "14px",
-            "peso": "400",
-            "altura_linha": "20px",
-            "cor": "#a1a1a1",
-            "fundo": "#000000",
-            "raio": "0px",
-            "padding": "0px",
-            "borda": "0px",
-            "sombra": "nenhuma",
-            "nome": "Add an account or configure a provider on omarchy-desk."
-          },
-          "fechar": {
-            "x": 1063.0,
-            "y": 212.2,
-            "largura": 32.0,
-            "altura": 32.0,
-            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
-            "tamanho": "14px",
-            "peso": "500",
-            "altura_linha": "20px",
-            "cor": "#f5f5f5",
-            "fundo": "#000000",
-            "raio": "8px",
-            "padding": "0px",
-            "borda": "1px #000000",
-            "sombra": "nenhuma",
-            "nome": "Close"
-          },
-          "passo1": {
-            "x": 365.0,
-            "y": 295.8,
-            "largura": 234.0,
-            "altura": 36.0,
-            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
-            "tamanho": "16px",
-            "peso": "400",
-            "altura_linha": "24px",
-            "cor": "#f5f5f5",
-            "fundo": "#000000",
-            "raio": "8px",
-            "padding": "8px 10px",
-            "borda": "0px",
-            "sombra": "nenhuma",
-            "nome": "Provider, step 1, devin"
-          },
-          "passo2": {
-            "x": 603.0,
-            "y": 295.8,
-            "largura": 234.0,
-            "altura": 36.0,
-            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
-            "tamanho": "16px",
-            "peso": "400",
-            "altura_linha": "24px",
-            "cor": "#f5f5f5",
-            "fundo": "#111111",
-            "raio": "8px",
-            "padding": "8px 10px",
-            "borda": "0px",
-            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0.999994 0.0000455678 0.0000200868 / 0.05) 0px 0px 0px 1px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px",
-            "nome": "Identity, step 2"
-          },
-          "passo3": {
-            "x": 841.0,
-            "y": 295.8,
-            "largura": 234.0,
-            "altura": 36.0,
-            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
-            "tamanho": "16px",
-            "peso": "400",
-            "altura_linha": "24px",
-            "cor": "#f5f5f5",
-            "fundo": "#000000",
-            "raio": "8px",
-            "padding": "8px 10px",
-            "borda": "0px",
-            "sombra": "nenhuma",
-            "nome": "Sign in, step 3"
-          },
-          "cor": {
-            "x": 1035.0,
-            "y": 526.8,
-            "largura": 28.0,
+          "Next": {
+            "x": 1030.2,
+            "y": 839.0,
+            "largura": 48.8,
             "altura": 28.0,
-            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
-            "tamanho": "14px",
-            "peso": "500",
-            "altura_linha": "20px",
-            "cor": "#a1a1a1",
-            "fundo": "#000000",
-            "raio": "8px",
-            "padding": "0px",
-            "borda": "1px #000000",
-            "sombra": "nenhuma",
-            "nome": "Add accent color for ACP Registry"
+            "nome": "Next"
           },
-          "voltar": {
-            "x": 883.1,
-            "y": 651.8,
-            "largura": 51.1,
+          "Cancel": {
+            "x": 958.61,
+            "y": 839.0,
+            "largura": 63.59,
             "altura": 28.0,
-            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
-            "tamanho": "14px",
-            "peso": "500",
-            "altura_linha": "20px",
-            "cor": "#f5f5f5",
-            "fundo": "#090909",
-            "raio": "8px",
-            "padding": "0px 9px",
-            "borda": "1px #1c1c1c",
-            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px",
-            "nome": "Back"
-          },
-          "seguir": {
-            "x": 942.2,
-            "y": 651.8,
-            "largura": 136.8,
-            "altura": 28.0,
-            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
-            "tamanho": "14px",
-            "peso": "500",
-            "altura_linha": "20px",
-            "cor": "#ffffff",
-            "fundo": "#346bf1",
-            "raio": "8px",
-            "padding": "0px 9px",
-            "borda": "1px #346bf1",
-            "sombra": "oklab(0.999994 0.0000455678 0.0000200868 / 0.16) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0.571 -0.021951 -0.20885 / 0.24) 0px 1px 2px 0px",
-            "nome": "Continue to sign-in"
+            "nome": "Cancel"
           }
         }
       }
@@ -9542,18 +9558,8 @@
     "atalhos": [],
     "persistencia": "Nada é gravado em 'Next' nem em 'Search registry'. Concluir 'Continue to sign-in' criaria uma instância `acpRegistry` (não exercitado).",
     "fontes": [
-      "target/paridade/explorar/casca/evidencias/f04-enter-form/regua.png",
-      "target/paridade/explorar/casca/evidencias/f04-enter-form/dom.json",
-      "target/paridade/explorar/casca/evidencias/f04-enter-form/aria.json",
-      "target/paridade/explorar/casca/evidencias/f04-enter-next/regua.png",
-      "target/paridade/explorar/casca/evidencias/f04-enter-next/dom.json",
-      "target/paridade/explorar/casca/evidencias/f04-enter-next/aria.json",
-      "target/paridade/explorar/casca/evidencias/f04-enter-digitado/regua.png",
-      "target/paridade/explorar/casca/evidencias/f04-enter-search/regua.png",
-      "target/paridade/explorar/casca/evidencias/f03-enter-search-a/regua.png",
-      "target/paridade/explorar/casca/evidencias/f03-enter-search-b/regua.png",
-      "target/paridade/explorar/casca/evidencias/f03-enter-search.json",
-      "target/paridade/explorar/casca/evidencias/f04.json"
+      "target/paridade/evidencias/casca.53/1440-escuro-3-cliques-qeaizrja/dom.json",
+      "target/paridade/evidencias/casca.53/1440-escuro-5-cliques-s25x8ppb/dom.json"
     ]
   }
 ]
