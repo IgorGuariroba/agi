@@ -125,11 +125,8 @@ fn entrar_abre_a_pagina_com_o_agente_selecionado() {
     executaveis(&pasta.path().join("bin")).unwrap();
     let mut h = harness(pasta.path());
     abrir_provedores_pelo_pi(&mut h);
-    // O Pi está instalado sem consulta de conta: o painel dele mostra "Não verificado".
-    esperar(
-        &mut h,
-        "Não verificado · `pi` está instalado, mas o login não é consultado.",
-    );
+    // O Pi está instalado sem comando de status: sem login, o painel mostra "Não autenticado · pi".
+    esperar(&mut h, "Não autenticado · pi");
     assert_eq!(
         h.get_by_label("Caminho do executável").value().as_deref(),
         Some("pi")
@@ -142,7 +139,7 @@ fn entrar_abre_a_pagina_com_o_agente_selecionado() {
 }
 
 #[test]
-fn cartao_da_primeira_tela_nao_mostra_nao_autenticado_fixo() {
+fn cartao_da_primeira_tela_mostra_nao_autenticado_com_o_executavel() {
     let pasta = tempfile::tempdir().unwrap();
     executaveis(&pasta.path().join("bin")).unwrap();
     let mut h = harness(pasta.path());
@@ -152,7 +149,8 @@ fn cartao_da_primeira_tela_nao_mostra_nao_autenticado_fixo() {
     h.get_by_label("Ativar: Pi").click();
     h.run();
     assert!(h.query_by_label("Entrar: Pi").is_some());
-    assert!(h.query_by_label("Não autenticado · pi").is_none());
+    assert!(h.query_by_label("Não autenticado · pi").is_some());
+    assert!(h.query_by_label("Não verificado").is_none());
 }
 
 #[test]

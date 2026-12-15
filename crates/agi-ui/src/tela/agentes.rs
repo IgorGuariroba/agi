@@ -59,8 +59,6 @@ pub(super) fn achar(pasta: Option<&Path>, caminho: &str) -> Option<PathBuf> {
 pub(super) enum Nivel {
     Verificando,
     Pronto,
-    /// Laranja: aviso que não impede o uso.
-    Aviso,
     /// Vermelho: não encontrado ou não autenticado.
     Erro,
 }
@@ -77,7 +75,6 @@ impl Situacao {
         match self.nivel {
             Nivel::Verificando => egui::Color32::from_gray(111),
             Nivel::Pronto => egui::Color32::from_rgb(0x00, 0xd4, 0x92),
-            Nivel::Aviso => egui::Color32::from_rgb(0xf5, 0xa5, 0x24),
             Nivel::Erro => egui::Color32::from_rgb(0xfb, 0x41, 0x4a),
         }
     }
@@ -88,8 +85,9 @@ impl Situacao {
     }
 }
 
-/// Status de um Agente sem comando de conta (sem `status`): só existência do executável.
-/// `bin` `None` é um Agente que entra pela conta, sem programa local (Grok Build).
+/// Status de um Agente sem comando de conta (sem `status`): sem comando para ler o login,
+/// então sem login até haver um. `bin` `None` é um Agente que entra pela conta, sem programa
+/// local (Grok Build): "Não autenticado". Com executável, "Não autenticado · <bin>" (casca.34).
 pub(super) fn situacao_outro(
     pasta: Option<&Path>,
     produto: &str,
@@ -98,8 +96,8 @@ pub(super) fn situacao_outro(
 ) -> Situacao {
     let Some(bin) = bin else {
         return Situacao {
-            nivel: Nivel::Aviso,
-            texto: format!("Não verificado · o login do {produto} não é consultado pelo app."),
+            nivel: Nivel::Erro,
+            texto: "Não autenticado".to_owned(),
         };
     };
     let alvo = caminho.unwrap_or(bin);
@@ -112,7 +110,7 @@ pub(super) fn situacao_outro(
         };
     }
     Situacao {
-        nivel: Nivel::Aviso,
-        texto: format!("Não verificado · `{alvo}` está instalado, mas o login não é consultado."),
+        nivel: Nivel::Erro,
+        texto: format!("Não autenticado · {bin}"),
     }
 }

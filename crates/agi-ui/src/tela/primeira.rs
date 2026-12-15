@@ -718,8 +718,7 @@ impl PrimeiraTela {
                     .get(*nome)
                     .and_then(|p| p.caminho.as_deref());
                 agentes::situacao_outro(pasta.as_deref(), nome, EXECUTAVEIS_OUTROS[i], caminho)
-                    .curto()
-                    .to_owned()
+                    .texto
             });
         let lista = x + LISTA;
         let mais = Rect::from_min_size(Pos2::new(lista, fim_agentes), vec2(direita - lista, 40.));

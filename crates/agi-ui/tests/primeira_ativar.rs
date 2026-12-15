@@ -47,7 +47,7 @@ fn ativar_instalado_vira_cartao_e_ausente_vira_configurar() {
     h.get_by_label("Ativar: Pi").click();
     h.run();
     assert!(h.query_by_label("Ativar: Pi").is_none());
-    assert!(h.query_by_label("Não autenticado · pi").is_none());
+    assert!(h.query_by_label("Não autenticado · pi").is_some());
     assert!(h.query_by_label("Entrar: Pi").is_some());
     h.get_by_label("Ativar: Kiro").click();
     h.run();
@@ -59,7 +59,8 @@ fn ativar_instalado_vira_cartao_e_ausente_vira_configurar() {
     h.get_by_label("Ativar: Grok Build").click();
     h.run();
     assert!(h.query_by_label("Entrar: Grok Build").is_some());
-    assert!(h.query_by_label("Não autenticado").is_none());
+    assert!(h.query_by_label("Não autenticado").is_some());
+    assert!(h.query_by_label("Não verificado").is_none());
 }
 
 #[test]
