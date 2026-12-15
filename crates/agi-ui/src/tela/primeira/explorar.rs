@@ -1042,28 +1042,40 @@ impl Explorar {
             Stroke::new(1_f32, BORDA),
             StrokeKind::Inside,
         );
-        let nomes = [
-            "Provedor",
-            "Identidade",
-            if self.novo.agente.is_some() {
-                "Entrar"
-            } else {
-                "Configuração"
-            },
-        ];
+        // Com "Comando ACP local" o stepper tem dois passos; com "Inserir manualmente" o
+        // terceiro se chama "Entrar" (régua).
+        let nomes: Vec<&str> = if self.local {
+            vec!["Provedor", "Identidade"]
+        } else {
+            vec![
+                "Provedor",
+                "Identidade",
+                if self.novo.agente.is_some() || self.manual {
+                    "Entrar"
+                } else {
+                    "Configuração"
+                },
+            ]
+        };
         let atual = match self.etapa {
             Etapa::Provedor => 0,
             Etapa::Identidade => 1,
             Etapa::Configuracao => 2,
         };
+        // Régua: três passos de 234 px a cada 238 px; dois passos, de 355 px a cada 359 px.
+        let (passo, largura) = if nomes.len() == 3 {
+            (238., 234.)
+        } else {
+            (359., 355.)
+        };
         let mut voltar_a = None;
         for (i, nome) in nomes.iter().enumerate() {
             let r = Rect::from_min_size(
                 Pos2::new(
-                    faixa.left() + 4. + f32::from(u8::try_from(i).unwrap_or(0)) * 238.,
+                    faixa.left() + 4. + f32::from(u8::try_from(i).unwrap_or(0)) * passo,
                     faixa.top() + 4.,
                 ),
-                vec2(234., PASSO_ALTURA),
+                vec2(largura, PASSO_ALTURA),
             );
             let resposta = ui.interact(r, ui.id().with(("passo", i)), Sense::click());
             resposta.widget_info(|| {
@@ -1077,6 +1089,7 @@ impl Explorar {
                 voltar_a = Some(i);
             }
             let ativo = i == atual;
+            let concluido = i < atual;
             let p = ui.painter();
             if ativo {
                 p.rect(
@@ -1088,22 +1101,30 @@ impl Explorar {
                 );
             }
             let centro = Pos2::new(r.left() + 19., r.center().y);
+            // Concluído: círculo azul com check; ativo: círculo escuro com número azul;
+            // pendente: círculo escuro com número cinza.
             p.circle_filled(
                 centro,
                 9.,
-                if ativo {
+                if concluido {
                     PRIMARIA
                 } else {
                     Color32::from_gray(30)
                 },
             );
-            p.text(
-                centro,
-                egui::Align2::CENTER_CENTER,
-                (i + 1).to_string(),
-                fonte(10., false),
-                if ativo { Color32::WHITE } else { FRACO },
-            );
+            if concluido {
+                let traco = Stroke::new(1.5_f32, Color32::WHITE);
+                p.line_segment([centro + vec2(-4., 0.), centro + vec2(-1., 3.)], traco);
+                p.line_segment([centro + vec2(-1., 3.), centro + vec2(4., -3.)], traco);
+            } else {
+                p.text(
+                    centro,
+                    egui::Align2::CENTER_CENTER,
+                    (i + 1).to_string(),
+                    fonte(10., false),
+                    if ativo { PRIMARIA } else { FRACO },
+                );
+            }
             p.text(
                 Pos2::new(r.left() + 36., r.center().y),
                 egui::Align2::LEFT_CENTER,
@@ -1143,7 +1164,7 @@ impl Explorar {
         egui::ScrollArea::vertical()
             .id_salt("explorar_corpo")
             .auto_shrink([false, false])
-            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
+            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
             .show(ui, |ui| {
                 // O conteúdo mantém a margem direita de 24 px; a barra fica fora dele.
                 ui.set_max_width(718.);
@@ -1896,7 +1917,7 @@ impl Explorar {
             texto_no(
                 ui,
                 Rect::from_min_size(r.min + vec2(16., 36.), vec2(591., 18.)),
-                "Entre na conta do agente em omarchy-desk.",
+                "Entre em omarchy-desk.",
                 fonte(14., false),
                 FRACO,
             );
@@ -1909,7 +1930,7 @@ impl Explorar {
                 "Entrar",
                 &format!("Entrar em {}", agente.nome),
                 14.,
-                true,
+                false,
             )
             .clicked()
             {
