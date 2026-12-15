@@ -54,6 +54,8 @@ const DESABILITADO: f32 = 0.64;
 const INSTALADOR_ANTIGRAVITY: &str = "curl -fsSL https://antigravity.google/cli/install.sh | bash";
 /// Pedido de foco para "Iniciar sem Agente" no próximo quadro (depois de "Fechar").
 const FOCAR_SEM_AGENTE: &str = "primeira_focar_sem_agente";
+/// Pedido de foco em "Configurar todos" para o quadro seguinte (cartão que virou "Pronto").
+const FOCAR_TODOS: &str = "primeira_focar_todos";
 /// Cursor de bloco do terminal embutido, como o da régua.
 const CURSOR_TERMINAL: Color32 = Color32::from_rgb(0xb4, 0xcb, 0xff);
 /// Texto do botão primário desabilitado, como a régua compõe (#a3a3a3).
@@ -979,6 +981,12 @@ impl PrimeiraTela {
         } else if fase == Some(Fase::Pronto) {
             self.prontos[i] = true;
             self.proximo(i);
+            // O controle focado some com o cartão; a régua leva o foco visível a
+            // "Configurar todos" (casca.31).
+            if self.configurando.is_none() {
+                ui.data_mut(|d| d.insert_temp(egui::Id::new(FOCAR_TODOS), true));
+                ui.ctx().request_repaint();
+            }
         } else if let Some(acao) = acao {
             self.agir(ui.ctx(), acao, agente);
         }
@@ -1349,6 +1357,9 @@ fn cabecalho(
         n.set_level(1);
         n.set_label(format!("{texto_titulo}{subtitulo}"));
     });
+    if ui.data_mut(|d| d.remove_temp::<bool>(egui::Id::new(FOCAR_TODOS))) == Some(true) {
+        todos.request_focus();
+    }
     (topo + altura - 32., todos.clicked())
 }
 
@@ -1440,7 +1451,12 @@ fn faixa(
 /// estatísticas de uso e só "Iniciar", habilitado.
 fn projetos(ui: &mut egui::Ui, x: f32, direita: f32, linha: f32) -> Option<Acao> {
     let topo = linha + 16.;
-    texto_linha(ui, x, topo + 20., "Projetos", fonte(14., false), FRACO, 40.);
+    let titulo = texto_linha(ui, x, topo + 20., "Projetos", fonte(14., false), FRACO, 40.);
+    ui.ctx().accesskit_node_builder(titulo.id, |n| {
+        n.set_role(egui::accesskit::Role::Heading);
+        n.set_level(2);
+        n.set_label("Projetos");
+    });
     let lista = x + LISTA;
     imagem(
         ui,

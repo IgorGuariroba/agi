@@ -335,12 +335,27 @@ def relativa(amostra, dom, agi):
     return pontos
 
 
+def etapa(medida, roteiro):
+    """Condição, cliques e controles de uma medida.
+
+    Uma medida com `cliques` para depois desse número de cliques do roteiro
+    (o estado de antes do clique final) e compara os próprios `controles`.
+    """
+    nome = f"{medida['largura']}-{medida['tema']}"
+    cliques = roteiro.get("cliques", [])
+    if "cliques" in medida:
+        n = medida["cliques"]
+        nome += f"-{n}-clique" + ("s" if n != 1 else "")
+        cliques = cliques[:n]
+    return nome, cliques, medida.get("controles", roteiro.get("controles", []))
+
+
 def medir(destino, medida, roteiro):
     largura, tema = medida["largura"], medida["tema"]
     altura = 844 if largura == 390 else 900
     if tema not in ("claro", "escuro"):
         return [f"tema requer medição manual: {tema}"]
-    cliques = roteiro.get("cliques", [])
+    _, cliques, controles = etapa(medida, roteiro)
     capturar_web(destino, largura, altura, tema, [c["regua"] for c in cliques])
     comando = ["cargo", "run", "--quiet", "--locked", "-p", "agi-ui", "--example", "paridade",
                "--", destino, str(largura), str(altura), tema, *(c["agi"] for c in cliques)]
@@ -353,7 +368,7 @@ def medir(destino, medida, roteiro):
     pontos = [amostra if isinstance(amostra, list) else relativa(amostra, dom, agi)
               for amostra in medida.get("amostras", [])]
     erros = compor(destino, (largura, altura), pontos)
-    for controle in roteiro["controles"]:
+    for controle in controles:
         nome = controle["regua"]
         no = unico(dom, nome, "régua", controle.get("indice"))
         if not no:
@@ -376,7 +391,7 @@ def comparar(chave, item):
     pasta.mkdir(parents=True, exist_ok=True)
     falhas = {}
     for medida in item["medidas"]:
-        nome = f"{medida['largura']}-{medida['tema']}"
+        nome = etapa(medida, roteiro)[0]
         if not re.fullmatch(r"[\w -]+", nome) or nome in falhas:
             raise ValueError(f"condição inválida ou duplicada: {nome}")
         destino = Path(tempfile.mkdtemp(prefix=nome + "-", dir=pasta))

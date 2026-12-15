@@ -4093,6 +4093,17 @@
       {
         "largura": 1440,
         "tema": "escuro",
+        "cliques": 1,
+        "controles": [
+          {
+            "regua": "Turn on: Grok Build",
+            "agi": "Ativar: Grok Build",
+            "texto": [
+              "largura"
+            ],
+            "ancora": "direita"
+          }
+        ],
         "valores": {
           "turn": {
             "x": 1023.1,
@@ -4181,10 +4192,12 @@
           }
         },
         "amostras": [
-          [
-            1050,
-            370
-          ],
+          {
+            "regua": "Turn on: Grok Build",
+            "agi": "Ativar: Grok Build",
+            "dx": 4,
+            "dy": 12
+          },
           [
             1030,
             362
@@ -4354,10 +4367,12 @@
             1030,
             335
           ],
-          [
-            1050,
-            335
-          ]
+          {
+            "regua": "Sign in: Grok Build",
+            "agi": "Entrar: Grok Build",
+            "dx": 4,
+            "dy": 12
+          }
         ]
       }
     ],
@@ -4425,6 +4440,17 @@
       {
         "largura": 1440,
         "tema": "escuro",
+        "cliques": 1,
+        "controles": [
+          {
+            "regua": "Turn on: fx",
+            "agi": "Ativar: fx",
+            "texto": [
+              "largura"
+            ],
+            "ancora": "direita"
+          }
+        ],
         "valores": {
           "turn": {
             "x": 715.1,

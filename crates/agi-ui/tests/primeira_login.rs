@@ -245,6 +245,16 @@ fn antigravity_tem_tres_passos_e_entra_pelo_google() {
     assert!(h.query_by_label("Tudo pronto. 1 Agente pronto.").is_some());
     assert!(h.query_by_label("Iniciar sem Agente").is_none());
     assert!(h.query_by_label("Encontrar meus projetos").is_some());
+    assert_eq!(
+        h.get_by_label("Projetos").accesskit_node().role(),
+        egui::accesskit::Role::Heading,
+        "Projetos sem papel de heading"
+    );
+    // A régua devolve o foco (visível) a "Configurar todos" quando o cartão vira "Pronto".
+    assert!(
+        h.get_by_label("Configurar todos").is_focused(),
+        "foco não voltou a Configurar todos"
+    );
     assert!(
         !h.get_by_label("Iniciar").accesskit_node().is_disabled(),
         "Iniciar desabilitado com um Agente pronto"
