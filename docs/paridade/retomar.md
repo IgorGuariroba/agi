@@ -31,7 +31,8 @@ Cada rodada de juiz ou de subagente custa caro. Nenhuma etapa passa adiante sem 
 6. **Compilação compartilhada.** Juiz e subagentes em worktree usam `CARGO_TARGET_DIR=/home/igor/.t3/projects/agi/target` (build incremental, sem compilar do zero). Como o cargo trava o diretório, juiz e implementador não rodam ao mesmo tempo.
 7. **Comparar em lote.** `scripts/paridade.py comparar casca.37-39 casca.46-53 -j 4` compila o exemplo uma vez, mede os itens em paralelo e imprime um resumo por item (ok, divergências, falha, segundos). O orquestrador lê só o resumo.
 8. **Testes focados.** O implementador itera com `cargo test -p agi-ui --test <arquivo da fatia>`; a suíte inteira e o `verificar_rapido.sh` só no fim.
-9. **Tempo medido.** Cada rodada (implementação, juiz) entra em `docs/paridade/metricas.md` com início, fim, ids e resultado. Meta: juiz uma vez por item, rodada de juiz abaixo de 10 min.
+9. **Temporários em disco.** `verificar_rapido.sh` e `verificar_ci.sh` usam `TMPDIR=~/.cache/agi-testes` (ou `AGI_TMPDIR`); subagentes rodam `cargo test` com o mesmo `TMPDIR`. O `/tmp` é tmpfs com cota e travou a sessão em 2026-12-15.
+10. **Tempo medido.** Cada rodada (implementação, juiz) entra em `docs/paridade/metricas.md` com início, fim, ids e resultado. Meta: juiz uma vez por item, rodada de juiz abaixo de 10 min.
 
 ## Regras
 
