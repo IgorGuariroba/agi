@@ -12,6 +12,27 @@ pub(super) struct ArquivoAgentes {
     pub ativados: Vec<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub provedores: BTreeMap<String, Personalizacao>,
+    /// Instâncias de Provedor criadas em "Adicionar Provedor", pelo id (espelha `providerInstances`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub instancias: BTreeMap<String, Instancia>,
+}
+
+/// Uma instância de Provedor: `driver` é o id interno (`cursor` para o Grok Build, `pi`,
+/// `codex`, `acpRegistry`) e `config` guarda só os campos preenchidos.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
+pub(super) struct Instancia {
+    pub driver: String,
+    pub nome_exibicao: String,
+    #[serde(default = "verdadeiro")]
+    pub ativo: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cor: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub config: BTreeMap<String, serde_json::Value>,
+}
+
+fn verdadeiro() -> bool {
+    true
 }
 
 /// O que o usuário mudou num Provedor. `None` é o padrão (nome do Agente, nome do executável).

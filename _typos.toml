@@ -14,6 +14,11 @@ extend-exclude = [
 # Palavras em português usadas em identificadores.
 vai = "vai"
 argumentos = "argumentos"
+eles = "eles"
+relevante = "relevante"
+substituto = "substituto"
+substitutos = "substitutos"
+absorve = "absorve"
 cliente = "cliente"
 comando = "comando"
 comandos = "comandos"

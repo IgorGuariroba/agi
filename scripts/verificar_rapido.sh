@@ -3,6 +3,9 @@
 # Antes do PR, rode a completa: scripts/verificar_ci.sh.
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+# Temporários de testes e builds em disco: o /tmp (tmpfs) tem cota e estoura com testes de UI.
+export TMPDIR="${AGI_TMPDIR:-$HOME/.cache/agi-testes}"
+mkdir -p "$TMPDIR"
 base="$(git merge-base HEAD master)"
 mudados="$( { git diff --name-only "$base"; git ls-files --others --exclude-standard; } | sort -u)"
 

@@ -184,3 +184,63 @@ fn nome_e_caminho_persistem_em_agentes_json() {
         Some("pi-x")
     );
 }
+
+/// `ativo` da instância `id` em `agentes.json` (ausente conta como desligada).
+fn ativo_gravado(pasta: &Path, id: &str) -> bool {
+    let texto = std::fs::read_to_string(pasta.join("agentes.json")).unwrap_or_default();
+    let dados: serde_json::Value = serde_json::from_str(&texto).unwrap_or_default();
+    dados["instancias"][id]["ativo"].as_bool().unwrap_or(false)
+}
+
+#[test]
+fn interruptor_da_instancia_grava_ativo_e_desligada_some_da_primeira_tela() {
+    let pasta = tempfile::tempdir().unwrap();
+    executaveis(&pasta.path().join("bin")).unwrap();
+    std::fs::write(
+        pasta.path().join("agentes.json"),
+        r#"{"instancias":{"grok_extra":{"driver":"cursor","nome_exibicao":"Grok extra","ativo":true}}}"#,
+    )
+    .unwrap();
+    {
+        let mut h = harness(pasta.path());
+        h.run();
+        assert!(
+            h.query_by_label("Entrar: Grok extra").is_some(),
+            "cartão ligado"
+        );
+        h.get_by_label("Entrar: Grok extra").click();
+        h.run();
+        // Desliga pelo interruptor "Ativar": grava `ativo: false` e a linha continua na lista.
+        h.get_by_label("Ativar Grok extra").click();
+        h.run();
+        assert!(
+            !ativo_gravado(pasta.path(), "grok_extra"),
+            "desligada no arquivo"
+        );
+        assert!(
+            h.query_by_label("Ativar Grok extra").is_some(),
+            "linha segue na lista"
+        );
+        // E religa: o arquivo volta a `ativo: true`.
+        h.get_by_label("Ativar Grok extra").click();
+        h.run();
+        assert!(
+            ativo_gravado(pasta.path(), "grok_extra"),
+            "religada no arquivo"
+        );
+        h.get_by_label("Ativar Grok extra").click();
+        h.run();
+    }
+    // Numa nova abertura, a instância desligada não aparece na primeira tela.
+    let mut h = harness(pasta.path());
+    h.run();
+    assert!(!ativo_gravado(pasta.path(), "grok_extra"));
+    assert!(
+        h.query_by_label("Entrar: Grok extra").is_none(),
+        "some da primeira tela"
+    );
+    assert!(
+        h.query_by_label("Grok extra").is_none(),
+        "nem como linha da lista"
+    );
+}

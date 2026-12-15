@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Captura as duas interfaces em isolamento. Somente o juiz emite vereditos."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import base64
 from contextlib import closing, contextmanager
 import json
@@ -21,7 +22,8 @@ if __name__ == "__main__" and sys.prefix == sys.base_prefix and python_local.is_
     os.execv(python_local, [str(python_local), *sys.argv])
 
 from coloraide import Color
-from PIL import Image
+from PIL import Image, ImageDraw
+import numpy as np
 import websocket
 
 if __package__:
@@ -79,7 +81,11 @@ def processo(comando, raiz, log):
     ambiente = dict(PATH="/usr/bin:/bin", HOME=str(raiz), USER=os.environ["USER"],
                     LANG="C.UTF-8", T3CODE_HOME=str(raiz / "home"),
                     T3CODE_TELEMETRY_ENABLED="false", DO_NOT_TRACK="1",
-                    GIT_CEILING_DIRECTORIES=str(raiz))
+                    GIT_CEILING_DIRECTORIES=str(raiz),
+                    # Chromium e Electron deixam `.org.chromium.Chromium.*` no TMPDIR a cada
+                    # execução; na raiz descartável eles somem com ela (61 mil em /tmp, 2026-12-15).
+                    TMPDIR=str(raiz / "tmp"))
+    (raiz / "tmp").mkdir(exist_ok=True)
     with (raiz / log).open("w") as saida:
         # Grupo próprio: o servidor deixa filhos (login de Agente, terminal) que precisam cair juntos.
         proc = subprocess.Popen(comando, cwd=raiz / "projeto", env=ambiente,
@@ -100,8 +106,8 @@ def processo(comando, raiz, log):
                 pass
 
 
-def aguardar(condicao, descricao, proc=None):
-    limite = time.monotonic() + 30
+def aguardar(condicao, descricao, proc=None, segundos=30):
+    limite = time.monotonic() + segundos
     while time.monotonic() < limite:
         if proc and proc.poll() is not None:
             raise RuntimeError(f"{descricao}: processo terminou com {proc.returncode}")
@@ -160,21 +166,48 @@ class Pagina:
             raise RuntimeError(dados["exceptionDetails"]["text"])
         return dados["result"].get("value")
 
-    def clicar(self, seletor):
-        """`seletor` é CSS; com o prefixo `texto=`, o botão cujo texto visível é exatamente esse."""
+    @staticmethod
+    def consulta(seletor):
+        """Nós candidatos: CSS; com `texto=`, o botão ou a opção (`role="radio"`, como os
+        Provedores do passo 1) cujo texto visível é exatamente esse."""
         if seletor.startswith("texto="):
-            consulta = (f"[...document.querySelectorAll('button')].filter(b => "
-                        f"b.innerText.trim() === {json.dumps(seletor[6:])})")
-        else:
-            consulta = f"document.querySelectorAll({json.dumps(seletor)})"
+            return (f"[...document.querySelectorAll('button, [role=radio]')].filter(b => "
+                    f"b.innerText.trim() === {json.dumps(seletor[6:])})")
+        return f"document.querySelectorAll({json.dumps(seletor)})"
+
+    def clicar(self, seletor):
         ponto = aguardar(lambda: self.avaliar(f"""(() => {{
-            const alvos = {consulta};
+            const alvos = {self.consulta(seletor)};
             if (alvos.length !== 1) return null;
+            // Rola até o controle (a lista do Registro é longa): sem isso, o clique cai fora da
+            // janela e fecha o diálogo.
+            alvos[0].scrollIntoView({{block: 'center'}});
             const r = alvos[0].getBoundingClientRect();
             return r.width && r.height && {{x:r.x+r.width/2, y:r.y+r.height/2}};
         }})()"""), f"controle único e visível: {seletor}")
         for tipo in ["mousePressed", "mouseReleased"]:
             self.cdp("Input.dispatchMouseEvent", type=tipo, button="left", clickCount=1, **ponto)
+        self.estabilizar()
+
+    def digitar(self, texto):
+        """`digitar=<texto>`: substitui o conteúdo do campo que tem o foco (o clique anterior o
+        focou). Seleciona tudo e insere o texto como digitado (`Input.insertText`)."""
+        self.avaliar("""(() => {
+            const campo = document.activeElement;
+            if (!campo || !('value' in campo)) throw new Error('nenhum campo com foco');
+            campo.select();
+            return true;
+        })()""")
+        self.cdp("Input.insertText", text=texto)
+        self.estabilizar()
+
+    def esperar(self, seletor):
+        """Espera um controle único e visível aparecer, sem clicar (fluxo que instala em segundo
+        plano, como o Agente do Registro: npm leva ~46 s). Use `espera=<seletor>` no roteiro."""
+        aguardar(lambda: self.avaliar(f"""(() => {{
+            const alvos = {self.consulta(seletor)};
+            return alvos.length === 1 && alvos[0].getBoundingClientRect().width > 0;
+        }})()"""), f"controle único e visível: {seletor}", segundos=240)
         self.estabilizar()
 
     def estabilizar(self):
@@ -248,7 +281,12 @@ def capturar_web(destino, largura, altura, tema, cliques):
             pagina.estabilizar()
             pagina.avaliar("window.open = () => null")
             for seletor in cliques:
-                pagina.clicar(seletor)
+                if seletor.startswith("espera="):
+                    pagina.esperar(seletor[len("espera="):])
+                elif seletor.startswith("digitar="):
+                    pagina.digitar(seletor[len("digitar="):])
+                else:
+                    pagina.clicar(seletor)
                 # Cada clique pode carregar o passo seguinte em etapas: o próximo espera.
                 aquietar(pagina)
             if pagina.avaliar("[innerWidth,innerHeight,devicePixelRatio]") != [largura, altura, 1]:
@@ -282,6 +320,79 @@ def compor(destino, tamanho, pontos):
             onde = ", ".join(map(str, lados[0]))
             erros.append(f"cor ({onde}): ΔE2000={delta:.3f}")
     return erros
+
+
+# Diferença de pixels fora dos textos: mostra ao implementador o que o `comparar` por
+# controles não vê (barra de rolagem, ícone, recorte, mensagem fora do lugar).
+CELULA = 8
+LIMIAR_CANAL = 40
+MINIMO_REGIAO = 24
+REGIAO_RELEVANTE = 150
+
+
+def caixas_de_texto(nos):
+    """Caixas de uma linha (até 40 px) com nome: textos e botões, que a tradução muda."""
+    for no in nos:
+        if no.get("nome") and "\n" not in str(no["nome"]) and no.get("largura") \
+                and 0 < no.get("altura", 0) <= 40:
+            yield no["x"], no["y"], no["largura"], no["altura"]
+
+
+def regioes_de_pixels(regua, agi, textos, ignorar=()):
+    """Regiões (pixels, x0, y0, x1, y1) onde régua e AGI diferem fora dos textos."""
+    a = np.asarray(regua.convert("RGB"), dtype=np.int16)
+    b = np.asarray(agi.convert("RGB"), dtype=np.int16)
+    # Um pixel só diverge se nenhum vizinho do outro lado, a até 2 px, tem a mesma cor:
+    # bordas deslocadas dentro da tolerância de geometria (±2 px) ficam de fora.
+    dif = np.ones(a.shape[:2], dtype=bool)
+    preenchido = np.pad(b, ((2, 2), (2, 2), (0, 0)), mode="edge")
+    for dy in range(5):
+        for dx in range(5):
+            vizinho = preenchido[dy:dy + a.shape[0], dx:dx + a.shape[1]]
+            dif &= np.abs(a - vizinho).max(axis=2) > LIMIAR_CANAL
+    for x, y, largura, altura in [*textos, *ignorar]:
+        x0, y0 = max(int(x) - 2, 0), max(int(y) - 2, 0)
+        dif[y0:int(y + altura) + 3, x0:int(x + largura) + 3] = False
+    altura, largura = dif.shape
+    grade = dif[:altura - altura % CELULA, :largura - largura % CELULA].reshape(
+        altura // CELULA, CELULA, largura // CELULA, CELULA).sum(axis=(1, 3))
+    ativo = grade >= 3
+    visto = np.zeros_like(ativo)
+    saida = []
+    for i, j in zip(*np.nonzero(ativo)):
+        if visto[i, j]:
+            continue
+        pilha, celulas = [(i, j)], []
+        visto[i, j] = True
+        while pilha:
+            ci, cj = pilha.pop()
+            celulas.append((ci, cj))
+            for ni in (ci - 1, ci, ci + 1):
+                for nj in (cj - 1, cj, cj + 1):
+                    if 0 <= ni < ativo.shape[0] and 0 <= nj < ativo.shape[1] \
+                            and ativo[ni, nj] and not visto[ni, nj]:
+                        visto[ni, nj] = True
+                        pilha.append((ni, nj))
+        pixels = int(sum(grade[c] for c in celulas))
+        if pixels >= MINIMO_REGIAO:
+            linhas, colunas = zip(*celulas)
+            saida.append((pixels, int(min(colunas)) * CELULA, int(min(linhas)) * CELULA,
+                          (int(max(colunas)) + 1) * CELULA, (int(max(linhas)) + 1) * CELULA))
+    return sorted(saida, reverse=True)
+
+
+def marcar_pixels(destino, regioes):
+    """`pixels.png`: o lado a lado com as regiões diferentes marcadas nos dois lados."""
+    with Image.open(destino / "lado-a-lado.png") as par:
+        par = par.convert("RGB")
+        desenho = ImageDraw.Draw(par)
+        meio = par.width // 2
+        for pixels, x0, y0, x1, y1 in regioes:
+            cor = (255, 64, 64) if pixels >= REGIAO_RELEVANTE else (255, 200, 0)
+            for deslocamento in (0, meio):
+                desenho.rectangle((x0 + deslocamento, y0, x1 + deslocamento, y1), outline=cor,
+                                  width=2)
+        par.save(destino / "pixels.png")
 
 
 def perfil_isolado(argumentos, raiz):
@@ -357,17 +468,29 @@ def medir(destino, medida, roteiro):
         return [f"tema requer medição manual: {tema}"]
     _, cliques, controles = etapa(medida, roteiro)
     capturar_web(destino, largura, altura, tema, [c["regua"] for c in cliques])
-    comando = ["cargo", "run", "--quiet", "--locked", "-p", "agi-ui", "--example", "paridade",
-               "--", destino, str(largura), str(altura), tema, *(c["agi"] for c in cliques)]
+    # `agi_registro` troca o Registro ACP por um fixo, sem rede (casca.50–51).
+    opcoes = [f"--registro={roteiro['agi_registro']}"] if "agi_registro" in roteiro else []
+    comando = [*EXEMPLO, destino, str(largura), str(altura), tema, *opcoes,
+               *(c["agi"] for c in cliques)]
     resultado = subprocess.run(comando, env=dict(os.environ, TMPDIR=str(BASE)), timeout=600)
     if resultado.returncode == 3:
         return [f"tema ausente no AGI: {tema}"]
     resultado.check_returncode()
     dom = json.loads((destino / "dom.json").read_text())
-    agi = json.loads((destino / "agi.json").read_text())
+    # `TextRun` é o texto interno de um Label do egui: o mesmo nome aparece duas vezes.
+    agi = [no for no in json.loads((destino / "agi.json").read_text())
+           if no["papel"] != "TextRun"]
     pontos = [amostra if isinstance(amostra, list) else relativa(amostra, dom, agi)
               for amostra in medida.get("amostras", [])]
     erros = compor(destino, (largura, altura), pontos)
+    with Image.open(destino / "regua.png") as regua, Image.open(destino / "agi.png") as imagem:
+        textos = [*caixas_de_texto(dom), *caixas_de_texto(agi)]
+        regioes = regioes_de_pixels(regua, imagem, textos, medida.get("ignorar_pixels", []))
+    salvar(destino / "pixels.json", regioes)
+    marcar_pixels(destino, regioes)
+    for pixels, x0, y0, x1, y1 in regioes:
+        if pixels >= REGIAO_RELEVANTE:
+            print(f"  aviso pixels: ({x0},{y0})-({x1},{y1}) {pixels} px", flush=True)
     for controle in controles:
         nome = controle["regua"]
         no = unico(dom, nome, "régua", controle.get("indice"))
@@ -381,6 +504,69 @@ def medir(destino, medida, roteiro):
                                 controle.get("reflui", ())):
             erros.append(f"{nome}: {erro}")
     return erros
+
+
+# Regiões de pixels relevantes por item, para o resumo do lote.
+PIXELS = {}
+
+# Comando do exemplo `paridade`; `lote` troca pelo binário já compilado.
+EXEMPLO = ["cargo", "run", "--quiet", "--locked", "-p", "agi-ui", "--example", "paridade", "--"]
+
+
+def compilar_exemplo():
+    """Compila o exemplo uma vez e passa a chamar o binário direto (medições em paralelo)."""
+    saida = subprocess.run(["cargo", "build", "--quiet", "--locked", "-p", "agi-ui", "--example",
+                            "paridade", "--message-format=json"], check=True, text=True,
+                           capture_output=True).stdout
+    for linha in saida.splitlines():
+        msg = json.loads(linha)
+        if msg.get("reason") == "compiler-artifact" and msg["target"]["name"] == "paridade":
+            EXEMPLO[:] = [msg["executable"]]
+            return
+    raise RuntimeError("binário do exemplo paridade não encontrado")
+
+
+def expandir(ids, itens):
+    """`casca.46-53` vira casca.46…casca.53; ids sem faixa passam direto."""
+    saida = []
+    for pedido in ids:
+        faixa = re.fullmatch(r"(\w+)\.(\d+)-(\d+)", pedido)
+        if faixa:
+            area, ini, fim = faixa.group(1), int(faixa.group(2)), int(faixa.group(3))
+            saida += [f"{area}.{n}" for n in range(ini, fim + 1)]
+        else:
+            saida.append(pedido)
+    for chave in saida:
+        if chave not in itens:
+            raise ValueError(f"item desconhecido: {chave}")
+    return saida
+
+
+def lote(chaves, itens, paralelo):
+    """Compara vários itens em paralelo e resume um código por item."""
+    compilar_exemplo()
+
+    def um(chave):
+        inicio = time.monotonic()
+        # Uma falha de medição (porta, navegador, binário recompilado) ganha uma nova tentativa.
+        for _ in range(2):
+            try:
+                codigo = comparar(chave, itens[chave])
+                break
+            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError,
+                    websocket.WebSocketException) as erro:
+                print(f"{chave}: falha de medição: {erro}", flush=True)
+                codigo = 2
+        return chave, codigo, time.monotonic() - inicio
+
+    with ThreadPoolExecutor(max_workers=paralelo) as fila:
+        resultados = list(fila.map(um, chaves))
+    print("\nResumo:")
+    for chave, codigo, segundos in resultados:
+        regioes = PIXELS.get(chave, [])
+        aviso = f"; {len(regioes)} região(ões) de pixels, ver pixels.png" if regioes else ""
+        print(f"  {chave}: {('ok', 'divergências', 'falha')[codigo]} ({segundos:.0f} s){aviso}")
+    return max((r[1] for r in resultados), default=0)
 
 
 def comparar(chave, item):
@@ -397,8 +583,11 @@ def comparar(chave, item):
         destino = Path(tempfile.mkdtemp(prefix=nome + "-", dir=pasta))
         erros = medir(destino, medida, roteiro)
         salvar(destino / "divergencias.json", erros)
+        PIXELS.setdefault(chave, []).extend(
+            r for r in json.loads((destino / "pixels.json").read_text())
+            if r[0] >= REGIAO_RELEVANTE)
         falhas[nome] = erros
-        print(destino, *erros, sep="\n  ")
+        print(f"{chave} {destino}", *erros, sep="\n  ", flush=True)
     return int(any(falhas.values()))
 
 
@@ -406,7 +595,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     comandos = parser.add_subparsers(required=True, dest="comando")
     comandos.add_parser("desktop").add_argument("pid", type=int)
-    comandos.add_parser("comparar").add_argument("id")
+    comparar_p = comandos.add_parser("comparar", help="Um ou mais ids; faixas como casca.46-53.")
+    comparar_p.add_argument("id", nargs="+")
+    comparar_p.add_argument("-j", type=int, default=4, help="Itens medidos em paralelo (lote).")
     comandos.add_parser("ensaio", help="Confere a primeira tela sem aprovar itens.")
     args = parser.parse_args()
     BASE.mkdir(parents=True, exist_ok=True)
@@ -419,9 +610,10 @@ def main():
                     medidas=[dict(largura=1280, tema="escuro", amostras=[[10, 10]])])
         return comparar("ensaio", item)
     itens = inventario()
-    if args.id not in itens:
-        raise ValueError(f"item desconhecido: {args.id}")
-    return comparar(args.id, itens[args.id])
+    chaves = expandir(args.id, itens)
+    if len(chaves) == 1:
+        return comparar(chaves[0], itens[chaves[0]])
+    return lote(chaves, itens, args.j)
 
 
 if __name__ == "__main__":

@@ -19,7 +19,8 @@
           "passos": { "$ref": "#/$defs/lista", "minItems": 1 },
           "esperado": { "$ref": "#/$defs/texto" },
           "cliques": { "type": "array", "items": { "$ref": "#/$defs/par" } },
-          "controles": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/par" } }
+          "controles": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/par" } },
+          "agi_registro": { "enum": ["nova-stakpak"] }
         }
       },
       "estados": { "$ref": "#/$defs/lista", "minItems": 1 },
@@ -54,6 +55,11 @@
                   }
                 ]
               }
+            },
+            "ignorar_pixels": {
+              "description": "Retângulos [x, y, largura, altura] fora da diferença de pixels (decisão do usuário, ex.: aviso de telemetria omitido).",
+              "type": "array",
+              "items": { "type": "array", "minItems": 4, "maxItems": 4, "items": { "type": "number" } }
             },
             "valores": { "type": "object", "minProperties": 1 }
           }

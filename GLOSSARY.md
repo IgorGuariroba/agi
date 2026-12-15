@@ -28,6 +28,9 @@ _Evitar_: reasoning, thinking
 Tela mostrada no primeiro uso do app, para preparar os **Agentes** antes de abrir um **Projeto**. Sai por "Iniciar sem Agente" e não volta depois.
 _Evitar_: onboarding, boas-vindas
 
+**Configurar manual**:
+Caminho do **Provedor** Codex que grava a instância com a configuração informada à mão (`setupMode: existing`), em vez de entrar pela conta.
+
 **Projeto**:
 Pasta local, normalmente um repositório, onde um **Agente** trabalha.
 _Evitar_: workspace, repositório

@@ -22,6 +22,8 @@ allow = [
   "CC0-1.0",
   "OFL-1.1",
   "Ubuntu-font-1.0",
+  # webpki-roots (certificados da Mozilla usados pelo ureq/rustls).
+  "CDLA-Permissive-2.0",
 ]
 
 [licenses.private]

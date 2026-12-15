@@ -207,6 +207,27 @@ class Medicao(unittest.TestCase):
             dom = json.loads((destino / "dom.json").read_text())
             self.assertTrue(any(n["largura"] > 0 and n["fontSize"] for n in dom))
 
+    def test_digitar_seleciona_o_campo_focado_e_insere_o_texto(self):
+        from scripts.paridade import Pagina
+        pagina = Pagina(ws=None)
+        chamadas = []
+
+        def cdp(metodo, **params):
+            chamadas.append((metodo, params))
+            return {"result": {"value": True}}
+
+        pagina.cdp = cdp
+        pagina.digitar("Grok extra")
+        metodos = [m for m, _ in chamadas]
+        self.assertIn("Input.insertText", metodos)
+        self.assertEqual(
+            [p for m, p in chamadas if m == "Input.insertText"],
+            [{"text": "Grok extra"}])
+        selecao = [p["expression"] for m, p in chamadas if m == "Runtime.evaluate"]
+        self.assertTrue(any("select()" in e for e in selecao), selecao)
+        # O campo é selecionado antes de inserir: a troca substitui o valor do Label.
+        self.assertLess(metodos.index("Runtime.evaluate"), metodos.index("Input.insertText"))
+
     def test_evidencia_em_px_logicos_e_delta_e(self):
         from PIL import Image
         from scripts.paridade import compor
@@ -283,3 +304,28 @@ class Medicao(unittest.TestCase):
             erros = json.loads((saida / "divergencias.json").read_text())
             self.assertEqual(processo.returncode, int(bool(erros)))
             self.assertNotIn("especificação:", str(erros))
+
+
+class Lote(unittest.TestCase):
+    def test_expandir_faixa_e_ids_soltos(self):
+        from scripts.paridade import expandir
+        itens = {f"casca.{n}": {} for n in range(1, 60)}
+        self.assertEqual(expandir(["casca.46-48", "casca.37"], itens),
+                         ["casca.46", "casca.47", "casca.48", "casca.37"])
+        with self.assertRaises(ValueError):
+            expandir(["casca.99"], itens)
+
+
+class Pixels(unittest.TestCase):
+    def test_regiao_fora_do_texto_aparece_e_texto_fica_de_fora(self):
+        from PIL import Image
+        from scripts.paridade import regioes_de_pixels
+        regua = Image.new("RGB", (200, 100))
+        agi = regua.copy()
+        agi.paste((200, 200, 200), (150, 10, 156, 90))  # barra de rolagem a mais
+        agi.paste((200, 200, 200), (10, 10, 60, 30))    # texto traduzido
+        regioes = regioes_de_pixels(regua, agi, [(10, 10, 50, 20)])
+        self.assertEqual(len(regioes), 1)
+        pixels, x0, y0, x1, y1 = regioes[0]
+        self.assertTrue(x0 <= 153 <= x1 and y0 <= 12 and y1 >= 86, regioes)
+        self.assertEqual(regioes_de_pixels(regua, agi, [(10, 10, 50, 20)], [(148, 8, 12, 90)]), [])

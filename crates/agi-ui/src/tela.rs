@@ -1,5 +1,6 @@
 //! Camada visual em `egui` para M1.5, barra lateral M2.1 e atalhos M2.7.
 
+pub use primeira::InstaladorFalso;
 use std::path::PathBuf;
 mod agentes;
 mod atualizacoes;
@@ -71,8 +72,15 @@ pub struct AppUi<T: TransporteDaemon> {
     filas: Option<crate::filas::ArquivoFilas>,
     barra_persistencia: Option<crate::barra_estado::ArquivoBarra>,
     primeira: primeira::PrimeiraTela,
-    /// Toast "N conversas importadas" (casca.44), até ser dispensado.
-    toast_importacao: Option<String>,
+    /// Toast "N conversas importadas" (casca.44) ou de instância criada, até ser dispensado.
+    toast_importacao: Option<Toast>,
+}
+
+/// Toast no canto superior direito: título e, opcionalmente, um texto abaixo (casca.47).
+#[derive(Clone, Debug)]
+struct Toast {
+    titulo: String,
+    texto: Option<String>,
 }
 
 impl<T: TransporteDaemon> AppUi<T> {
@@ -88,6 +96,30 @@ impl<T: TransporteDaemon> AppUi<T> {
     #[must_use]
     pub fn com_historico_de_agentes(mut self, home: PathBuf) -> Self {
         self.primeira.usar_historico(home);
+        self
+    }
+
+    /// Instala os Agentes do Registro com `falso` em vez de npm e da rede (testes).
+    #[must_use]
+    pub fn com_instalador_falso(mut self, falso: InstaladorFalso) -> Self {
+        self.primeira.usar_instalador_falso(falso);
+        self
+    }
+
+    /// Lê o Registro ACP deste JSON em vez da rede (testes do diálogo "Adicionar Provedor").
+    #[must_use]
+    pub fn com_registro_acp_fixo(self, json: &str) -> Self {
+        self.com_registro_acp_fixo_e_logo(json, None)
+    }
+
+    /// Como `com_registro_acp_fixo`, mas todo logo do Registro vem deste SVG.
+    #[must_use]
+    pub fn com_registro_acp_fixo_com_logo(self, json: &str, svg: &[u8]) -> Self {
+        self.com_registro_acp_fixo_e_logo(json, Some(svg.to_vec()))
+    }
+
+    fn com_registro_acp_fixo_e_logo(mut self, json: &str, svg: Option<Vec<u8>>) -> Self {
+        self.primeira.usar_registro_fixo(json.to_owned(), svg);
         self
     }
 
@@ -345,6 +377,8 @@ impl<T: TransporteDaemon> AppUi<T> {
         self.drenar(Some(ctx.input(|i| i.focused)));
         if !self.estado.dispositivo.inicio_concluido {
             self.desenhar_primeira(ctx);
+            // O toast de instância criada na primeira tela (casca.47) também aparece aqui.
+            self.desenhar_toast(ctx);
             return;
         }
         self.entrada.atualizar(ctx, &mut self.estado);
@@ -451,6 +485,12 @@ impl<T: TransporteDaemon> AppUi<T> {
                 self.concluir_inicio();
             }
             Some(primeira::Acao::Provedores(id)) => self.configuracoes.abrir_provedores(Some(&id)),
+            Some(primeira::Acao::Notificar(titulo, texto)) => {
+                self.toast_importacao = Some(Toast {
+                    titulo,
+                    texto: Some(texto),
+                });
+            }
             Some(primeira::Acao::Importar(achados)) => self.importar_projetos(&achados),
             None => {}
         }
@@ -499,10 +539,14 @@ impl<T: TransporteDaemon> AppUi<T> {
             self.estado.criar_thread_local(Some(projeto));
         }
         if importadas > 0 {
-            self.toast_importacao = Some(if importadas == 1 {
+            let titulo = if importadas == 1 {
                 "1 conversa importada".to_owned()
             } else {
                 format!("{importadas} conversas importadas")
+            };
+            self.toast_importacao = Some(Toast {
+                titulo,
+                texto: None,
             });
         }
         self.concluir_inicio();
@@ -510,17 +554,36 @@ impl<T: TransporteDaemon> AppUi<T> {
 
     /// Toast de 360x46 no canto superior direito, com ícone X para dispensar (casca.44). Texto a
     /// x=1087 (39px da borda) e y=97 (13px do topo), 14px; sombra da régua em duas camadas.
+    #[expect(clippy::too_many_lines, reason = "Toast da régua num só desenho.")]
     fn desenhar_toast(&mut self, ctx: &egui::Context) {
-        let Some(texto) = self.toast_importacao.clone() else {
+        let Some(toast) = self.toast_importacao.clone() else {
             return;
         };
+        let texto = toast.titulo.clone();
+        // Fonte sans da régua (não a monoespaçada) e texto inteiro: o corpo quebra linhas e a
+        // caixa cresce (casca.47). Sucesso: "+" verde à esquerda do título.
+        let fonte = egui::FontId::new(14., egui::FontFamily::Name(primeira::SANS.into()));
+        let largura_texto = 360. - 39. - 50.;
+        let largura_corpo = 360. - 2. * 15.;
         let canto = ctx.content_rect().right_top() + egui::vec2(-32. - 360., 84.);
         let mut dispensar = false;
         egui::Area::new(egui::Id::new("toast_importacao"))
             .fixed_pos(canto)
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
-                let caixa_rect = egui::Rect::from_min_size(canto, egui::vec2(360., 46.));
+                let corpo = toast.texto.as_ref().map(|c| {
+                    ui.painter().layout(
+                        c.clone(),
+                        fonte.clone(),
+                        egui::Color32::from_rgb(161, 161, 161),
+                        largura_corpo,
+                    )
+                });
+                let altura = match &corpo {
+                    Some(galeria) => 35. + galeria.size().y.max(20.) + 13.,
+                    None => 46.,
+                };
+                let caixa_rect = egui::Rect::from_min_size(canto, egui::vec2(360., altura));
                 // Registrado antes dos filhos: o fundo não rouba o clique do botão (armadilha 5).
                 let caixa = ui.interact(
                     caixa_rect,
@@ -544,31 +607,99 @@ impl<T: TransporteDaemon> AppUi<T> {
                 ui.painter().rect_stroke(
                     caixa_rect,
                     8.,
-                    egui::Stroke::new(1_f32, egui::Color32::from_rgb(24, 24, 24)),
+                    egui::Stroke::new(1_f32, egui::Color32::from_rgb(37, 37, 37)),
                     egui::StrokeKind::Inside,
                 );
+                let icone = egui::Rect::from_min_size(
+                    caixa_rect.min + egui::vec2(13., 13.),
+                    egui::vec2(16., 16.),
+                );
+                lucide::Icone::Confirmado
+                    .imagem(16.)
+                    .tint(egui::Color32::from_rgb(0x00, 0xd4, 0x92))
+                    .paint_at(ui, icone);
                 let texto_rect = egui::Rect::from_min_size(
                     caixa_rect.min + egui::vec2(39., 13.),
-                    egui::vec2(260., 20.),
+                    egui::vec2(largura_texto, 20.),
                 );
-                ui.put(
-                    texto_rect,
-                    egui::Label::new(
-                        egui::RichText::new(&texto)
-                            .size(14.)
-                            .color(egui::Color32::from_rgb(245, 245, 245)),
+                // Título do toast: heading de nível 2, como o `h2` da régua.
+                // À esquerda: o `put` centralizaria o título na caixa (casca.47).
+                let titulo = ui
+                    .scope_builder(
+                        egui::UiBuilder::new()
+                            .max_rect(texto_rect)
+                            .layout(egui::Layout::top_down(egui::Align::LEFT)),
+                        |ui| {
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(&texto)
+                                        .font(fonte.clone())
+                                        .line_height(Some(20.))
+                                        .color(egui::Color32::from_rgb(245, 245, 245)),
+                                )
+                                .wrap(),
+                            )
+                        },
                     )
-                    .truncate(),
+                    .inner;
+                ui.ctx().accesskit_node_builder(titulo.id, |n| {
+                    n.set_role(egui::accesskit::Role::Heading);
+                    n.set_level(2);
+                    n.set_label(texto.clone());
+                });
+                if let Some(corpo) = &toast.texto {
+                    // Alinhado à esquerda: o layout herdado da caixa esticava as palavras.
+                    ui.scope_builder(
+                        egui::UiBuilder::new()
+                            .max_rect(egui::Rect::from_min_size(
+                                caixa_rect.min + egui::vec2(15., 35.),
+                                egui::vec2(largura_corpo, altura - 48.),
+                            ))
+                            .layout(egui::Layout::top_down(egui::Align::LEFT)),
+                        |ui| {
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(corpo)
+                                        .font(fonte.clone())
+                                        .color(egui::Color32::from_rgb(161, 161, 161)),
+                                )
+                                .wrap(),
+                            );
+                        },
+                    );
+                }
+                // Com texto, a régua põe o X num círculo sobre o canto da caixa (casca.47).
+                let x_rect = if toast.texto.is_some() {
+                    let centro = caixa_rect.right_top() + egui::vec2(-7., 7.);
+                    ui.painter().circle(
+                        centro,
+                        11.5,
+                        egui::Color32::from_rgb(15, 15, 15),
+                        egui::Stroke::new(1_f32, egui::Color32::from_rgb(30, 30, 30)),
+                    );
+                    egui::Rect::from_center_size(centro, egui::vec2(23., 23.))
+                } else {
+                    egui::Rect::from_min_size(
+                        egui::pos2(caixa_rect.max.x - 12. - 26., caixa_rect.min.y + 10.),
+                        egui::vec2(26., 26.),
+                    )
+                };
+                // X de 12 px (traço visível de ~7,5 px) no cinza neutro da régua.
+                let resposta = ui.interact(
+                    x_rect,
+                    egui::Id::new("toast_importacao_dispensar"),
+                    egui::Sense::click(),
                 );
-                let x_rect = egui::Rect::from_min_size(
-                    egui::pos2(caixa_rect.max.x - 12. - 26., caixa_rect.min.y + 10.),
-                    egui::vec2(26., 26.),
-                );
-                dispensar = ui
-                    .put(x_rect, |ui: &mut egui::Ui| {
-                        Icone::Limpar.botao(ui, "Dispensar")
-                    })
-                    .clicked();
+                visual::rotulo(&resposta, "Dispensar");
+                let cor = if resposta.hovered() { 245 } else { 161 };
+                lucide::Icone::Limpar
+                    .imagem(12.)
+                    .tint(egui::Color32::from_gray(cor))
+                    .paint_at(
+                        ui,
+                        egui::Rect::from_center_size(x_rect.center(), egui::vec2(12., 12.)),
+                    );
+                dispensar = resposta.on_hover_text("Dispensar").clicked();
             });
         if dispensar {
             self.toast_importacao = None;

@@ -159,6 +159,15 @@ fn conferir_inicio_e_toast(h: &mut Harness<'static, AppUi<TransporteMemoria>>) {
         (toast.max.x - 1408.).abs() < 1.5 && (toast.min.y - 84.).abs() < 1.5,
         "toast fora do canto {toast:?}"
     );
+    // Borda em 37,37,37, como na régua.
+    let borda = h.output().shapes.iter().any(|s| match &s.shape {
+        egui::Shape::Rect(r) => {
+            r.stroke.color == egui::Color32::from_gray(37)
+                && (r.rect.size() - toast.size()).length() < 2.
+        }
+        _ => false,
+    });
+    assert!(borda, "borda do toast fora de 37,37,37");
     // Texto do toast a 1087,97 (14px); o dispensar é um ícone X sem texto visível.
     let texto = h.get_by_label("2 conversas importadas").rect();
     assert!(
@@ -166,6 +175,16 @@ fn conferir_inicio_e_toast(h: &mut Harness<'static, AppUi<TransporteMemoria>>) {
         "texto do toast em {texto:?}"
     );
     let dispensar = h.get_by_label("Dispensar");
+    let centro = dispensar.rect().center();
+    let x = h.output().shapes.iter().any(|s| match &s.shape {
+        egui::Shape::Rect(r) => {
+            r.fill == egui::Color32::from_gray(161)
+                && (r.rect.size() - egui::vec2(12., 12.)).length() < 0.6
+                && r.rect.center().distance(centro) < 1.
+        }
+        _ => false,
+    });
+    assert!(x, "X de dispensar não tem 12 px em cinza neutro");
     assert!(
         dispensar.accesskit_node().value().is_none(),
         "Dispensar com texto visível"

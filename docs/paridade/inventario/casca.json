@@ -4876,6 +4876,10 @@
         {
           "regua": "texto=Browse",
           "agi": "Explorar"
+        },
+        {
+          "regua": "espera=[aria-label=\"Add Amp\"]",
+          "agi": "espera=Adicionar Amp"
         }
       ],
       "controles": [
@@ -4889,10 +4893,42 @@
         {
           "regua": "Cancel",
           "agi": "Cancelar",
+          "ancora": "direita",
           "texto": [
             "largura"
-          ],
-          "ancora": "direita"
+          ]
+        },
+        {
+          "regua": "Add Amp",
+          "agi": "Adicionar Amp",
+          "ancora": "direita",
+          "texto": [
+            "largura"
+          ]
+        },
+        {
+          "regua": "Add Auggie CLI",
+          "agi": "Adicionar Auggie CLI",
+          "ancora": "direita",
+          "texto": [
+            "largura"
+          ]
+        },
+        {
+          "regua": "Add Bob",
+          "agi": "Adicionar Bob",
+          "ancora": "direita",
+          "texto": [
+            "largura"
+          ]
+        },
+        {
+          "regua": "Early Access",
+          "agi": "Acesso antecipado",
+          "ancora": "direita",
+          "texto": [
+            "largura"
+          ]
         }
       ]
     },
@@ -5120,10 +5156,44 @@
     "roteiro": {
       "fixture": "Raiz nova da régua (home e pasta de projeto vazias): `t3 serve` isolado, sem Agente configurado e sem login, janela 1440x900, escala 1, prefers-color-scheme escuro, tela inicial /welcome e stub de window.open que guarda a URL e devolve null. Depende do que a máquina tem instalado: nesta, o executável `pi` e o do Grok Build existem; fx, Kiro, Muse Code e OpenCode não. Não pressione Enter em terminal, 'Finish', 'Add' do registro nem instaladores.",
       "passos": [
-        "Abrir o diálogo por 'Browse' (casca.37).",
-        "Fechar com Esc; reabrir e clicar no fundo (100,450); reabrir e clicar em 'Close'; reabrir e clicar em 'Cancel'."
+        "Abrir o diálogo por 'Browse' (casca.37), fechar com 'Close' e medir 'Browse' (x=1024, y=466, 56x24).",
+        "Reabrir por 'Browse': o diálogo volta ao passo 1 com Codex marcado; medir título, 'Close', 'Cancel' e 'Configure manually'.",
+        "Fechar com 'Cancel' e medir a primeira tela de novo.",
+        "Não executável no harness (sem tecla e sem clique fora): Esc e clique no fundo (100,450) ficam como conferência manual."
       ],
-      "esperado": "Os quatro modos fecham o diálogo de uma vez (<0,8 s), voltam à primeira tela (/welcome) sem alterar nada e devolvem o foco ao botão 'Browse'. Reabrir recomeça no passo 1 com Codex marcado. No passo 2 (depois de 'Next' com outro provedor marcado) Esc também fecha."
+      "esperado": "Os quatro modos fecham o diálogo de uma vez (<0,8 s), voltam à primeira tela (/welcome) sem alterar nada e devolvem o foco ao botão 'Browse'. Reabrir recomeça no passo 1 com Codex marcado. No passo 2 (depois de 'Next' com outro provedor marcado) Esc também fecha.",
+      "cliques": [
+        {
+          "regua": "texto=Add more agents",
+          "agi": "Adicionar mais Agentes"
+        },
+        {
+          "regua": "texto=Browse",
+          "agi": "Explorar"
+        },
+        {
+          "regua": "button[aria-label=\"Close\"]",
+          "agi": "Fechar"
+        },
+        {
+          "regua": "texto=Browse",
+          "agi": "Explorar"
+        },
+        {
+          "regua": "texto=Cancel",
+          "agi": "Cancelar"
+        }
+      ],
+      "controles": [
+        {
+          "regua": "Browse",
+          "agi": "Explorar",
+          "ancora": "direita",
+          "texto": [
+            "largura"
+          ]
+        }
+      ]
     },
     "estados": [
       "aberto",
@@ -5134,42 +5204,141 @@
       {
         "largura": 1440,
         "tema": "escuro",
+        "cliques": 3,
         "valores": {
-          "fechar": {
+          "Browse": {
+            "x": 1023.98,
+            "y": 465.5,
+            "largura": 56.02,
+            "altura": 24.0,
+            "nome": "Browse"
+          }
+        },
+        "controles": [
+          {
+            "regua": "Browse",
+            "agi": "Explorar",
+            "ancora": "direita",
+            "texto": [
+              "largura"
+            ]
+          }
+        ],
+        "ignorar_pixels": [
+          [
+            356,
+            844,
+            456,
+            24
+          ]
+        ]
+      },
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "cliques": 4,
+        "valores": {
+          "Add provider": {
+            "x": 361.0,
+            "y": 41.0,
+            "largura": 718.0,
+            "altura": 27.5,
+            "nome": "Add provider"
+          },
+          "Close": {
             "x": 1063.0,
             "y": 25.0,
             "largura": 32.0,
             "altura": 32.0,
-            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
-            "tamanho": "14px",
-            "peso": "500",
-            "altura_linha": "20px",
-            "cor": "#f5f5f5",
-            "fundo": "#000000",
-            "raio": "8px",
-            "padding": "0px",
-            "borda": "1px #000000",
-            "sombra": "nenhuma",
             "nome": "Close"
           },
-          "cancelar": {
-            "x": 736.0,
+          "Cancel": {
+            "x": 736.05,
             "y": 839.0,
-            "largura": 63.6,
+            "largura": 63.59,
             "altura": 28.0,
-            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
-            "tamanho": "14px",
-            "peso": "500",
-            "altura_linha": "20px",
-            "cor": "#a1a1a1",
-            "fundo": "#000000",
-            "raio": "8px",
-            "padding": "0px 9px",
-            "borda": "1px #000000",
-            "sombra": "nenhuma",
             "nome": "Cancel"
+          },
+          "Configure manually": {
+            "x": 807.64,
+            "y": 839.0,
+            "largura": 140.62,
+            "altura": 28.0,
+            "nome": "Configure manually"
           }
-        }
+        },
+        "controles": [
+          {
+            "regua": "Add provider",
+            "agi": "Adicionar Provedor",
+            "texto": [
+              "largura"
+            ]
+          },
+          {
+            "regua": "Close",
+            "agi": "Fechar"
+          },
+          {
+            "regua": "Cancel",
+            "agi": "Cancelar",
+            "ancora": "direita",
+            "texto": [
+              "largura"
+            ],
+            "reflui": [
+              "x"
+            ]
+          },
+          {
+            "regua": "Configure manually",
+            "agi": "Configurar manual",
+            "ancora": "direita",
+            "texto": [
+              "largura"
+            ]
+          }
+        ],
+        "ignorar_pixels": [
+          [
+            356,
+            844,
+            456,
+            24
+          ]
+        ]
+      },
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "cliques": 5,
+        "valores": {
+          "Browse": {
+            "x": 1023.98,
+            "y": 465.5,
+            "largura": 56.02,
+            "altura": 24.0,
+            "nome": "Browse"
+          }
+        },
+        "controles": [
+          {
+            "regua": "Browse",
+            "agi": "Explorar",
+            "ancora": "direita",
+            "texto": [
+              "largura"
+            ]
+          }
+        ],
+        "ignorar_pixels": [
+          [
+            356,
+            844,
+            456,
+            24
+          ]
+        ]
       }
     ],
     "textos": [
@@ -5181,15 +5350,9 @@
     ],
     "persistencia": "Nada é gravado.",
     "fontes": [
-      "target/paridade/explorar/casca/evidencias/13-dialogo/regua.png",
-      "target/paridade/explorar/casca/evidencias/13-dialogo/dom.json",
-      "target/paridade/explorar/casca/evidencias/13-dialogo/aria.json",
-      "target/paridade/explorar/casca/evidencias/13-apos-esc/regua.png",
-      "target/paridade/explorar/casca/evidencias/13-apos-fora/regua.png",
-      "target/paridade/explorar/casca/evidencias/13-x-hover/regua.png",
-      "target/paridade/explorar/casca/evidencias/14-x-hover/regua.png",
-      "target/paridade/explorar/casca/evidencias/13.json",
-      "target/paridade/explorar/casca/evidencias/14.json"
+      "target/paridade/evidencias/casca.38/1440-escuro-3-cliques-_x8iih73/dom.json",
+      "target/paridade/evidencias/casca.38/1440-escuro-4-cliques-386v6kh4/dom.json",
+      "target/paridade/evidencias/casca.38/1440-escuro-5-cliques-6gkarx8p/dom.json"
     ]
   },
   {
@@ -5198,10 +5361,59 @@
     "roteiro": {
       "fixture": "Raiz nova da régua (home e pasta de projeto vazias): `t3 serve` isolado, sem Agente configurado e sem login, janela 1440x900, escala 1, prefers-color-scheme escuro, tela inicial /welcome e stub de window.open que guarda a URL e devolve null. Depende do que a máquina tem instalado: nesta, o executável `pi` e o do Grok Build existem; fx, Kiro, Muse Code e OpenCode não. Não pressione Enter em terminal, 'Finish', 'Add' do registro nem instaladores.",
       "passos": [
-        "Abrir o diálogo por 'Browse'.",
-        "Ler o passo 1; clicar em 'Show less'; clicar em 'Grok Build'; clicar em 'Enter manually'; clicar em 'Next'."
+        "Abrir o diálogo por 'Browse' e clicar em 'Show less': medir 'Show more' (botão, 603,75) e o rodapé 'Cancel'; o diálogo encolhe para 517,5 px e se centraliza.",
+        "Marcar 'Grok Build': o rodapé vira 'Cancel' e 'Next' (medidos).",
+        "Clicar em 'Show more' e em 'Enter manually': medir 'Search registry' (o formulário completo é o casca.53).",
+        "Não executável no harness: busca 'kilo'/'zzzqq', digitação na busca, links 'About' e 'Add' do registro."
       ],
-      "esperado": "Passo 1: título 'Provider' e grade de 2 colunas de cartões 353x44 (Codex marcado com selo azul, Claude, Grok Build, OpenCode, Antigravity, Muse Code, Pi); 'Show less' (86x24) recolhe a grade e tudo o que vem abaixo ('Show more' reaparece); abaixo, 'More providers': fx e Kiro (selo 'Early Access' 65x16). Divisor 'Or choose from ACP Registry'. Linha com a busca 'Search ACP Registry' (placeholder 'Search agents…', 413x26) e dois botões: 'Enter manually' (113x28) e 'Local ACP command' (150x28). Lista de 38 agentes (nome 14px, descrição 12px cinza, link 'About <nome>' de 24x24 e botão 'Add <nome>' de 37x24). Busca 'kilo' filtra para '1 compatible agent found.' (Kilo); 'zzzqq' mostra '0 compatible agents found.' com 'No compatible agents found' e 'Try a broader search.'; apagar o texto devolve os 38. Marcar outro provedor (Grok Build) troca o rodapé para 'Cancel' e 'Next'; 'Next' abre o passo 'Identity' com os campos 'Label' ('Shown in the provider list.'), 'Instance ID' ('Letters, digits, '-', or '_'.') e 'Accent color' ('Optional marker shown in the picker.') e os botões 'Back' e 'Next'. 'Enter manually' troca a lista por um formulário: 'Enter an official registry ID and any local executable or auth override.', campos 'ACP source', 'Registry agent ID', 'Executable override', 'Authentication method' e o botão 'Search registry'. Não pressionei 'Add', 'Sign in to Codex', 'Configure manually' nem os links 'About'."
+      "esperado": "Passo 1: título 'Provider' e grade de 2 colunas de cartões 353x44 (Codex marcado com selo azul, Claude, Grok Build, OpenCode, Antigravity, Muse Code, Pi); 'Show less' (86x24) recolhe a grade e tudo o que vem abaixo ('Show more' reaparece); abaixo, 'More providers': fx e Kiro (selo 'Early Access' 65x16). Divisor 'Or choose from ACP Registry'. Linha com a busca 'Search ACP Registry' (placeholder 'Search agents…', 413x26) e dois botões: 'Enter manually' (113x28) e 'Local ACP command' (150x28). Lista de 38 agentes (nome 14px, descrição 12px cinza, link 'About <nome>' de 24x24 e botão 'Add <nome>' de 37x24). Busca 'kilo' filtra para '1 compatible agent found.' (Kilo); 'zzzqq' mostra '0 compatible agents found.' com 'No compatible agents found' e 'Try a broader search.'; apagar o texto devolve os 38. Marcar outro provedor (Grok Build) troca o rodapé para 'Cancel' e 'Next'; 'Next' abre o passo 'Identity' com os campos 'Label' ('Shown in the provider list.'), 'Instance ID' ('Letters, digits, '-', or '_'.') e 'Accent color' ('Optional marker shown in the picker.') e os botões 'Back' e 'Next'. 'Enter manually' troca a lista por um formulário: 'Enter an official registry ID and any local executable or auth override.', campos 'ACP source', 'Registry agent ID', 'Executable override', 'Authentication method' e o botão 'Search registry'. Não pressionei 'Add', 'Sign in to Codex', 'Configure manually' nem os links 'About'.",
+      "cliques": [
+        {
+          "regua": "texto=Add more agents",
+          "agi": "Adicionar mais Agentes"
+        },
+        {
+          "regua": "texto=Browse",
+          "agi": "Explorar"
+        },
+        {
+          "regua": "texto=Show less",
+          "agi": "Mostrar menos"
+        },
+        {
+          "regua": "texto=Grok Build",
+          "agi": "Grok Build"
+        },
+        {
+          "regua": "texto=Show more",
+          "agi": "Mostrar mais"
+        },
+        {
+          "regua": "texto=Enter manually",
+          "agi": "Inserir manualmente"
+        }
+      ],
+      "controles": [
+        {
+          "regua": "Show more",
+          "agi": "Mostrar mais",
+          "indice": 2,
+          "texto": [
+            "largura"
+          ]
+        },
+        {
+          "regua": "Cancel",
+          "agi": "Cancelar",
+          "ancora": "direita",
+          "texto": [
+            "largura"
+          ],
+          "reflui": [
+            "x"
+          ]
+        }
+      ]
     },
     "estados": [
       "passo 1",
@@ -5212,7 +5424,116 @@
       "passo 2 Identity"
     ],
     "comportamento": "A lista, a contagem e as descrições vêm do ACP Registry, consultado pela rede ao abrir; podem mudar. 'Add' e 'Sign in to Codex' iniciariam configuração real e ficam fora.",
-    "medidas": [],
+    "medidas": [
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "cliques": 3,
+        "valores": {
+          "Show more": {
+            "x": 361.0,
+            "y": 603.75,
+            "largura": 92.7,
+            "altura": 24.0,
+            "nome": "Show more"
+          },
+          "Cancel": {
+            "x": 736.05,
+            "y": 663.75,
+            "largura": 63.59,
+            "altura": 28.0,
+            "nome": "Cancel"
+          }
+        },
+        "controles": [
+          {
+            "regua": "Show more",
+            "agi": "Mostrar mais",
+            "indice": 2,
+            "texto": [
+              "largura"
+            ]
+          },
+          {
+            "regua": "Cancel",
+            "agi": "Cancelar",
+            "ancora": "direita",
+            "texto": [
+              "largura"
+            ],
+            "reflui": [
+              "x"
+            ]
+          }
+        ]
+      },
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "cliques": 4,
+        "valores": {
+          "Next": {
+            "x": 1030.2,
+            "y": 663.75,
+            "largura": 48.8,
+            "altura": 28.0,
+            "nome": "Next"
+          },
+          "Cancel": {
+            "x": 958.61,
+            "y": 663.75,
+            "largura": 63.59,
+            "altura": 28.0,
+            "nome": "Cancel"
+          }
+        },
+        "controles": [
+          {
+            "regua": "Next",
+            "agi": "Próximo",
+            "ancora": "direita",
+            "texto": [
+              "largura"
+            ]
+          },
+          {
+            "regua": "Cancel",
+            "agi": "Cancelar",
+            "ancora": "direita",
+            "texto": [
+              "largura"
+            ],
+            "reflui": [
+              "x"
+            ]
+          }
+        ]
+      },
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "cliques": 6,
+        "valores": {
+          "Search registry": {
+            "x": 982.3,
+            "y": 507.5,
+            "largura": 96.7,
+            "altura": 24.0,
+            "nome": "Search registry"
+          }
+        },
+        "controles": [
+          {
+            "regua": "Search registry",
+            "agi": "Buscar no Registro",
+            "ancora": "direita",
+            "texto": [
+              "largura"
+            ]
+          }
+        ]
+      }
+    ],
     "textos": [
       "Show less",
       "More providers",
@@ -5234,18 +5555,9 @@
     "atalhos": [],
     "persistencia": "Buscar e marcar nada gravam; a escolha só vale ao concluir o assistente (não exercitado).",
     "fontes": [
-      "target/paridade/explorar/casca/evidencias/13-dialogo/regua.png",
-      "target/paridade/explorar/casca/evidencias/13-dialogo/dom.json",
-      "target/paridade/explorar/casca/evidencias/13-dialogo/aria.json",
-      "target/paridade/explorar/casca/evidencias/14-busca-foco/regua.png",
-      "target/paridade/explorar/casca/evidencias/14-busca-kilo/regua.png",
-      "target/paridade/explorar/casca/evidencias/14-busca-vazia/regua.png",
-      "target/paridade/explorar/casca/evidencias/14-showless/regua.png",
-      "target/paridade/explorar/casca/evidencias/14-next/regua.png",
-      "target/paridade/explorar/casca/evidencias/13-manual/regua.png",
-      "target/paridade/explorar/casca/evidencias/13-grok/regua.png",
-      "target/paridade/explorar/casca/evidencias/14.json",
-      "target/paridade/explorar/casca/evidencias/13.json"
+      "target/paridade/evidencias/casca.39/1440-escuro-3-cliques-6kvjmn2w/dom.json",
+      "target/paridade/evidencias/casca.39/1440-escuro-4-cliques-08rf33gw/dom.json",
+      "target/paridade/evidencias/casca.39/1440-escuro-6-cliques-h85k5sir/dom.json"
     ],
     "somente_fonte": "A lista do ACP Registry vem da rede (contagem e textos mudam), e 'Add', 'Sign in to Codex', 'Configure manually' e os links 'About' configuram ou abrem serviços reais; a régua foi explorada só até o passo 'Identity'."
   },
@@ -6057,17 +6369,7 @@
         "Clicar em 'Import 3 projects and start'.",
         "Esperar o app abrir e medir o cabeçalho, o título central e o toast."
       ],
-      "esperado": "A primeira tela some e o app abre num Thread novo do Projeto 'alfa' (o mais recente, pela sessão do Codex de 2026-12-13): migalhas 'AA alfa / New thread' no topo, título central 'What should we build in alfa?' (30px, 'alfa' é um seletor de Projeto) e 'or start without a project'. A barra lateral mostra o grupo 'Settled' com contagem '2' (os 2 Threads importados). Surge o toast 'Imported 2 threads' (360x46, canto superior direito, com botão de dispensar).",
-      "controles": [
-        {
-          "regua": "Imported 2 threads",
-          "agi": "2 conversas importadas"
-        },
-        {
-          "regua": "New thread in alfa",
-          "agi": "Nova conversa em alfa"
-        }
-      ]
+      "esperado": "A primeira tela some e o app abre num Thread novo do Projeto 'alfa' (o mais recente, pela sessão do Codex de 2026-12-13): migalhas 'AA alfa / New thread' no topo, título central 'What should we build in alfa?' (30px, 'alfa' é um seletor de Projeto) e 'or start without a project'. A barra lateral mostra o grupo 'Settled' com contagem '2' (os 2 Threads importados). Surge o toast 'Imported 2 threads' (360x46, canto superior direito, com botão de dispensar)."
     },
     "estados": [
       "App aberto no Projeto 'alfa' com toast de importação"
@@ -6314,5 +6616,2992 @@
       "target/paridade/explorar/casca/evidencias/projetos-06-encontrar/aria.json"
     ],
     "somente_fonte": "Exige login real numa conta Google (serviço externo e credencial do usuário) para o Antigravity chegar a 'Ready' e liberar a faixa Projetos. Observado uma vez com o usuário; a comparação automática não reproduz o estado."
+  },
+  {
+    "id": "casca.46",
+    "titulo": "'Add provider', passo 3 'Config' do Grok Build: 'This driver has no required configuration.' e 'Add instance'",
+    "roteiro": {
+      "fixture": "Raiz nova da régua (home e pasta de projeto vazias): `t3 serve` isolado, sem Agente configurado e sem login, janela 1440x900, escala 1, prefers-color-scheme escuro, tela inicial /welcome e stub de window.open que guarda a URL e devolve null. Depende do que a máquina tem instalado: nesta, o executável `pi` e o do Grok Build existem; fx, Kiro, Muse Code e OpenCode não. Raiz descartável por fluxo: concluir 'Add instance' grava na home da raiz. Não clique em 'Sign in', 'Sign in to Codex' nem nos links 'Docs' e 'Source'; 'Add' de agente do registro baixa/instala dentro da home da raiz (npm ou binário).",
+      "passos": [
+        "Abrir a primeira tela (1440x900, escala 1, tema escuro) com o stub de window.open e clicar em 'Add more agents' para expandir.",
+        "Clicar em 'Browse' e esperar ~2 s (o registro carrega).",
+        "Marcar 'Grok Build' e clicar em 'Next' (passo 2 'Identity').",
+        "Trocar 'Label' para 'Grok extra' e 'Instance ID' para 'grok_extra' (a caixa abre com 'Grok Build' e 'cursor'); medir o passo 2.",
+        "Clicar em 'Next' e medir o passo 3."
+      ],
+      "esperado": "Passo 2 (janela 768x451.5, y=224): 'Label' (placeholder 'e.g. Work', valor inicial 'Grok Build'), 'Instance ID' (placeholder 'cursor_work', valor inicial 'cursor': o Grok Build usa o id interno 'cursor'), os dois 222x26 em x=840; seletor de cor 'Add accent color for <label>' (28x28, x=1035, y=547.8) cujo aria-label acompanha o 'Label'; rodapé 'Back' (51x28) e 'Next' (49x28). Passo 3 (janela 768x265.5, y=317, centrada): o passo 1 vira 'Provider, step 1, Grok Build' e o 2 'Identity, step 2, Grok extra' (os dois sem número, só o texto), o passo 3 'Config' fica numerado e selecionado; no lugar dos campos aparece uma única linha 'This driver has no required configuration. You can add the instance now.' (14px cinza, y=481.8) e o rodapé 'Back' (51x28, x=919) e o primário 'Add instance' (101x28, x=978, y=537.8). Não há 'Skip' nem campo; o diálogo encolhe porque tem pouco conteúdo. A URL continua /welcome e window.open não é chamado.",
+      "cliques": [
+        {
+          "regua": "texto=Add more agents",
+          "agi": "Adicionar mais Agentes"
+        },
+        {
+          "regua": "texto=Browse",
+          "agi": "Explorar"
+        },
+        {
+          "regua": "texto=Grok Build",
+          "agi": "Grok Build"
+        },
+        {
+          "regua": "texto=Next",
+          "agi": "Próximo"
+        },
+        {
+          "regua": "texto=Next",
+          "agi": "Próximo"
+        }
+      ],
+      "controles": [
+        {
+          "regua": "Add instance",
+          "agi": "Adicionar instância",
+          "ancora": "direita",
+          "texto": [
+            "largura"
+          ]
+        },
+        {
+          "regua": "Back",
+          "agi": "Voltar",
+          "ancora": "direita",
+          "texto": [
+            "largura"
+          ],
+          "reflui": [
+            "x"
+          ]
+        },
+        {
+          "regua": "Config, step 3",
+          "agi": "Configuração, passo 3",
+          "texto": [
+            "largura"
+          ]
+        }
+      ]
+    },
+    "estados": [
+      "passo 2 Identity",
+      "passo 3 Config sem configuração"
+    ],
+    "comportamento": "O número de campos do passo 3 depende do driver: o Grok Build não tem nenhum; Pi, Codex e outros têm (ver casca.48 e casca.49). O rótulo do passo 3 é 'Config' para provedores nativos e 'Sign in' para agentes do registro (casca.50). Esc fecha no passo 2 (casca.38); no passo 3 não foi exercitado.",
+    "medidas": [
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "valores": {
+          "janela": {
+            "x": 336.0,
+            "y": 224.2,
+            "largura": 768.0,
+            "altura": 451.5,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "16px",
+            "peso": "400",
+            "altura_linha": "24px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "16px",
+            "padding": "0px",
+            "borda": "1px #141414",
+            "sombra": "rgba(255, 255, 255, 0.04) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0.9) 0px 24px 72px -20px"
+          },
+          "titulo": {
+            "x": 361.0,
+            "y": 249.2,
+            "largura": 718.0,
+            "altura": 27.5,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "20px",
+            "peso": "600",
+            "altura_linha": "27.5px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Add provider"
+          },
+          "descricao": {
+            "x": 361.0,
+            "y": 284.8,
+            "largura": 718.0,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "400",
+            "altura_linha": "20px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Add an account or configure a provider on omarchy-desk."
+          },
+          "fechar": {
+            "x": 1063.0,
+            "y": 233.2,
+            "largura": 32.0,
+            "altura": 32.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "8px",
+            "padding": "0px",
+            "borda": "1px #000000",
+            "sombra": "nenhuma",
+            "nome": "Close"
+          },
+          "passo1": {
+            "x": 365.0,
+            "y": 316.8,
+            "largura": 234.0,
+            "altura": 36.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "16px",
+            "peso": "400",
+            "altura_linha": "24px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "8px",
+            "padding": "8px 10px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Provider, step 1, Grok Build"
+          },
+          "passo2": {
+            "x": 603.0,
+            "y": 316.8,
+            "largura": 234.0,
+            "altura": 36.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "16px",
+            "peso": "400",
+            "altura_linha": "24px",
+            "cor": "#f5f5f5",
+            "fundo": "#111111",
+            "raio": "8px",
+            "padding": "8px 10px",
+            "borda": "0px",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0.999994 0.0000455678 0.0000200868 / 0.05) 0px 0px 0px 1px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px",
+            "nome": "Identity, step 2"
+          },
+          "passo3": {
+            "x": 841.0,
+            "y": 316.8,
+            "largura": 234.0,
+            "altura": 36.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "16px",
+            "peso": "400",
+            "altura_linha": "24px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "8px",
+            "padding": "8px 10px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Config, step 3"
+          },
+          "cor": {
+            "x": 1035.0,
+            "y": 547.8,
+            "largura": 28.0,
+            "altura": 28.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "8px",
+            "padding": "0px",
+            "borda": "1px #000000",
+            "sombra": "nenhuma",
+            "nome": "Add accent color for Grok extra"
+          },
+          "voltar": {
+            "x": 971.1,
+            "y": 630.8,
+            "largura": 51.1,
+            "altura": 28.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#090909",
+            "raio": "8px",
+            "padding": "0px 9px",
+            "borda": "1px #1c1c1c",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px",
+            "nome": "Back"
+          },
+          "proximo": {
+            "x": 1030.2,
+            "y": 630.8,
+            "largura": 48.8,
+            "altura": 28.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#ffffff",
+            "fundo": "#346bf1",
+            "raio": "8px",
+            "padding": "0px 9px",
+            "borda": "1px #346bf1",
+            "sombra": "oklab(0.999994 0.0000455678 0.0000200868 / 0.16) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0.571 -0.021951 -0.20885 / 0.24) 0px 1px 2px 0px",
+            "nome": "Next"
+          }
+        },
+        "cliques": 4,
+        "controles": [
+          {
+            "regua": "Next",
+            "agi": "Próximo",
+            "ancora": "direita",
+            "texto": [
+              "largura"
+            ]
+          },
+          {
+            "regua": "Back",
+            "agi": "Voltar",
+            "ancora": "direita",
+            "texto": [
+              "largura"
+            ],
+            "reflui": [
+              "x"
+            ]
+          },
+          {
+            "regua": "Identity, step 2",
+            "agi": "Identidade, passo 2",
+            "texto": [
+              "largura"
+            ]
+          }
+        ]
+      },
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "valores": {
+          "janela": {
+            "x": 336.0,
+            "y": 317.2,
+            "largura": 768.0,
+            "altura": 265.5,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "16px",
+            "peso": "400",
+            "altura_linha": "24px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "16px",
+            "padding": "0px",
+            "borda": "1px #141414",
+            "sombra": "rgba(255, 255, 255, 0.04) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0.9) 0px 24px 72px -20px"
+          },
+          "titulo": {
+            "x": 361.0,
+            "y": 342.2,
+            "largura": 718.0,
+            "altura": 27.5,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "20px",
+            "peso": "600",
+            "altura_linha": "27.5px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Add provider"
+          },
+          "descricao": {
+            "x": 361.0,
+            "y": 377.8,
+            "largura": 718.0,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "400",
+            "altura_linha": "20px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Add an account or configure a provider on omarchy-desk."
+          },
+          "fechar": {
+            "x": 1063.0,
+            "y": 326.2,
+            "largura": 32.0,
+            "altura": 32.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "8px",
+            "padding": "0px",
+            "borda": "1px #000000",
+            "sombra": "nenhuma",
+            "nome": "Close"
+          },
+          "passo1": {
+            "x": 365.0,
+            "y": 409.8,
+            "largura": 234.0,
+            "altura": 36.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "16px",
+            "peso": "400",
+            "altura_linha": "24px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "8px",
+            "padding": "8px 10px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Provider, step 1, Grok Build"
+          },
+          "passo2": {
+            "x": 603.0,
+            "y": 409.8,
+            "largura": 234.0,
+            "altura": 36.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "16px",
+            "peso": "400",
+            "altura_linha": "24px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "8px",
+            "padding": "8px 10px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Identity, step 2, Grok extra"
+          },
+          "passo3": {
+            "x": 841.0,
+            "y": 409.8,
+            "largura": 234.0,
+            "altura": 36.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "16px",
+            "peso": "400",
+            "altura_linha": "24px",
+            "cor": "#f5f5f5",
+            "fundo": "#111111",
+            "raio": "8px",
+            "padding": "8px 10px",
+            "borda": "0px",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0.999994 0.0000455678 0.0000200868 / 0.05) 0px 0px 0px 1px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px",
+            "nome": "Config, step 3"
+          },
+          "texto": {
+            "x": 361.0,
+            "y": 481.8,
+            "largura": 718.0,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "400",
+            "altura_linha": "20px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "This driver has no required configuration. You can add the instance now."
+          },
+          "voltar": {
+            "x": 918.9,
+            "y": 537.8,
+            "largura": 51.1,
+            "altura": 28.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#090909",
+            "raio": "8px",
+            "padding": "0px 9px",
+            "borda": "1px #1c1c1c",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px",
+            "nome": "Back"
+          },
+          "adicionar": {
+            "x": 978.0,
+            "y": 537.8,
+            "largura": 101.0,
+            "altura": 28.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#ffffff",
+            "fundo": "#346bf1",
+            "raio": "8px",
+            "padding": "0px 9px",
+            "borda": "1px #346bf1",
+            "sombra": "oklab(0.999994 0.0000455678 0.0000200868 / 0.16) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0.571 -0.021951 -0.20885 / 0.24) 0px 1px 2px 0px",
+            "nome": "Add instance"
+          }
+        }
+      }
+    ],
+    "textos": [
+      "Config",
+      "This driver has no required configuration. You can add the instance now.",
+      "Back",
+      "Add instance",
+      "Label",
+      "Instance ID",
+      "Accent color",
+      "e.g. Work",
+      "cursor_work",
+      "Grok extra"
+    ],
+    "atalhos": [],
+    "persistencia": "Nada é gravado até clicar em 'Add instance' (ver casca.47).",
+    "fontes": [
+      "target/paridade/explorar/casca/evidencias/f01-passo2/regua.png",
+      "target/paridade/explorar/casca/evidencias/f01-passo2/dom.json",
+      "target/paridade/explorar/casca/evidencias/f01-passo2/aria.json",
+      "target/paridade/explorar/casca/evidencias/f01-passo2-preenchido/regua.png",
+      "target/paridade/explorar/casca/evidencias/f01-passo2-preenchido/dom.json",
+      "target/paridade/explorar/casca/evidencias/f01-passo2-preenchido/aria.json",
+      "target/paridade/explorar/casca/evidencias/f01-passo3/regua.png",
+      "target/paridade/explorar/casca/evidencias/f01-passo3/dom.json",
+      "target/paridade/explorar/casca/evidencias/f01-passo3/aria.json",
+      "target/paridade/explorar/casca/evidencias/f01.json"
+    ]
+  },
+  {
+    "id": "casca.47",
+    "titulo": "'Add instance' do Grok Build: toast, cartão 'Grok extra' na primeira tela e linha em Settings > Providers",
+    "roteiro": {
+      "fixture": "Raiz nova da régua (home e pasta de projeto vazias): `t3 serve` isolado, sem Agente configurado e sem login, janela 1440x900, escala 1, prefers-color-scheme escuro, tela inicial /welcome e stub de window.open que guarda a URL e devolve null. Depende do que a máquina tem instalado: nesta, o executável `pi` e o do Grok Build existem; fx, Kiro, Muse Code e OpenCode não. Raiz descartável por fluxo: concluir 'Add instance' grava na home da raiz. Não clique em 'Sign in', 'Sign in to Codex' nem nos links 'Docs' e 'Source'; 'Add' de agente do registro baixa/instala dentro da home da raiz (npm ou binário).",
+      "passos": [
+        "Abrir a primeira tela (1440x900, escala 1, tema escuro) com o stub de window.open e clicar em 'Add more agents' para expandir.",
+        "Clicar em 'Browse' e esperar ~2 s (o registro carrega).",
+        "Marcar 'Grok Build', 'Next', preencher 'Grok extra' / 'grok_extra', 'Next'.",
+        "Passar o mouse e clicar em 'Add instance'; medir ~0,15 s e ~1,5 s depois.",
+        "Medir a primeira tela e o toast.",
+        "Navegar (history.pushState + popstate) para /settings/providers e medir a lista."
+      ],
+      "esperado": "O diálogo fecha por completo em menos de ~1,5 s e a URL continua /welcome. Aparece o toast no canto superior direito (x=1048, y=84, 360x68): título 'Provider instance added' (14px/500) e texto \"Grok Build instance 'grok_extra' was added.\" (14px). Na primeira tela, a lista Agents ganha um cartão 'Grok extra' abaixo do Antigravity (x=496, y=311.5, 584x47.5) com o subtítulo 'Not authenticated' (12px, y=335.5) e o link 'Sign in: Grok extra' (52.7x24, x=1027) no lugar do botão; 'Add more agents' desce 47.5px (y=359). 'Grok Build' continua na grade com 'Turn on' (a instância criada tem outro id; o padrão 'cursor' continua desligado). Em Settings > Providers a lista de instâncias mostra o Codex, o Claude e 'Grok extra' (linha 'Select Grok extra', 271x82 em x=417, y=378, texto 'Not authenticated · Sign in with Grok Build or add CURSOR_API_KEY in provider settings.' e chave 'Enable Grok extra' ligada) e um botão 'Add provider'.",
+      "cliques": [
+        {
+          "regua": "texto=Add more agents",
+          "agi": "Adicionar mais Agentes"
+        },
+        {
+          "regua": "texto=Browse",
+          "agi": "Explorar"
+        },
+        {
+          "regua": "texto=Grok Build",
+          "agi": "Grok Build"
+        },
+        {
+          "regua": "texto=Next",
+          "agi": "Próximo"
+        },
+        {
+          "regua": "input[placeholder=\"e.g. Work\"]",
+          "agi": "Campo: Rótulo"
+        },
+        {
+          "regua": "digitar=Grok extra",
+          "agi": "digitar=Grok extra"
+        },
+        {
+          "regua": "input[placeholder=\"cursor_work\"]",
+          "agi": "Campo: ID da instância"
+        },
+        {
+          "regua": "digitar=grok_extra",
+          "agi": "digitar=grok_extra"
+        },
+        {
+          "regua": "texto=Next",
+          "agi": "Próximo"
+        },
+        {
+          "regua": "texto=Add instance",
+          "agi": "Adicionar instância"
+        }
+      ],
+      "controles": [
+        {
+          "regua": "Add more agents",
+          "agi": "Adicionar mais Agentes",
+          "texto": [
+            "largura"
+          ],
+          "indice": 0
+        },
+        {
+          "regua": "Not authenticated",
+          "agi": "Não autenticado",
+          "texto": [
+            "largura"
+          ]
+        },
+        {
+          "regua": "Sign in: Grok extra",
+          "agi": "Entrar: Grok extra",
+          "texto": [
+            "largura"
+          ],
+          "ancora": "direita"
+        },
+        {
+          "regua": "Provider instance added",
+          "agi": "Instância de Provedor adicionada",
+          "texto": [
+            "largura"
+          ],
+          "indice": 1
+        }
+      ]
+    },
+    "estados": [
+      "diálogo aberto",
+      "fechado com toast",
+      "primeira tela com cartão novo",
+      "Settings > Providers com a instância"
+    ],
+    "comportamento": "Concluir cria a instância no servidor na hora (sem confirmação): o Provedor já existe e é lido de novo (cache de status em caches/grok_extra.json: auth 'unauthenticated', status 'error', mensagem 'Sign in with Grok Build or add CURSOR_API_KEY in provider settings.'). O link 'Sign in: Grok extra' não foi seguido (leva a /settings/providers?instanceId=grok_extra).",
+    "medidas": [
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "valores": {
+          "cartao": {
+            "x": 528.0,
+            "y": 315.5,
+            "largura": 487.3,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Grok extra"
+          },
+          "estado": {
+            "x": 528.0,
+            "y": 335.5,
+            "largura": 487.3,
+            "altura": 19.5,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "400",
+            "altura_linha": "19.5px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Not authenticated"
+          },
+          "entrar": {
+            "x": 1027.3,
+            "y": 323.8,
+            "largura": 52.7,
+            "altura": 24.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#f5f5f5",
+            "fundo": "#090909",
+            "raio": "8px",
+            "padding": "0px 7px",
+            "borda": "1px #1c1c1c",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px",
+            "nome": "Sign in: Grok extra"
+          },
+          "add": {
+            "x": 496.0,
+            "y": 359.0,
+            "largura": 584.0,
+            "altura": 40.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "16px",
+            "peso": "400",
+            "altura_linha": "24px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "6px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Add more agents"
+          },
+          "grok": {
+            "x": 1023.1,
+            "y": 405.5,
+            "largura": 56.9,
+            "altura": 24.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#f5f5f5",
+            "fundo": "#090909",
+            "raio": "8px",
+            "padding": "0px 7px",
+            "borda": "1px #1c1c1c",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px",
+            "nome": "Turn on: Grok Build"
+          },
+          "browse": {
+            "x": 1024.0,
+            "y": 513.0,
+            "largura": 56.0,
+            "altura": 24.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#f5f5f5",
+            "fundo": "#090909",
+            "raio": "8px",
+            "padding": "0px 7px",
+            "borda": "1px #1c1c1c",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px",
+            "nome": "Browse"
+          },
+          "toast_titulo": {
+            "x": 1087.0,
+            "y": 97.0,
+            "largura": 151.0,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Provider instance added"
+          },
+          "toast_texto": {
+            "x": 1063.0,
+            "y": 119.0,
+            "largura": 330.0,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "400",
+            "altura_linha": "20px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Grok Build instance 'grok_extra' was added."
+          }
+        },
+        "ignorar_pixels": [
+          [
+            356,
+            844,
+            456,
+            24
+          ]
+        ]
+      }
+    ],
+    "textos": [
+      "Provider instance added",
+      "Grok Build instance 'grok_extra' was added.",
+      "Grok extra",
+      "Not authenticated",
+      "Sign in",
+      "Sign in: Grok extra",
+      "Select Grok extra",
+      "Enable Grok extra",
+      "Not authenticated · Sign in with Grok Build or add CURSOR_API_KEY in provider settings.",
+      "Add provider"
+    ],
+    "atalhos": [],
+    "persistencia": "Persiste em home/userdata/settings.json (`providerInstances`), no formato lido da raiz: {\"providerDisplayNamesMigrated\": true, \"idleCompaction\": \"onReturn\", \"providerInstances\": {\"grok_extra\": {\"driver\": \"cursor\", \"displayName\": \"Grok extra\", \"enabled\": true}}}. Só entram `driver` (id interno do driver: Grok Build = 'cursor'), `displayName` e `enabled`; a chave é o 'Instance ID'. Arquivos novos ou alterados na home (find -newer): userdata/settings.json, caches/grok_extra.json (status da instância), caches/<instância>.json dos demais (codex, claudeAgent, cursor, opencode, antigravity, muse, pi, fx, kiro: releitura) e caches/acp-registry/registry.json (o registro baixado ao abrir 'Browse'). Fora de home/ a raiz só recebeu arquivos de ferramentas externas (.codex/, .cache/, chrome/), não do Provedor. Reinício do servidor sobre a mesma home não foi exercitado.",
+    "fontes": [
+      "target/paridade/explorar/casca/evidencias/f02-welcome-depois/regua.png",
+      "target/paridade/explorar/casca/evidencias/f02-welcome-depois/dom.json",
+      "target/paridade/explorar/casca/evidencias/f02-welcome-depois/aria.json",
+      "target/paridade/explorar/casca/evidencias/f02-settings-providers/regua.png",
+      "target/paridade/explorar/casca/evidencias/f02-settings-providers/dom.json",
+      "target/paridade/explorar/casca/evidencias/f02-settings-providers/aria.json",
+      "target/paridade/explorar/casca/evidencias/f02-add-hover/regua.png",
+      "target/paridade/explorar/casca/evidencias/f02-add-150ms/regua.png",
+      "target/paridade/explorar/casca/evidencias/f02.json",
+      "target/paridade/explorar/casca/evidencias/f06-persistencia/settings-raiz46.json"
+    ],
+    "somente_fonte": "O 'Sign in' real do Grok Build ('Sign in with Grok Build' ou CURSOR_API_KEY) usa conta e serviço externo e não foi exercitado. Com o clique, a instância recebe o rótulo padrão 'Grok Build' (id 'cursor') e não o 'Grok extra' do roteiro: a bancada não digita. Settings > Providers não tem caminho de clique a partir da primeira tela; a lista de instâncias ficou sem medida."
+  },
+  {
+    "id": "casca.48",
+    "titulo": "'Add provider', passo 3 'Config' do Pi: 'Binary path', 'Launch arguments' e 'Add instance'",
+    "roteiro": {
+      "fixture": "Raiz nova da régua (home e pasta de projeto vazias): `t3 serve` isolado, sem Agente configurado e sem login, janela 1440x900, escala 1, prefers-color-scheme escuro, tela inicial /welcome e stub de window.open que guarda a URL e devolve null. Depende do que a máquina tem instalado: nesta, o executável `pi` e o do Grok Build existem; fx, Kiro, Muse Code e OpenCode não. Raiz descartável por fluxo: concluir 'Add instance' grava na home da raiz. Não clique em 'Sign in', 'Sign in to Codex' nem nos links 'Docs' e 'Source'; 'Add' de agente do registro baixa/instala dentro da home da raiz (npm ou binário).",
+      "passos": [
+        "Abrir a primeira tela (1440x900, escala 1, tema escuro) com o stub de window.open e clicar em 'Add more agents' para expandir.",
+        "Clicar em 'Browse' e esperar ~2 s (o registro carrega).",
+        "Marcar 'Pi' e clicar em 'Next' (passo 2: 'Label' 'Pi', 'Instance ID' 'pi', placeholder 'pi_work').",
+        "Clicar em 'Next'; medir o passo 3.",
+        "Clicar em 'Back'.",
+        "Em outra raiz: repetir até o passo 3 e clicar em 'Add instance'; medir a primeira tela."
+      ],
+      "esperado": "Passo 3 (janela 768x381.5, y=259): dois campos de texto 222x26 em x=840 com rótulo (14px/500) e ajuda (12px cinza) à esquerda (x=377): 'Binary path' (placeholder 'pi', ajuda 'Path to the Pi coding agent binary.') e 'Launch arguments' (sem placeholder, ajuda 'Additional CLI arguments passed to pi --mode rpc on session start.'), ambos vazios; rodapé 'Back' e 'Add instance'. 'Back' volta ao passo 2. 'Add instance' sem preencher nada fecha o diálogo e mostra o toast \"Pi instance 'pi' was added.\"; na primeira tela o Pi sai da grade de 'Add more agents' (a instância tem o id padrão 'pi') e entra no topo da lista Agents, abaixo do Antigravity, como cartão 'Pi' com 'Not authenticated · pi' e o link 'Sign in'.",
+      "cliques": [
+        {
+          "regua": "texto=Add more agents",
+          "agi": "Adicionar mais Agentes"
+        },
+        {
+          "regua": "texto=Browse",
+          "agi": "Explorar"
+        },
+        {
+          "regua": "texto=Pi",
+          "agi": "Pi"
+        },
+        {
+          "regua": "texto=Next",
+          "agi": "Próximo"
+        },
+        {
+          "regua": "texto=Next",
+          "agi": "Próximo"
+        }
+      ],
+      "controles": [
+        {
+          "regua": "Config, step 3",
+          "agi": "Configuração, passo 3",
+          "texto": [
+            "largura"
+          ]
+        },
+        {
+          "regua": "Binary path",
+          "agi": "Caminho do binário",
+          "texto": [
+            "largura"
+          ],
+          "indice": 2
+        },
+        {
+          "regua": "Launch arguments",
+          "agi": "Argumentos de inicialização",
+          "texto": [
+            "largura"
+          ],
+          "indice": 2
+        },
+        {
+          "regua": "Back",
+          "agi": "Voltar",
+          "ancora": "direita",
+          "texto": [
+            "largura"
+          ],
+          "reflui": [
+            "x"
+          ]
+        },
+        {
+          "regua": "Add instance",
+          "agi": "Adicionar instância",
+          "ancora": "direita",
+          "texto": [
+            "largura"
+          ]
+        }
+      ]
+    },
+    "estados": [
+      "passo 3 Config com campos",
+      "voltar ao passo 2",
+      "instância criada"
+    ],
+    "comportamento": "Os campos do passo 3 são os de configuração do driver (caminho do binário, argumentos). Valores vazios não são gravados.",
+    "medidas": [
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "valores": {
+          "janela": {
+            "x": 336.0,
+            "y": 259.2,
+            "largura": 768.0,
+            "altura": 381.5,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "16px",
+            "peso": "400",
+            "altura_linha": "24px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "16px",
+            "padding": "0px",
+            "borda": "1px #141414",
+            "sombra": "rgba(255, 255, 255, 0.04) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0.9) 0px 24px 72px -20px"
+          },
+          "titulo": {
+            "x": 361.0,
+            "y": 284.2,
+            "largura": 718.0,
+            "altura": 27.5,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "20px",
+            "peso": "600",
+            "altura_linha": "27.5px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Add provider"
+          },
+          "descricao": {
+            "x": 361.0,
+            "y": 319.8,
+            "largura": 718.0,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "400",
+            "altura_linha": "20px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Add an account or configure a provider on omarchy-desk."
+          },
+          "fechar": {
+            "x": 1063.0,
+            "y": 268.2,
+            "largura": 32.0,
+            "altura": 32.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "8px",
+            "padding": "0px",
+            "borda": "1px #000000",
+            "sombra": "nenhuma",
+            "nome": "Close"
+          },
+          "passo1": {
+            "x": 365.0,
+            "y": 351.8,
+            "largura": 234.0,
+            "altura": 36.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "16px",
+            "peso": "400",
+            "altura_linha": "24px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "8px",
+            "padding": "8px 10px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Provider, step 1, Pi"
+          },
+          "passo2": {
+            "x": 603.0,
+            "y": 351.8,
+            "largura": 234.0,
+            "altura": 36.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "16px",
+            "peso": "400",
+            "altura_linha": "24px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "8px",
+            "padding": "8px 10px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Identity, step 2, Pi"
+          },
+          "passo3": {
+            "x": 841.0,
+            "y": 351.8,
+            "largura": 234.0,
+            "altura": 36.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "16px",
+            "peso": "400",
+            "altura_linha": "24px",
+            "cor": "#f5f5f5",
+            "fundo": "#111111",
+            "raio": "8px",
+            "padding": "8px 10px",
+            "borda": "0px",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0.999994 0.0000455678 0.0000200868 / 0.05) 0px 0px 0px 1px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px",
+            "nome": "Config, step 3"
+          },
+          "rotulo1": {
+            "x": 377.0,
+            "y": 437.8,
+            "largura": 70.8,
+            "altura": 16.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Binary path"
+          },
+          "ajuda1": {
+            "x": 377.0,
+            "y": 459.8,
+            "largura": 430.0,
+            "altura": 18.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "400",
+            "altura_linha": "18px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Path to the Pi coding agent binary."
+          },
+          "rotulo2": {
+            "x": 377.0,
+            "y": 507.8,
+            "largura": 116.0,
+            "altura": 16.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Launch arguments"
+          },
+          "ajuda2": {
+            "x": 377.0,
+            "y": 529.8,
+            "largura": 430.0,
+            "altura": 18.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "400",
+            "altura_linha": "18px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Additional CLI arguments passed to pi --mode rpc on session start."
+          },
+          "voltar": {
+            "x": 918.9,
+            "y": 595.8,
+            "largura": 51.1,
+            "altura": 28.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#090909",
+            "raio": "8px",
+            "padding": "0px 9px",
+            "borda": "1px #1c1c1c",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px",
+            "nome": "Back"
+          },
+          "adicionar": {
+            "x": 978.0,
+            "y": 595.8,
+            "largura": 101.0,
+            "altura": 28.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#ffffff",
+            "fundo": "#346bf1",
+            "raio": "8px",
+            "padding": "0px 9px",
+            "borda": "1px #346bf1",
+            "sombra": "oklab(0.999994 0.0000455678 0.0000200868 / 0.16) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0.571 -0.021951 -0.20885 / 0.24) 0px 1px 2px 0px",
+            "nome": "Add instance"
+          }
+        }
+      }
+    ],
+    "textos": [
+      "Config",
+      "Binary path",
+      "Path to the Pi coding agent binary.",
+      "Launch arguments",
+      "Additional CLI arguments passed to pi --mode rpc on session start.",
+      "pi",
+      "Add instance",
+      "Pi instance 'pi' was added.",
+      "Not authenticated · pi"
+    ],
+    "atalhos": [],
+    "persistencia": "Persiste em home/userdata/settings.json: {\"providerInstances\": {\"pi\": {\"driver\": \"pi\", \"displayName\": \"Pi\", \"enabled\": true}}} (sem `config`, porque os dois campos ficaram vazios). Além disso só os caches de status em home/caches.",
+    "fontes": [
+      "target/paridade/explorar/casca/evidencias/f04-pi-id/regua.png",
+      "target/paridade/explorar/casca/evidencias/f04-pi-id/dom.json",
+      "target/paridade/explorar/casca/evidencias/f04-pi-id/aria.json",
+      "target/paridade/explorar/casca/evidencias/f04-pi-config/regua.png",
+      "target/paridade/explorar/casca/evidencias/f04-pi-config/dom.json",
+      "target/paridade/explorar/casca/evidencias/f04-pi-config/aria.json",
+      "target/paridade/explorar/casca/evidencias/f04.json",
+      "target/paridade/explorar/casca/evidencias/f03-pi-add.json",
+      "target/paridade/explorar/casca/evidencias/f03-pi-add-a/regua.png",
+      "target/paridade/explorar/casca/evidencias/f06-persistencia/settings-raiz46-pi-add.json"
+    ]
+  },
+  {
+    "id": "casca.49",
+    "titulo": "'Configure manually' (Codex pré-selecionado): passos 2 e 3 e a instância 'Codex 2'",
+    "roteiro": {
+      "fixture": "Raiz nova da régua (home e pasta de projeto vazias): `t3 serve` isolado, sem Agente configurado e sem login, janela 1440x900, escala 1, prefers-color-scheme escuro, tela inicial /welcome e stub de window.open que guarda a URL e devolve null. Depende do que a máquina tem instalado: nesta, o executável `pi` e o do Grok Build existem; fx, Kiro, Muse Code e OpenCode não. Raiz descartável por fluxo: concluir 'Add instance' grava na home da raiz. Não clique em 'Sign in', 'Sign in to Codex' nem nos links 'Docs' e 'Source'; 'Add' de agente do registro baixa/instala dentro da home da raiz (npm ou binário).",
+      "passos": [
+        "Abrir a primeira tela (1440x900, escala 1, tema escuro) com o stub de window.open e clicar em 'Add more agents' para expandir.",
+        "Clicar em 'Browse' e esperar ~2 s (o registro carrega).",
+        "Sem marcar nada (Codex vem marcado), clicar em 'Configure manually' no rodapé.",
+        "Medir o passo 2 (label 'Codex', id 'codex_2').",
+        "Clicar em 'Next' e medir o passo 3.",
+        "Clicar em 'Add instance' (outra raiz) e medir a primeira tela e Settings > Providers."
+      ],
+      "esperado": "'Configure manually' não abre outra tela nem janela: vai ao passo 2 'Identity' (janela 768x451.5, y=224) com 'Label' = 'Codex' e 'Instance ID' = 'codex_2' (placeholder 'codex_work'; o id é o primeiro livre, 'codex' já é o padrão) e o botão 'Next' (o rodapé do passo 1 tinha 'Cancel', 'Configure manually' e 'Sign in to Codex'; 'Sign in to Codex' fica de fora porque inicia login real). Passo 3 'Config' (janela 768x539.5, y=180): 4 campos com rótulo e ajuda: 'Binary path' (placeholder 'codex'; 'Path to the Codex binary used by this instance.'), 'CODEX_HOME path' (placeholder '~/.codex'; 'Custom Codex home and config directory.'), 'Shadow home path' (placeholder '~/.codex-t3/personal'; 'Account-specific Codex home. Keeps auth.json separate while sharing state from CODEX_HOME.') e 'Launch arguments' ('Additional CLI arguments passed to codex app-server on session start.'), todos vazios, 222x26 em x=840; rodapé 'Back' e 'Add instance'. 'Add instance' fecha e mostra o toast \"Codex instance 'codex_2' was added.\"; a primeira tela ganha o cartão 'Codex 2' (nome numerado) com 'Not authenticated' e 'Sign in' sob o Antigravity, e o Codex original continua com 'Set up'. Em Settings > Providers aparecem duas linhas 'Codex'.",
+      "cliques": [
+        {
+          "regua": "texto=Add more agents",
+          "agi": "Adicionar mais Agentes"
+        },
+        {
+          "regua": "texto=Browse",
+          "agi": "Explorar"
+        },
+        {
+          "regua": "texto=Configure manually",
+          "agi": "Configurar manual"
+        },
+        {
+          "regua": "texto=Next",
+          "agi": "Próximo"
+        }
+      ],
+      "controles": [
+        {
+          "regua": "Config, step 3",
+          "agi": "Configuração, passo 3",
+          "texto": [
+            "largura"
+          ]
+        },
+        {
+          "regua": "Binary path",
+          "agi": "Caminho do binário",
+          "indice": 2,
+          "texto": [
+            "largura"
+          ]
+        },
+        {
+          "regua": "CODEX_HOME path",
+          "agi": "Caminho do CODEX_HOME",
+          "indice": 2,
+          "texto": [
+            "largura"
+          ]
+        },
+        {
+          "regua": "Shadow home path",
+          "agi": "Caminho do home de sombra",
+          "indice": 2,
+          "texto": [
+            "largura"
+          ]
+        },
+        {
+          "regua": "Launch arguments",
+          "agi": "Argumentos de inicialização",
+          "indice": 2,
+          "texto": [
+            "largura"
+          ]
+        },
+        {
+          "regua": "Back",
+          "agi": "Voltar",
+          "ancora": "direita",
+          "texto": [
+            "largura"
+          ],
+          "reflui": [
+            "x"
+          ]
+        },
+        {
+          "regua": "Add instance",
+          "agi": "Adicionar instância",
+          "ancora": "direita",
+          "texto": [
+            "largura"
+          ]
+        }
+      ]
+    },
+    "estados": [
+      "passo 2 Identity",
+      "passo 3 Config",
+      "instância criada"
+    ],
+    "comportamento": "Serve para ter uma segunda conta ou outra configuração do mesmo Agente. O nome de exibição na primeira tela é numerado ('Codex 2'), mas o displayName gravado continua 'Codex'. Nada de login é iniciado.",
+    "medidas": [
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "valores": {
+          "janela": {
+            "x": 336.0,
+            "y": 224.2,
+            "largura": 768.0,
+            "altura": 451.5,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "16px",
+            "peso": "400",
+            "altura_linha": "24px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "16px",
+            "padding": "0px",
+            "borda": "1px #141414",
+            "sombra": "rgba(255, 255, 255, 0.04) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0.9) 0px 24px 72px -20px"
+          },
+          "titulo": {
+            "x": 361.0,
+            "y": 249.2,
+            "largura": 718.0,
+            "altura": 27.5,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "20px",
+            "peso": "600",
+            "altura_linha": "27.5px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Add provider"
+          },
+          "descricao": {
+            "x": 361.0,
+            "y": 284.8,
+            "largura": 718.0,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "400",
+            "altura_linha": "20px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Add an account or configure a provider on omarchy-desk."
+          },
+          "fechar": {
+            "x": 1063.0,
+            "y": 233.2,
+            "largura": 32.0,
+            "altura": 32.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "8px",
+            "padding": "0px",
+            "borda": "1px #000000",
+            "sombra": "nenhuma",
+            "nome": "Close"
+          },
+          "passo1": {
+            "x": 365.0,
+            "y": 316.8,
+            "largura": 234.0,
+            "altura": 36.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "16px",
+            "peso": "400",
+            "altura_linha": "24px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "8px",
+            "padding": "8px 10px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Provider, step 1, Codex"
+          },
+          "passo2": {
+            "x": 603.0,
+            "y": 316.8,
+            "largura": 234.0,
+            "altura": 36.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "16px",
+            "peso": "400",
+            "altura_linha": "24px",
+            "cor": "#f5f5f5",
+            "fundo": "#111111",
+            "raio": "8px",
+            "padding": "8px 10px",
+            "borda": "0px",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0.999994 0.0000455678 0.0000200868 / 0.05) 0px 0px 0px 1px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px",
+            "nome": "Identity, step 2"
+          },
+          "passo3": {
+            "x": 841.0,
+            "y": 316.8,
+            "largura": 234.0,
+            "altura": 36.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "16px",
+            "peso": "400",
+            "altura_linha": "24px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "8px",
+            "padding": "8px 10px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Config, step 3"
+          },
+          "cor": {
+            "x": 1035.0,
+            "y": 547.8,
+            "largura": 28.0,
+            "altura": 28.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "8px",
+            "padding": "0px",
+            "borda": "1px #000000",
+            "sombra": "nenhuma",
+            "nome": "Add accent color for Codex"
+          },
+          "voltar": {
+            "x": 971.1,
+            "y": 630.8,
+            "largura": 51.1,
+            "altura": 28.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#090909",
+            "raio": "8px",
+            "padding": "0px 9px",
+            "borda": "1px #1c1c1c",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px",
+            "nome": "Back"
+          },
+          "proximo": {
+            "x": 1030.2,
+            "y": 630.8,
+            "largura": 48.8,
+            "altura": 28.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#ffffff",
+            "fundo": "#346bf1",
+            "raio": "8px",
+            "padding": "0px 9px",
+            "borda": "1px #346bf1",
+            "sombra": "oklab(0.999994 0.0000455678 0.0000200868 / 0.16) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0.571 -0.021951 -0.20885 / 0.24) 0px 1px 2px 0px",
+            "nome": "Next"
+          }
+        },
+        "cliques": 3,
+        "controles": [
+          {
+            "regua": "Identity, step 2",
+            "agi": "Identidade, passo 2",
+            "texto": [
+              "largura"
+            ]
+          },
+          {
+            "regua": "Next",
+            "agi": "Próximo",
+            "ancora": "direita",
+            "texto": [
+              "largura"
+            ]
+          },
+          {
+            "regua": "Back",
+            "agi": "Voltar",
+            "ancora": "direita",
+            "texto": [
+              "largura"
+            ],
+            "reflui": [
+              "x"
+            ]
+          }
+        ]
+      },
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "valores": {
+          "janela": {
+            "x": 336.0,
+            "y": 180.2,
+            "largura": 768.0,
+            "altura": 539.5,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "16px",
+            "peso": "400",
+            "altura_linha": "24px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "16px",
+            "padding": "0px",
+            "borda": "1px #141414",
+            "sombra": "rgba(255, 255, 255, 0.04) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0.9) 0px 24px 72px -20px"
+          },
+          "titulo": {
+            "x": 361.0,
+            "y": 205.2,
+            "largura": 718.0,
+            "altura": 27.5,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "20px",
+            "peso": "600",
+            "altura_linha": "27.5px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Add provider"
+          },
+          "descricao": {
+            "x": 361.0,
+            "y": 240.8,
+            "largura": 718.0,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "400",
+            "altura_linha": "20px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Add an account or configure a provider on omarchy-desk."
+          },
+          "fechar": {
+            "x": 1063.0,
+            "y": 189.2,
+            "largura": 32.0,
+            "altura": 32.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "8px",
+            "padding": "0px",
+            "borda": "1px #000000",
+            "sombra": "nenhuma",
+            "nome": "Close"
+          },
+          "passo1": {
+            "x": 365.0,
+            "y": 272.8,
+            "largura": 234.0,
+            "altura": 36.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "16px",
+            "peso": "400",
+            "altura_linha": "24px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "8px",
+            "padding": "8px 10px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Provider, step 1, Codex"
+          },
+          "passo2": {
+            "x": 603.0,
+            "y": 272.8,
+            "largura": 234.0,
+            "altura": 36.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "16px",
+            "peso": "400",
+            "altura_linha": "24px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "8px",
+            "padding": "8px 10px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Identity, step 2, Codex"
+          },
+          "passo3": {
+            "x": 841.0,
+            "y": 272.8,
+            "largura": 234.0,
+            "altura": 36.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "16px",
+            "peso": "400",
+            "altura_linha": "24px",
+            "cor": "#f5f5f5",
+            "fundo": "#111111",
+            "raio": "8px",
+            "padding": "8px 10px",
+            "borda": "0px",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0.999994 0.0000455678 0.0000200868 / 0.05) 0px 0px 0px 1px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px",
+            "nome": "Config, step 3"
+          },
+          "r1": {
+            "x": 377.0,
+            "y": 358.8,
+            "largura": 70.8,
+            "altura": 16.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Binary path"
+          },
+          "r2": {
+            "x": 377.0,
+            "y": 428.8,
+            "largura": 130.7,
+            "altura": 16.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "CODEX_HOME path"
+          },
+          "r3": {
+            "x": 377.0,
+            "y": 498.8,
+            "largura": 120.6,
+            "altura": 16.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Shadow home path"
+          },
+          "r4": {
+            "x": 377.0,
+            "y": 586.8,
+            "largura": 116.0,
+            "altura": 16.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Launch arguments"
+          },
+          "voltar": {
+            "x": 918.9,
+            "y": 674.8,
+            "largura": 51.1,
+            "altura": 28.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#090909",
+            "raio": "8px",
+            "padding": "0px 9px",
+            "borda": "1px #1c1c1c",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px",
+            "nome": "Back"
+          },
+          "adicionar": {
+            "x": 978.0,
+            "y": 674.8,
+            "largura": 101.0,
+            "altura": 28.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#ffffff",
+            "fundo": "#346bf1",
+            "raio": "8px",
+            "padding": "0px 9px",
+            "borda": "1px #346bf1",
+            "sombra": "oklab(0.999994 0.0000455678 0.0000200868 / 0.16) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0.571 -0.021951 -0.20885 / 0.24) 0px 1px 2px 0px",
+            "nome": "Add instance"
+          }
+        }
+      }
+    ],
+    "textos": [
+      "Configure manually",
+      "Codex",
+      "codex_2",
+      "codex_work",
+      "Binary path",
+      "Path to the Codex binary used by this instance.",
+      "CODEX_HOME path",
+      "Custom Codex home and config directory.",
+      "Shadow home path",
+      "Account-specific Codex home. Keeps auth.json separate while sharing state from CODEX_HOME.",
+      "Launch arguments",
+      "Additional CLI arguments passed to codex app-server on session start.",
+      "Add instance",
+      "Codex 2",
+      "Codex instance 'codex_2' was added."
+    ],
+    "atalhos": [],
+    "persistencia": "Persiste em home/userdata/settings.json: {\"providerInstances\": {\"codex_2\": {\"driver\": \"codex\", \"displayName\": \"Codex\", \"enabled\": true, \"config\": {\"setupMode\": \"existing\"}}}}. `config.setupMode: \"existing\"` marca a instância criada pelo 'Configure manually' (campos vazios não entram). Caches de status em home/caches.",
+    "fontes": [
+      "target/paridade/explorar/casca/evidencias/f04-codex-id/regua.png",
+      "target/paridade/explorar/casca/evidencias/f04-codex-id/dom.json",
+      "target/paridade/explorar/casca/evidencias/f04-codex-id/aria.json",
+      "target/paridade/explorar/casca/evidencias/f04-codex-config/regua.png",
+      "target/paridade/explorar/casca/evidencias/f04-codex-config/dom.json",
+      "target/paridade/explorar/casca/evidencias/f04-codex-config/aria.json",
+      "target/paridade/explorar/casca/evidencias/f03-manual-codex-a/regua.png",
+      "target/paridade/explorar/casca/evidencias/f03-codex-full-b/regua.png",
+      "target/paridade/explorar/casca/evidencias/f03-codex-full-c/regua.png",
+      "target/paridade/explorar/casca/evidencias/f03-codex-settings/regua.png",
+      "target/paridade/explorar/casca/evidencias/f03-codex-full.json",
+      "target/paridade/explorar/casca/evidencias/f04.json",
+      "target/paridade/explorar/casca/evidencias/f06-persistencia/settings-raiz46-codex-full.json"
+    ],
+    "somente_fonte": "'Sign in to Codex' (login real) e o login da instância 'Codex 2' não foram exercitados."
+  },
+  {
+    "id": "casca.50",
+    "titulo": "'Add Nova' (distribuição npx): 'Preparing', passo 2 com 'v1.1.71 · npx' e passo 3 'Sign in' com 'Skip for now'",
+    "roteiro": {
+      "fixture": "Raiz nova da régua (home e pasta de projeto vazias): `t3 serve` isolado, sem Agente configurado e sem login, janela 1440x900, escala 1, prefers-color-scheme escuro, tela inicial /welcome e stub de window.open que guarda a URL e devolve null. Depende do que a máquina tem instalado: nesta, o executável `pi` e o do Grok Build existem; fx, Kiro, Muse Code e OpenCode não. Raiz descartável por fluxo: concluir 'Add instance' grava na home da raiz. Não clique em 'Sign in', 'Sign in to Codex' nem nos links 'Docs' e 'Source'; 'Add' de agente do registro baixa/instala dentro da home da raiz (npm ou binário).",
+      "passos": [
+        "Abrir a primeira tela (1440x900, escala 1, tema escuro) com o stub de window.open e clicar em 'Add more agents' para expandir.",
+        "Clicar em 'Browse' e esperar ~2 s (o registro carrega).",
+        "Rolar a lista do registro até 'Add Nova' (botão de 37x24) e clicar nele; observar o botão e o rodapé por ~60 s.",
+        "Quando o diálogo mudar sozinho, medir o passo 2.",
+        "Clicar em 'Continue to sign-in' e medir o passo 3. Não clicar em 'Sign in'."
+      ],
+      "esperado": "Clicar em 'Add' (aria-label 'Add Nova') não pede confirmação: o botão vira 'Preparing' (aria-label 'Preparing Nova', desabilitado) e, enquanto prepara, ficam desabilitados a busca 'Search ACP Registry', 'Enter manually', 'Local ACP command' e 'Cancel'; 'Configure manually' e 'Sign in to Codex' continuam ativos. A preparação é uma instalação npm local (@compass-ai/nova@1.1.71) e levou ~46 s nesta máquina. Concluída, o diálogo vai sozinho ao passo 2 (janela 768x518.5, y=190.75; o passo 1 passa a 'Provider, step 1, Nova' e o 3 se chama 'Sign in'): cartão do agente com o nome 'Nova', a linha 'v1.1.71 · npx' e os links 'Docs' e 'Source'; campos 'Label' (placeholder 'e.g. Work') e 'Instance ID' (placeholder 'acpRegistry_work') preenchidos com 'Nova' e 'acpRegistry_nova', seletor de cor; rodapé 'Back' e 'Continue to sign-in' (137x28). 'Continue to sign-in' cria a instância e mostra o passo 3 'Sign in' (janela 768x493.5, y=203.25): cartão 'Account' / 'Sign in on omarchy-desk.' com o botão 'Sign in' e o único botão do rodapé 'Skip for now'.",
+      "cliques": [
+        {
+          "regua": "texto=Add more agents",
+          "agi": "Adicionar mais Agentes"
+        },
+        {
+          "regua": "texto=Browse",
+          "agi": "Explorar"
+        },
+        {
+          "regua": "button[aria-label=\"Add Nova\"]",
+          "agi": "Adicionar Nova"
+        },
+        {
+          "regua": "espera=texto=Continue to sign-in",
+          "agi": "espera=Continuar para entrar"
+        },
+        {
+          "regua": "texto=Continue to sign-in",
+          "agi": "Continuar para entrar"
+        }
+      ],
+      "controles": [
+        {
+          "regua": "Sign in, step 3",
+          "agi": "Entrar, passo 3",
+          "texto": [
+            "largura"
+          ]
+        },
+        {
+          "regua": "Account",
+          "agi": "Conta",
+          "indice": 1,
+          "texto": [
+            "largura"
+          ]
+        },
+        {
+          "regua": "Sign in on omarchy-desk.",
+          "agi": "Entre em omarchy-desk.",
+          "indice": 0,
+          "texto": [
+            "largura"
+          ]
+        },
+        {
+          "regua": "Sign in",
+          "agi": "Entrar em Nova",
+          "indice": 4,
+          "texto": [
+            "largura"
+          ],
+          "ancora": "direita"
+        },
+        {
+          "regua": "Skip for now",
+          "agi": "Pular por agora",
+          "indice": 1,
+          "texto": [
+            "largura"
+          ],
+          "ancora": "direita"
+        }
+      ],
+      "agi_registro": "nova-stakpak"
+    },
+    "estados": [
+      "Preparing",
+      "passo 2 com cartão do agente",
+      "passo 3 Sign in"
+    ],
+    "comportamento": "A lista de agentes (Nova, Stakpak) vem do ACP Registry pela rede e muda; a versão (v1.1.71, v0.3.88) vem do registro. Agentes npx são instalados com o npm do sistema numa pasta própria da home do servidor; agentes binary são baixados (casca.51).",
+    "medidas": [
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "valores": {
+          "janela": {
+            "x": 336.0,
+            "y": 190.8,
+            "largura": 768.0,
+            "altura": 518.5,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "16px",
+            "peso": "400",
+            "altura_linha": "24px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "16px",
+            "padding": "0px",
+            "borda": "1px #141414",
+            "sombra": "rgba(255, 255, 255, 0.04) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0.9) 0px 24px 72px -20px"
+          },
+          "titulo": {
+            "x": 361.0,
+            "y": 215.8,
+            "largura": 718.0,
+            "altura": 27.5,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "20px",
+            "peso": "600",
+            "altura_linha": "27.5px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Add provider"
+          },
+          "descricao": {
+            "x": 361.0,
+            "y": 251.2,
+            "largura": 718.0,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "400",
+            "altura_linha": "20px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Add an account or configure a provider on omarchy-desk."
+          },
+          "fechar": {
+            "x": 1063.0,
+            "y": 199.8,
+            "largura": 32.0,
+            "altura": 32.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "8px",
+            "padding": "0px",
+            "borda": "1px #000000",
+            "sombra": "nenhuma",
+            "nome": "Close"
+          },
+          "passo1": {
+            "x": 365.0,
+            "y": 283.2,
+            "largura": 234.0,
+            "altura": 36.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "16px",
+            "peso": "400",
+            "altura_linha": "24px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "8px",
+            "padding": "8px 10px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Provider, step 1, Nova"
+          },
+          "passo2": {
+            "x": 603.0,
+            "y": 283.2,
+            "largura": 234.0,
+            "altura": 36.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "16px",
+            "peso": "400",
+            "altura_linha": "24px",
+            "cor": "#f5f5f5",
+            "fundo": "#111111",
+            "raio": "8px",
+            "padding": "8px 10px",
+            "borda": "0px",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0.999994 0.0000455678 0.0000200868 / 0.05) 0px 0px 0px 1px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px",
+            "nome": "Identity, step 2"
+          },
+          "passo3": {
+            "x": 841.0,
+            "y": 283.2,
+            "largura": 234.0,
+            "altura": 36.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "16px",
+            "peso": "400",
+            "altura_linha": "24px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "8px",
+            "padding": "8px 10px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Sign in, step 3"
+          },
+          "voltar": {
+            "x": 883.1,
+            "y": 664.2,
+            "largura": 51.1,
+            "altura": 28.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#090909",
+            "raio": "8px",
+            "padding": "0px 9px",
+            "borda": "1px #1c1c1c",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px",
+            "nome": "Back"
+          },
+          "seguir": {
+            "x": 942.2,
+            "y": 664.2,
+            "largura": 136.8,
+            "altura": 28.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#ffffff",
+            "fundo": "#2f60d9",
+            "raio": "8px",
+            "padding": "0px 9px",
+            "borda": "1px #346bf1",
+            "sombra": "oklab(0.999994 0.0000455678 0.0000200868 / 0.16) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0.571 -0.021951 -0.20885 / 0.24) 0px 1px 2px 0px",
+            "nome": "Continue to sign-in"
+          }
+        },
+        "cliques": 4,
+        "controles": [
+          {
+            "regua": "Identity, step 2",
+            "agi": "Identidade, passo 2",
+            "texto": [
+              "largura"
+            ]
+          },
+          {
+            "regua": "Nova",
+            "agi": "Nova",
+            "texto": [
+              "largura"
+            ]
+          },
+          {
+            "regua": "v1.1.71 · npx",
+            "agi": "v1.1.71 · npx",
+            "texto": [
+              "largura"
+            ]
+          },
+          {
+            "regua": "Label",
+            "agi": "Rótulo",
+            "indice": 2,
+            "texto": [
+              "largura"
+            ]
+          },
+          {
+            "regua": "Instance ID",
+            "agi": "ID da instância",
+            "indice": 2,
+            "texto": [
+              "largura"
+            ]
+          },
+          {
+            "regua": "Back",
+            "agi": "Voltar",
+            "ancora": "direita",
+            "texto": [
+              "largura"
+            ],
+            "reflui": [
+              "x"
+            ]
+          },
+          {
+            "regua": "Open documentation for Nova (nova)",
+            "agi": "Docs",
+            "texto": [
+              "x",
+              "largura"
+            ]
+          },
+          {
+            "regua": "Open source for Nova (nova)",
+            "agi": "Source",
+            "texto": [
+              "x",
+              "largura"
+            ]
+          },
+          {
+            "regua": "Continue to sign-in",
+            "agi": "Continuar para entrar",
+            "ancora": "direita",
+            "texto": [
+              "largura"
+            ]
+          }
+        ]
+      },
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "valores": {
+          "janela": {
+            "x": 336.0,
+            "y": 203.2,
+            "largura": 768.0,
+            "altura": 493.5,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "16px",
+            "peso": "400",
+            "altura_linha": "24px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "16px",
+            "padding": "0px",
+            "borda": "1px #141414",
+            "sombra": "rgba(255, 255, 255, 0.04) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0.9) 0px 24px 72px -20px"
+          },
+          "titulo": {
+            "x": 361.0,
+            "y": 228.2,
+            "largura": 718.0,
+            "altura": 27.5,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "20px",
+            "peso": "600",
+            "altura_linha": "27.5px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Add provider"
+          },
+          "descricao": {
+            "x": 361.0,
+            "y": 263.8,
+            "largura": 718.0,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "400",
+            "altura_linha": "20px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Add an account or configure a provider on omarchy-desk."
+          },
+          "fechar": {
+            "x": 1063.0,
+            "y": 212.2,
+            "largura": 32.0,
+            "altura": 32.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "8px",
+            "padding": "0px",
+            "borda": "1px #000000",
+            "sombra": "nenhuma",
+            "nome": "Close"
+          },
+          "passo1": {
+            "x": 365.0,
+            "y": 295.8,
+            "largura": 234.0,
+            "altura": 36.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "16px",
+            "peso": "400",
+            "altura_linha": "24px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "8px",
+            "padding": "8px 10px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Provider, step 1, Nova"
+          },
+          "passo2": {
+            "x": 603.0,
+            "y": 295.8,
+            "largura": 234.0,
+            "altura": 36.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "16px",
+            "peso": "400",
+            "altura_linha": "24px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "8px",
+            "padding": "8px 10px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Identity, step 2, Nova"
+          },
+          "passo3": {
+            "x": 841.0,
+            "y": 295.8,
+            "largura": 234.0,
+            "altura": 36.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "16px",
+            "peso": "400",
+            "altura_linha": "24px",
+            "cor": "#f5f5f5",
+            "fundo": "#111111",
+            "raio": "8px",
+            "padding": "8px 10px",
+            "borda": "0px",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0.999994 0.0000455678 0.0000200868 / 0.05) 0px 0px 0px 1px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px",
+            "nome": "Sign in, step 3"
+          },
+          "conta": {
+            "x": 377.0,
+            "y": 403.8,
+            "largura": 591.2,
+            "altura": 18.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "400",
+            "altura_linha": "18px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Sign in on omarchy-desk."
+          },
+          "pular": {
+            "x": 982.0,
+            "y": 651.8,
+            "largura": 97.0,
+            "altura": 28.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#121212",
+            "raio": "8px",
+            "padding": "0px 9px",
+            "borda": "1px #1c1c1c",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px",
+            "nome": "Skip for now"
+          }
+        }
+      }
+    ],
+    "textos": [
+      "Add Nova",
+      "Preparing Nova",
+      "Preparing",
+      "Nova",
+      "v1.1.71 · npx",
+      "Docs",
+      "Source",
+      "Label",
+      "Instance ID",
+      "Accent color",
+      "Continue to sign-in",
+      "Sign in",
+      "Account",
+      "Sign in on omarchy-desk.",
+      "Skip for now"
+    ],
+    "atalhos": [],
+    "persistencia": "Ao clicar em 'Add' grava na home: tools/nova/1.1.71/npm/ (lib/node_modules/@compass-ai/nova e bin/nova; a raiz inteira passou de 900 MB) e caches/acp-registry/package-installs/nova-<hash>.json = {\"agentId\":\"nova\",\"agentVersion\":\"1.1.71\",\"distribution\":\"npx\",\"packageSpec\":\"@compass-ai/nova@1.1.71\",\"managerPath\":\"/usr/bin/npm\",\"binDirectory\":…/npm/bin,\"executablePath\":…/npm/bin/nova,\"packageRoot\":…,\"packageVersion\":\"1.1.71\"}. 'Continue to sign-in' grava em home/userdata/settings.json: {\"providerInstances\": {\"acpRegistry_nova\": {\"driver\": \"acpRegistry\", \"displayName\": \"Nova\", \"enabled\": true, \"config\": {\"agentId\": \"nova\", \"distribution\": \"auto\", \"registryIconUrl\": \"https://cdn.agentclientprotocol.com/registry/v1/latest/nova.svg\"}}}}.",
+    "fontes": [
+      "target/paridade/explorar/casca/evidencias/f05-nova-full-a/regua.png",
+      "target/paridade/explorar/casca/evidencias/f05-nova-full-a/dom.json",
+      "target/paridade/explorar/casca/evidencias/f05-nova-full-a/aria.json",
+      "target/paridade/explorar/casca/evidencias/f05-nova-full-b/regua.png",
+      "target/paridade/explorar/casca/evidencias/f05-nova-full-b/dom.json",
+      "target/paridade/explorar/casca/evidencias/f05-nova-full-b/aria.json",
+      "target/paridade/explorar/casca/evidencias/f05-nova-full-c/regua.png",
+      "target/paridade/explorar/casca/evidencias/f05-nova-full-c/dom.json",
+      "target/paridade/explorar/casca/evidencias/f05-nova-full-c/aria.json",
+      "target/paridade/explorar/casca/evidencias/f03-add-Nova-lista/regua.png",
+      "target/paridade/explorar/casca/evidencias/f03-add-Nova-t1/regua.png",
+      "target/paridade/explorar/casca/evidencias/f03-add-Nova-t2/regua.png",
+      "target/paridade/explorar/casca/evidencias/f03-add-Nova.json",
+      "target/paridade/explorar/casca/evidencias/f05-nova-full.json",
+      "target/paridade/explorar/casca/evidencias/f06-persistencia/settings-raiz46d-nova-full.json",
+      "target/paridade/explorar/casca/evidencias/f06-persistencia/nova-e63f843f0cc12df5.json"
+    ],
+    "somente_fonte": "O 'Sign in' do passo 3 (login do agente, serviço externo) e os links 'Docs'/'Source' não foram exercitados. A instalação npm roda de verdade na home da raiz."
+  },
+  {
+    "id": "casca.51",
+    "titulo": "'Add Stakpak' (distribuição binary): 'Downloading', depois passo 2 com 'v0.3.88 · binary'",
+    "roteiro": {
+      "fixture": "Raiz nova da régua (home e pasta de projeto vazias): `t3 serve` isolado, sem Agente configurado e sem login, janela 1440x900, escala 1, prefers-color-scheme escuro, tela inicial /welcome e stub de window.open que guarda a URL e devolve null. Depende do que a máquina tem instalado: nesta, o executável `pi` e o do Grok Build existem; fx, Kiro, Muse Code e OpenCode não. Raiz descartável por fluxo: concluir 'Add instance' grava na home da raiz. Não clique em 'Sign in', 'Sign in to Codex' nem nos links 'Docs' e 'Source'; 'Add' de agente do registro baixa/instala dentro da home da raiz (npm ou binário).",
+      "passos": [
+        "Abrir a primeira tela (1440x900, escala 1, tema escuro) com o stub de window.open e clicar em 'Add more agents' para expandir.",
+        "Clicar em 'Browse' e esperar ~2 s (o registro carrega).",
+        "Rolar até 'Add Stakpak' e clicar nele; observar por ~15 s.",
+        "Medir o passo 2. Não avançar."
+      ],
+      "esperado": "O botão vira 'Downloading' (aria-label 'Downloading Stakpak', desabilitado) com o mesmo bloqueio de casca.50 (busca, 'Enter manually', 'Local ACP command' e 'Cancel' desabilitados). Depois de ~8 s o diálogo vai sozinho ao passo 2 (janela 768x518.5, y=190.75): o passo 1 vira 'Provider, step 1, Stakpak', o 3 se chama 'Sign in'; cartão do agente 'Stakpak' com 'v0.3.88 · binary' e os links 'Docs' e 'Source'; 'Label' = 'Stakpak', 'Instance ID' = 'acpRegistry_stakpak'; rodapé 'Back' e 'Continue to sign-in'. Diferença para casca.50: só o rótulo do botão ('Downloading' no lugar de 'Preparing'), o sufixo ('binary' no lugar de 'npx') e a duração.",
+      "cliques": [
+        {
+          "regua": "texto=Add more agents",
+          "agi": "Adicionar mais Agentes"
+        },
+        {
+          "regua": "texto=Browse",
+          "agi": "Explorar"
+        },
+        {
+          "regua": "button[aria-label=\"Add Stakpak\"]",
+          "agi": "Adicionar Stakpak"
+        },
+        {
+          "regua": "espera=texto=Continue to sign-in",
+          "agi": "espera=Continuar para entrar"
+        }
+      ],
+      "controles": [
+        {
+          "regua": "Identity, step 2",
+          "agi": "Identidade, passo 2",
+          "texto": [
+            "largura"
+          ]
+        },
+        {
+          "regua": "Stakpak",
+          "agi": "Stakpak",
+          "texto": [
+            "largura"
+          ]
+        },
+        {
+          "regua": "v0.3.88 · binary",
+          "agi": "v0.3.88 · binary",
+          "texto": [
+            "largura"
+          ]
+        },
+        {
+          "regua": "Open documentation for Stakpak (stakpak)",
+          "agi": "Docs",
+          "texto": [
+            "x",
+            "largura"
+          ]
+        },
+        {
+          "regua": "Open source for Stakpak (stakpak)",
+          "agi": "Source",
+          "texto": [
+            "x",
+            "largura"
+          ]
+        },
+        {
+          "regua": "Label",
+          "agi": "Rótulo",
+          "indice": 2,
+          "texto": [
+            "largura"
+          ]
+        },
+        {
+          "regua": "Instance ID",
+          "agi": "ID da instância",
+          "indice": 2,
+          "texto": [
+            "largura"
+          ]
+        },
+        {
+          "regua": "Back",
+          "agi": "Voltar",
+          "ancora": "direita",
+          "texto": [
+            "largura"
+          ],
+          "reflui": [
+            "x"
+          ]
+        },
+        {
+          "regua": "Continue to sign-in",
+          "agi": "Continuar para entrar",
+          "ancora": "direita",
+          "texto": [
+            "largura"
+          ]
+        }
+      ],
+      "agi_registro": "nova-stakpak"
+    },
+    "estados": [
+      "Downloading",
+      "passo 2 com cartão do agente"
+    ],
+    "comportamento": "A lista de agentes (Nova, Stakpak) vem do ACP Registry pela rede e muda; a versão (v1.1.71, v0.3.88) vem do registro. A instância só passa a existir em 'Continue to sign-in' (não clicado aqui): depois de 'Downloading' o settings.json não existia.",
+    "medidas": [
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "valores": {
+          "janela": {
+            "x": 336.0,
+            "y": 190.8,
+            "largura": 768.0,
+            "altura": 518.5,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "16px",
+            "peso": "400",
+            "altura_linha": "24px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "16px",
+            "padding": "0px",
+            "borda": "1px #141414",
+            "sombra": "rgba(255, 255, 255, 0.04) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0.9) 0px 24px 72px -20px"
+          },
+          "titulo": {
+            "x": 361.0,
+            "y": 215.8,
+            "largura": 718.0,
+            "altura": 27.5,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "20px",
+            "peso": "600",
+            "altura_linha": "27.5px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Add provider"
+          },
+          "descricao": {
+            "x": 361.0,
+            "y": 251.2,
+            "largura": 718.0,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "400",
+            "altura_linha": "20px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Add an account or configure a provider on omarchy-desk."
+          },
+          "fechar": {
+            "x": 1063.0,
+            "y": 199.8,
+            "largura": 32.0,
+            "altura": 32.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "8px",
+            "padding": "0px",
+            "borda": "1px #000000",
+            "sombra": "nenhuma",
+            "nome": "Close"
+          },
+          "passo1": {
+            "x": 365.0,
+            "y": 283.2,
+            "largura": 234.0,
+            "altura": 36.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "16px",
+            "peso": "400",
+            "altura_linha": "24px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "8px",
+            "padding": "8px 10px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Provider, step 1, Stakpak"
+          },
+          "passo2": {
+            "x": 603.0,
+            "y": 283.2,
+            "largura": 234.0,
+            "altura": 36.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "16px",
+            "peso": "400",
+            "altura_linha": "24px",
+            "cor": "#f5f5f5",
+            "fundo": "#111111",
+            "raio": "8px",
+            "padding": "8px 10px",
+            "borda": "0px",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0.999994 0.0000455678 0.0000200868 / 0.05) 0px 0px 0px 1px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px",
+            "nome": "Identity, step 2"
+          },
+          "passo3": {
+            "x": 841.0,
+            "y": 283.2,
+            "largura": 234.0,
+            "altura": 36.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "16px",
+            "peso": "400",
+            "altura_linha": "24px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "8px",
+            "padding": "8px 10px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Sign in, step 3"
+          },
+          "voltar": {
+            "x": 883.1,
+            "y": 664.2,
+            "largura": 51.1,
+            "altura": 28.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#090909",
+            "raio": "8px",
+            "padding": "0px 9px",
+            "borda": "1px #1c1c1c",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px",
+            "nome": "Back"
+          },
+          "seguir": {
+            "x": 942.2,
+            "y": 664.2,
+            "largura": 136.8,
+            "altura": 28.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#ffffff",
+            "fundo": "#346bf1",
+            "raio": "8px",
+            "padding": "0px 9px",
+            "borda": "1px #346bf1",
+            "sombra": "oklab(0.999994 0.0000455678 0.0000200868 / 0.16) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0.571 -0.021951 -0.20885 / 0.24) 0px 1px 2px 0px",
+            "nome": "Continue to sign-in"
+          }
+        }
+      }
+    ],
+    "textos": [
+      "Add Stakpak",
+      "Downloading Stakpak",
+      "Downloading",
+      "Stakpak",
+      "v0.3.88 · binary",
+      "Docs",
+      "Source",
+      "acpRegistry_stakpak",
+      "Continue to sign-in"
+    ],
+    "atalhos": [],
+    "persistencia": "Baixa o binário para home/tools/stakpak/0.3.88/linux-x86_64/stakpak (~79 MB nesta execução; arquivo temporário .stakpak-install-*/agent.tar.gz e .lock durante o download). Nada em settings.json até 'Continue to sign-in'.",
+    "fontes": [
+      "target/paridade/explorar/casca/evidencias/f05-add-Stakpak-a/regua.png",
+      "target/paridade/explorar/casca/evidencias/f05-add-Stakpak-a/dom.json",
+      "target/paridade/explorar/casca/evidencias/f05-add-Stakpak-a/aria.json",
+      "target/paridade/explorar/casca/evidencias/f05-add-Stakpak-b/regua.png",
+      "target/paridade/explorar/casca/evidencias/f05-add-Stakpak-b/dom.json",
+      "target/paridade/explorar/casca/evidencias/f05-add-Stakpak-b/aria.json",
+      "target/paridade/explorar/casca/evidencias/f03-add-Stakpak-lista/regua.png",
+      "target/paridade/explorar/casca/evidencias/f03-add-Stakpak-t1/regua.png",
+      "target/paridade/explorar/casca/evidencias/f03-add-Stakpak-t2/regua.png",
+      "target/paridade/explorar/casca/evidencias/f03-add-Stakpak.json",
+      "target/paridade/explorar/casca/evidencias/f05-add-Stakpak.json"
+    ],
+    "somente_fonte": "Só até o passo 2: 'Continue to sign-in' e o login não foram exercitados. O download de ~79 MB ocorreu dentro da raiz descartável."
+  },
+  {
+    "id": "casca.52",
+    "titulo": "'Local ACP command': 'Executable', 'Arguments', 'Variables', erro 'Executable is required.' e instância 'Local ACP'",
+    "roteiro": {
+      "fixture": "Raiz nova da régua (home e pasta de projeto vazias): `t3 serve` isolado, sem Agente configurado e sem login, janela 1440x900, escala 1, prefers-color-scheme escuro, tela inicial /welcome e stub de window.open que guarda a URL e devolve null. Depende do que a máquina tem instalado: nesta, o executável `pi` e o do Grok Build existem; fx, Kiro, Muse Code e OpenCode não. Raiz descartável por fluxo: concluir 'Add instance' grava na home da raiz. Não clique em 'Sign in', 'Sign in to Codex' nem nos links 'Docs' e 'Source'; 'Add' de agente do registro baixa/instala dentro da home da raiz (npm ou binário).",
+      "passos": [
+        "Abrir a primeira tela (1440x900, escala 1, tema escuro) com o stub de window.open e clicar em 'Add more agents' para expandir.",
+        "Clicar em 'Browse' e esperar ~2 s (o registro carrega).",
+        "Clicar em 'Local ACP command'; medir o formulário.",
+        "Clicar em 'Next' sem preencher.",
+        "Digitar 'dsh' em 'Executable' (placeholder 'e.g. dsh'), clicar em 'Add argument' e em 'Add variable'.",
+        "Clicar em 'Next' e medir o passo 2.",
+        "Outra raiz: clicar em 'Add instance' e medir a primeira tela."
+      ],
+      "esperado": "'Local ACP command' troca a lista do registro por um formulário (a janela continua 768x868): subtítulo 'Run an installed ACP executable on omarchy-desk.', botão 'Search registry' (97x24, volta à lista do registro), seletor 'ACP source' ('Local command', 224x28), 'Executable' (placeholder 'e.g. dsh'; 'Executable name or path on this environment.'), 'Arguments' ('One literal argument per row, in launch order.') com 'Add argument' (126x28), 'Variables' ('API keys, base URLs, and other per-instance CLI settings.') com 'Add variable' (112x28). 'Next' com 'Executable' vazio não avança: mostra 'Executable is required.' acima do rodapé. 'Add argument' e 'Add variable' acrescentam uma linha de entrada cada. Com 'dsh', 'Next' vai ao passo 2: só dois passos (stepper com 'Provider, step 1, Local ACP command' e '2 Identity', cada 353x36), com 'Label' = 'Local ACP' e 'Instance ID' = 'acpRegistry_local_acp'; rodapé 'Back' e 'Add instance' (não há passo 3). 'Add instance' fecha e mostra o toast \"ACP Registry instance 'acpRegistry_local_acp' was added.\"; a instância NÃO vira cartão em Agents: aparece na grade de 'Add more agents' como 'Local ACP' com o link 'Set up' (entre Kiro e Muse Code, ordem alfabética), porque o comando 'dsh' não existe.",
+      "cliques": [
+        {
+          "regua": "texto=Add more agents",
+          "agi": "Adicionar mais Agentes"
+        },
+        {
+          "regua": "texto=Browse",
+          "agi": "Explorar"
+        },
+        {
+          "regua": "texto=Local ACP command",
+          "agi": "Comando ACP local"
+        },
+        {
+          "regua": "texto=Next",
+          "agi": "Próximo"
+        }
+      ],
+      "controles": [
+        {
+          "regua": "Executable is required.",
+          "agi": "O executável é obrigatório.",
+          "texto": [
+            "largura"
+          ]
+        },
+        {
+          "regua": "Next",
+          "agi": "Próximo",
+          "ancora": "direita",
+          "texto": [
+            "largura"
+          ]
+        },
+        {
+          "regua": "Cancel",
+          "agi": "Cancelar",
+          "ancora": "direita",
+          "texto": [
+            "largura"
+          ],
+          "reflui": [
+            "x"
+          ]
+        }
+      ]
+    },
+    "estados": [
+      "formulário",
+      "erro de campo obrigatório",
+      "passo 2 Identity",
+      "instância criada"
+    ],
+    "comportamento": "A linha 'Arguments' vazia que ficou depois de 'Add argument' foi gravada como argumento vazio. 'Variables' não foi preenchido.",
+    "medidas": [
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "valores": {
+          "janela": {
+            "x": 336.0,
+            "y": 16.0,
+            "largura": 768.0,
+            "altura": 868.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "16px",
+            "peso": "400",
+            "altura_linha": "24px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "16px",
+            "padding": "0px",
+            "borda": "1px #141414",
+            "sombra": "rgba(255, 255, 255, 0.04) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0.9) 0px 24px 72px -20px"
+          },
+          "titulo": {
+            "x": 361.0,
+            "y": 41.0,
+            "largura": 718.0,
+            "altura": 27.5,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "20px",
+            "peso": "600",
+            "altura_linha": "27.5px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Add provider"
+          },
+          "descricao": {
+            "x": 361.0,
+            "y": 76.5,
+            "largura": 718.0,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "400",
+            "altura_linha": "20px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Add an account or configure a provider on omarchy-desk."
+          },
+          "fechar": {
+            "x": 1063.0,
+            "y": 25.0,
+            "largura": 32.0,
+            "altura": 32.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "8px",
+            "padding": "0px",
+            "borda": "1px #000000",
+            "sombra": "nenhuma",
+            "nome": "Close"
+          },
+          "erro": {
+            "x": 982.3,
+            "y": 560.5,
+            "largura": 96.7,
+            "altura": 24.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#f5f5f5",
+            "fundo": "#0a0a0a",
+            "raio": "8px",
+            "padding": "0px 7px",
+            "borda": "1px #000000",
+            "sombra": "nenhuma",
+            "nome": "Search registry"
+          },
+          "acao": {
+            "x": 937.0,
+            "y": 759.5,
+            "largura": 126.0,
+            "altura": 28.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#090909",
+            "raio": "8px",
+            "padding": "0px 9px",
+            "borda": "1px #1c1c1c",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px",
+            "nome": "Add argument"
+          },
+          "variavel": {
+            "x": 951.2,
+            "y": 829.5,
+            "largura": 111.8,
+            "altura": 28.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#090909",
+            "raio": "8px",
+            "padding": "0px 9px",
+            "borda": "1px #1c1c1c",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px",
+            "nome": "Add variable"
+          },
+          "cancelar": {
+            "x": 958.6,
+            "y": 839.0,
+            "largura": 63.6,
+            "altura": 28.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "8px",
+            "padding": "0px 9px",
+            "borda": "1px #000000",
+            "sombra": "nenhuma",
+            "nome": "Cancel"
+          },
+          "proximo": {
+            "x": 1030.2,
+            "y": 839.0,
+            "largura": 48.8,
+            "altura": 28.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#ffffff",
+            "fundo": "#346bf1",
+            "raio": "8px",
+            "padding": "0px 9px",
+            "borda": "1px #346bf1",
+            "sombra": "oklab(0.999994 0.0000455678 0.0000200868 / 0.16) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0.571 -0.021951 -0.20885 / 0.24) 0px 1px 2px 0px",
+            "nome": "Next"
+          }
+        },
+        "cliques": 3,
+        "controles": [
+          {
+            "regua": "Run an installed ACP executable on omarchy-desk.",
+            "agi": "Execute um executável ACP instalado nesta máquina.",
+            "texto": [
+              "largura"
+            ]
+          },
+          {
+            "regua": "Search registry",
+            "agi": "Buscar no Registro",
+            "ancora": "direita",
+            "texto": [
+              "largura"
+            ]
+          },
+          {
+            "regua": "Add argument",
+            "agi": "Adicionar argumento",
+            "ancora": "direita",
+            "texto": [
+              "largura"
+            ],
+            "indice": 1
+          },
+          {
+            "regua": "Add variable",
+            "agi": "Adicionar variável",
+            "ancora": "direita",
+            "texto": [
+              "largura"
+            ],
+            "indice": 1
+          },
+          {
+            "regua": "Next",
+            "agi": "Próximo",
+            "ancora": "direita",
+            "texto": [
+              "largura"
+            ]
+          },
+          {
+            "regua": "Cancel",
+            "agi": "Cancelar",
+            "ancora": "direita",
+            "texto": [
+              "largura"
+            ],
+            "reflui": [
+              "x"
+            ]
+          },
+          {
+            "regua": "Executable",
+            "agi": "Executável",
+            "indice": 2,
+            "texto": [
+              "largura"
+            ]
+          }
+        ]
+      }
+    ],
+    "textos": [
+      "Local ACP command",
+      "Run an installed ACP executable on omarchy-desk.",
+      "ACP source",
+      "Local command",
+      "Executable",
+      "e.g. dsh",
+      "Executable name or path on this environment.",
+      "Arguments",
+      "One literal argument per row, in launch order.",
+      "Add argument",
+      "Variables",
+      "API keys, base URLs, and other per-instance CLI settings.",
+      "Add variable",
+      "Executable is required.",
+      "Local ACP",
+      "acpRegistry_local_acp",
+      "ACP Registry instance 'acpRegistry_local_acp' was added.",
+      "Set up"
+    ],
+    "atalhos": [],
+    "persistencia": "Persiste em home/userdata/settings.json: {\"providerInstances\": {\"acpRegistry_local_acp\": {\"driver\": \"acpRegistry\", \"displayName\": \"Local ACP\", \"enabled\": true, \"config\": {\"source\": \"local\", \"commandArgs\": [\"\"], \"commandPath\": \"dsh\"}}}}. Caches em home/caches (acpRegistry_local_acp.json).",
+    "fontes": [
+      "target/paridade/explorar/casca/evidencias/f04-local-form/regua.png",
+      "target/paridade/explorar/casca/evidencias/f04-local-form/dom.json",
+      "target/paridade/explorar/casca/evidencias/f04-local-form/aria.json",
+      "target/paridade/explorar/casca/evidencias/f04-local-id/regua.png",
+      "target/paridade/explorar/casca/evidencias/f04-local-id/dom.json",
+      "target/paridade/explorar/casca/evidencias/f04-local-id/aria.json",
+      "target/paridade/explorar/casca/evidencias/f04-local-erro/regua.png",
+      "target/paridade/explorar/casca/evidencias/f04-local-arg/regua.png",
+      "target/paridade/explorar/casca/evidencias/f04-local-var/regua.png",
+      "target/paridade/explorar/casca/evidencias/f03-local-full-c/regua.png",
+      "target/paridade/explorar/casca/evidencias/f03-local-full.json",
+      "target/paridade/explorar/casca/evidencias/f04.json",
+      "target/paridade/explorar/casca/evidencias/f06-persistencia/settings-raiz46-local-full.json"
+    ],
+    "somente_fonte": "Nenhum executável ACP real foi iniciado ('dsh' não existe nesta máquina); o que acontece com um comando válido não foi exercitado."
+  },
+  {
+    "id": "casca.53",
+    "titulo": "'Enter manually': campos do registro, 'Search registry' e 'Next' com o ID 'devin'",
+    "roteiro": {
+      "fixture": "Raiz nova da régua (home e pasta de projeto vazias): `t3 serve` isolado, sem Agente configurado e sem login, janela 1440x900, escala 1, prefers-color-scheme escuro, tela inicial /welcome e stub de window.open que guarda a URL e devolve null. Depende do que a máquina tem instalado: nesta, o executável `pi` e o do Grok Build existem; fx, Kiro, Muse Code e OpenCode não. Raiz descartável por fluxo: concluir 'Add instance' grava na home da raiz. Não clique em 'Sign in', 'Sign in to Codex' nem nos links 'Docs' e 'Source'; 'Add' de agente do registro baixa/instala dentro da home da raiz (npm ou binário).",
+      "passos": [
+        "Abrir 'Browse' e clicar em 'Enter manually': medir o formulário (janela 768x868; 'Search registry' em y=507,5; campos em 631,5, 701,5 e 789,5).",
+        "Clicar em 'Search registry' e depois em 'Next' sem agente marcado: o rodapé fica 'Cancel' e 'Next' (medidos); a mensagem 'Select an ACP or configure one manually.' fica como texto.",
+        "Não executável no harness: digitar 'devin' e 'Next' (passo 2 sem baixar). Hoje 'Próximo' com o ID instala direto (buscar_manual): divergência de comportamento, não medida."
+      ],
+      "esperado": "Formulário: 'Search registry' (97x24, x=982, y=560.5), 'ACP source' (seletor 'ACP Registry', 224x28, x=839), 'Registry agent ID' (placeholder 'devin'; 'Agent identifier from the official ACP Registry, for example 'devin'.'), 'Executable override' (placeholder 'Registry default'; 'Executable on this environment. For registry agents, this overrides the distribution executable while keeping its arguments and environment.') e 'Authentication method' (placeholder 'auto'; 'Optional ACP authentication method ID. By default, the first agent-managed method is selected.'); rodapé 'Cancel' e 'Next'. Com 'devin', 'Next' vai direto ao passo 2 (janela 768x493.5, y=203.25, sem baixar nada): o passo 1 vira 'Provider, step 1, devin', o 3 se chama 'Sign in'; 'Label' vazio (placeholder 'e.g. Work'), 'Instance ID' = 'acpRegistry_custom' (placeholder 'acpRegistry_work'), seletor 'Add accent color for ACP Registry', rodapé 'Back' e 'Continue to sign-in'. 'Search registry' leva de volta à lista de agentes do registro ('Choose an agent', '38 compatible agents found.'); nesse estado, 'Next' sem nenhum agente marcado mostra 'Select an ACP or configure one manually.' acima do rodapé.",
+      "cliques": [
+        {
+          "regua": "texto=Add more agents",
+          "agi": "Adicionar mais Agentes"
+        },
+        {
+          "regua": "texto=Browse",
+          "agi": "Explorar"
+        },
+        {
+          "regua": "texto=Enter manually",
+          "agi": "Inserir manualmente"
+        },
+        {
+          "regua": "texto=Search registry",
+          "agi": "Buscar no Registro"
+        },
+        {
+          "regua": "texto=Next",
+          "agi": "Próximo"
+        }
+      ],
+      "controles": [
+        {
+          "regua": "Next",
+          "agi": "Próximo",
+          "ancora": "direita",
+          "texto": [
+            "largura"
+          ]
+        },
+        {
+          "regua": "Cancel",
+          "agi": "Cancelar",
+          "ancora": "direita",
+          "texto": [
+            "largura"
+          ],
+          "reflui": [
+            "x"
+          ]
+        }
+      ]
+    },
+    "estados": [
+      "formulário Enter manually",
+      "passo 2 com ID manual",
+      "Search registry volta à lista",
+      "Next sem seleção"
+    ],
+    "comportamento": "Diferença para o 'Add' do registro (casca.50 e 51): aqui nada é preparado ou baixado ao avançar; o agente só é resolvido depois. O 'Label' vazio não foi concluído com 'Continue to sign-in' (não exercitado).",
+    "medidas": [
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "cliques": 3,
+        "valores": {
+          "Search registry": {
+            "x": 982.3,
+            "y": 507.5,
+            "largura": 96.7,
+            "altura": 24.0,
+            "nome": "Search registry"
+          },
+          "Registry agent ID": {
+            "x": 377.0,
+            "y": 631.5,
+            "largura": 108.17,
+            "altura": 16.0,
+            "nome": "Registry agent ID"
+          },
+          "Executable override": {
+            "x": 377.0,
+            "y": 701.5,
+            "largura": 123.75,
+            "altura": 16.0,
+            "nome": "Executable override"
+          },
+          "Authentication method": {
+            "x": 377.0,
+            "y": 789.5,
+            "largura": 139.33,
+            "altura": 16.0,
+            "nome": "Authentication method"
+          }
+        },
+        "controles": [
+          {
+            "regua": "Search registry",
+            "agi": "Buscar no Registro",
+            "ancora": "direita",
+            "texto": [
+              "largura"
+            ]
+          },
+          {
+            "regua": "Registry agent ID",
+            "agi": "ID do agente no Registro",
+            "indice": 2,
+            "texto": [
+              "largura"
+            ]
+          },
+          {
+            "regua": "Executable override",
+            "agi": "Substituir executável",
+            "indice": 2,
+            "texto": [
+              "largura"
+            ]
+          },
+          {
+            "regua": "Authentication method",
+            "agi": "Método de autenticação",
+            "indice": 2,
+            "texto": [
+              "largura"
+            ]
+          }
+        ]
+      },
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "cliques": 5,
+        "valores": {
+          "Next": {
+            "x": 1030.2,
+            "y": 839.0,
+            "largura": 48.8,
+            "altura": 28.0,
+            "nome": "Next"
+          },
+          "Cancel": {
+            "x": 958.61,
+            "y": 839.0,
+            "largura": 63.59,
+            "altura": 28.0,
+            "nome": "Cancel"
+          }
+        }
+      }
+    ],
+    "textos": [
+      "Enter manually",
+      "Enter an official registry ID and any local executable or auth override.",
+      "Search registry",
+      "ACP source",
+      "ACP Registry",
+      "Registry agent ID",
+      "devin",
+      "Executable override",
+      "Registry default",
+      "Authentication method",
+      "auto",
+      "acpRegistry_custom",
+      "Select an ACP or configure one manually.",
+      "Continue to sign-in"
+    ],
+    "atalhos": [],
+    "persistencia": "Nada é gravado em 'Next' nem em 'Search registry'. Concluir 'Continue to sign-in' criaria uma instância `acpRegistry` (não exercitado).",
+    "fontes": [
+      "target/paridade/evidencias/casca.53/1440-escuro-3-cliques-qeaizrja/dom.json",
+      "target/paridade/evidencias/casca.53/1440-escuro-5-cliques-s25x8ppb/dom.json"
+    ]
   }
 ]

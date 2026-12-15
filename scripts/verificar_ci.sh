@@ -4,6 +4,9 @@ set -euo pipefail
 
 raiz="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$raiz"
+# Temporários de testes e builds em disco: o /tmp (tmpfs) tem cota e estoura com testes de UI.
+export TMPDIR="${AGI_TMPDIR:-$HOME/.cache/agi-testes}"
+mkdir -p "$TMPDIR"
 
 echo "==> Formatação e lints Rust"
 cargo fmt --all --check
