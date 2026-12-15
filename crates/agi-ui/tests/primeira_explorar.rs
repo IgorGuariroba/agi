@@ -923,3 +923,30 @@ fn fonte_acp_troca_o_formulario_pelo_menu() {
     assert!(h.query_by_label("Executável").is_none(), "volta à lista");
     assert!(h.query_by_label("Buscar agentes…").is_some());
 }
+
+#[test]
+fn grok_build_com_id_cursor_vira_cartao_e_sai_da_grade() {
+    let pasta = tempfile::tempdir().unwrap();
+    let mut h = harness(app_instalavel(pasta.path(), InstaladorFalso::default()));
+    h.run();
+    abrir_instalavel(&mut h);
+    h.get_by_role_and_label(Role::Button, "Grok Build").click();
+    h.run();
+    h.get_by_label("Próximo").click();
+    h.run();
+    // ID padrão 'cursor' (sem editar): a instância vira cartão e Grok Build sai da grade.
+    h.get_by_label("Próximo").click();
+    h.run();
+    h.get_by_label("Adicionar instância").click();
+    h.run();
+    toast_de_instancia(&mut h, "Instância Grok Build 'cursor' foi adicionada.");
+    assert!(
+        h.query_by_label("Entrar: Grok Build").is_some(),
+        "cartão do Grok Build na lista"
+    );
+    assert!(
+        h.query_by_label("Ativar: Grok Build").is_none()
+            && h.query_by_label("Configurar: Grok Build").is_none(),
+        "Grok Build fora da grade"
+    );
+}

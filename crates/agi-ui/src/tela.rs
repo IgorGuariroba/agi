@@ -559,13 +559,28 @@ impl<T: TransporteDaemon> AppUi<T> {
             return;
         };
         let texto = toast.titulo.clone();
-        let altura = if toast.texto.is_some() { 68. } else { 46. };
+        // Fonte sans da régua (não a monoespaçada) e texto inteiro: o corpo quebra linhas e a
+        // caixa cresce (casca.47). Sucesso: "+" verde à esquerda do título.
+        let fonte = egui::FontId::new(14., egui::FontFamily::Name(primeira::SANS.into()));
+        let largura_texto = 360. - 39. - 50.;
         let canto = ctx.content_rect().right_top() + egui::vec2(-32. - 360., 84.);
         let mut dispensar = false;
         egui::Area::new(egui::Id::new("toast_importacao"))
             .fixed_pos(canto)
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
+                let corpo = toast.texto.as_ref().map(|c| {
+                    ui.painter().layout(
+                        c.clone(),
+                        fonte.clone(),
+                        egui::Color32::from_rgb(161, 161, 161),
+                        largura_texto,
+                    )
+                });
+                let altura = match &corpo {
+                    Some(galeria) => 35. + galeria.size().y.max(20.) + 13.,
+                    None => 46.,
+                };
                 let caixa_rect = egui::Rect::from_min_size(canto, egui::vec2(360., altura));
                 // Registrado antes dos filhos: o fundo não rouba o clique do botão (armadilha 5).
                 let caixa = ui.interact(
@@ -593,19 +608,27 @@ impl<T: TransporteDaemon> AppUi<T> {
                     egui::Stroke::new(1_f32, egui::Color32::from_rgb(24, 24, 24)),
                     egui::StrokeKind::Inside,
                 );
+                let icone = egui::Rect::from_min_size(
+                    caixa_rect.min + egui::vec2(13., 13.),
+                    egui::vec2(16., 16.),
+                );
+                lucide::Icone::Confirmado
+                    .imagem(16.)
+                    .tint(egui::Color32::from_rgb(0x00, 0xd4, 0x92))
+                    .paint_at(ui, icone);
                 let texto_rect = egui::Rect::from_min_size(
                     caixa_rect.min + egui::vec2(39., 13.),
-                    egui::vec2(260., 20.),
+                    egui::vec2(largura_texto, 20.),
                 );
                 // Título do toast: heading de nível 2, como o `h2` da régua.
                 let titulo = ui.put(
                     texto_rect,
                     egui::Label::new(
                         egui::RichText::new(&texto)
-                            .size(14.)
+                            .font(fonte.clone())
                             .color(egui::Color32::from_rgb(245, 245, 245)),
                     )
-                    .truncate(),
+                    .wrap(),
                 );
                 ui.ctx().accesskit_node_builder(titulo.id, |n| {
                     n.set_role(egui::accesskit::Role::Heading);
@@ -616,14 +639,14 @@ impl<T: TransporteDaemon> AppUi<T> {
                     ui.put(
                         egui::Rect::from_min_size(
                             caixa_rect.min + egui::vec2(39., 35.),
-                            egui::vec2(260., 20.),
+                            egui::vec2(largura_texto, altura - 48.),
                         ),
                         egui::Label::new(
                             egui::RichText::new(corpo)
-                                .size(14.)
+                                .font(fonte.clone())
                                 .color(egui::Color32::from_rgb(161, 161, 161)),
                         )
-                        .truncate(),
+                        .wrap(),
                     );
                 }
                 let x_rect = egui::Rect::from_min_size(

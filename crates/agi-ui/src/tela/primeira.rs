@@ -89,7 +89,7 @@ const PASTAS_LIBERATION: [&str; 3] = [
     "/usr/share/fonts/truetype/liberation",
     "/usr/share/fonts/truetype/liberation2",
 ];
-const SANS: &str = "agi-sans";
+pub(super) const SANS: &str = "agi-sans";
 const SANS_NEGRITO: &str = "agi-sans-negrito";
 
 /// O que o usuário pediu nesta tela.
@@ -783,8 +783,13 @@ impl PrimeiraTela {
         let mut fim = mais.bottom();
         if self.expandido {
             // Na grade ficam os que não viraram cartão; ativado sem executável vira "Configurar".
+            // Com a instância "cursor" (Grok Build) vira cartão: sai da grade (casca.47).
+            let grok_no_cartao = de_cartao
+                .iter()
+                .any(|i| i.driver == "cursor" && i.id == "cursor");
             let mut itens: Vec<ItemGrade> = (0..outros().len())
-                .filter(|i| !cartoes.contains(i))
+                .filter(|&i| !cartoes.contains(&i))
+                .filter(|&i| !(grok_no_cartao && outros()[i].0 == "Grok Build"))
                 .map(|i| {
                     let (nome, icone, _) = &outros()[i];
                     let ativado = self.ativados.contains(&i);
@@ -1767,6 +1772,8 @@ struct ItemGrade {
 /// ("Codex 2") e o executável que precisa existir para ela virar cartão.
 struct InstanciaAtiva {
     id: String,
+    /// Id interno do driver (`cursor` para o Grok Build): escolhe o logo do cartão.
+    driver: String,
     nome: String,
     executavel: Option<String>,
 }
@@ -1791,6 +1798,7 @@ fn instancias_ativas(
             };
             InstanciaAtiva {
                 id: id.clone(),
+                driver: i.driver.clone(),
                 nome,
                 executavel: executavel_da_instancia(i),
             }
@@ -1917,7 +1925,11 @@ fn cartoes_instancias(
     for instancia in instancias {
         let nome = instancia.nome.clone();
         let icone = Rect::from_min_size(Pos2::new(lista + 1., linha + 14.75), Vec2::splat(18.));
-        inicial_no_disco(ui, icone, &nome);
+        // Instância do Grok Build (`cursor`): logo do Agente; as outras, inicial no disco.
+        match icone_do_agente("Grok Build").filter(|_| instancia.driver == "cursor") {
+            Some(logo) => imagem(ui, logo, icone, Color32::WHITE),
+            None => inicial_no_disco(ui, icone, &nome),
+        }
         let entrar = medir(ui, "Entrar", fonte(12., false)).x + 16.;
         texto_caixa(
             ui,
