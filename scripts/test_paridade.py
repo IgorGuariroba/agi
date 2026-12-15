@@ -162,6 +162,9 @@ class Medicao(unittest.TestCase):
         self.assertIn("largura", str(comparar_no(regua, agi, ["largura"])))
         self.assertEqual(comparar_no(regua, agi, ["largura"], traduzido=True), [])
         self.assertIn("largura", str(comparar_no(regua, agi, [], traduzido=True)))
+        abaixo = dict(regua, y=regua["y"] - 20)
+        self.assertIn("y", str(comparar_no(regua, abaixo, [])))
+        self.assertEqual(comparar_no(regua, abaixo, [], reflui=["y"]), [])
 
     def test_titulo_do_dom_equivale_a_heading(self):
         from scripts.paridade import comparar_no
@@ -207,6 +210,23 @@ class Medicao(unittest.TestCase):
                 self.assertEqual(par.getpixel((10, 0)), (255, 255, 255))
             with self.assertRaises(ValueError):
                 compor(destino, (10, 19), [])
+
+    def test_amostra_relativa_segue_o_controle_em_cada_lado(self):
+        from PIL import Image
+        from scripts.paridade import compor, relativa
+        with tempfile.TemporaryDirectory() as pasta:
+            destino = Path(pasta)
+            regua = Image.new("RGB", (10, 20), "black")
+            regua.putpixel((3, 12), (255, 0, 0))
+            regua.save(destino / "regua.png")
+            agi = Image.new("RGB", (10, 20), "black")
+            agi.putpixel((3, 7), (255, 0, 0))
+            agi.save(destino / "agi.png")
+            dom = [dict(nome="Copy link", x=1, y=10)]
+            nos = [dict(nome="Copiar link", x=1, y=5)]
+            ponto = relativa(dict(regua="Copy link", agi="Copiar link", dx=2, dy=2), dom, nos)
+            self.assertEqual(ponto, [[3, 12], [3, 7]])
+            self.assertEqual(compor(destino, (10, 20), [ponto]), [])
 
     def test_desktop_recusa_pid_fora_da_bancada(self):
         from scripts.paridade import desktop

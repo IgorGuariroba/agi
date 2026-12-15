@@ -3,9 +3,13 @@
 //! Reproduz a régua de paridade (`docs/paridade/inventario/casca.json`, itens
 //! casca.1–12, tema escuro): coluna de 720 px centrada, título em duas cores,
 //! lista de Agentes, lista recolhível de outros Agentes e a faixa de início.
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
 use eframe::egui;
 use egui::{Color32, CornerRadius, FontFamily, FontId, Pos2, Rect, Sense, Stroke, Vec2, vec2};
 
+use super::login_agente::{self, Fase, Login};
 use super::lucide::Icone;
 
 const FUNDO: Color32 = Color32::from_rgb(0, 0, 0);
@@ -15,10 +19,39 @@ const FRACO: Color32 = Color32::from_rgb(0xa1, 0xa1, 0xa1);
 const APAGADO: Color32 = Color32::from_rgb(0x60, 0x60, 0x60);
 const LINHA: Color32 = Color32::from_rgb(0x14, 0x14, 0x14);
 const BOTAO: Color32 = Color32::from_rgb(0x09, 0x09, 0x09);
-const BORDA: Color32 = Color32::from_rgb(0x1c, 0x1c, 0x1c);
+const BOTAO_HOVER: Color32 = Color32::from_rgb(0x12, 0x12, 0x12);
+/// Borda dos botões secundários: lados e base, e a linha de cima mais clara.
+const BORDA: Color32 = Color32::from_rgb(0x24, 0x24, 0x24);
+const BORDA_TOPO: Color32 = Color32::from_rgb(0x31, 0x31, 0x31);
 const PRIMARIA: Color32 = Color32::from_rgb(0x34, 0x6b, 0xf1);
+/// Primária a 90% no hover, brilho interno de cima e sombra de baixo do botão primário.
+const PRIMARIA_HOVER: Color32 = Color32::from_rgb(0x2f, 0x60, 0xd9);
+const BRILHO: Color32 = Color32::from_rgb(0x54, 0x83, 0xf3);
+const SOMBRA: Color32 = Color32::from_rgb(0x08, 0x13, 0x2a);
+/// Passo concluído: check e segmento da barra de progresso.
+const CONCLUIDO: Color32 = Color32::from_rgb(0x00, 0xd4, 0x92);
+const SEGMENTO_FEITO: Color32 = Color32::from_rgb(0x00, 0xbc, 0x7d);
+/// Segmento da barra de um passo que ainda não começou (branco a 8%).
+const SEGMENTO_FUTURO: Color32 = Color32::from_gray(20);
+/// Passo que ainda não começou: a régua o desenha a 45% de opacidade (título, número e borda
+/// do selo já compostos sobre o fundo preto).
+const PASSO_APAGADO: Color32 = Color32::from_gray(111);
+const NUMERO_APAGADO: Color32 = Color32::from_gray(72);
+const SELO_APAGADO: Color32 = Color32::from_gray(9);
+/// Campo do código: fundo branco a 3,5% e borda branca a 11% sobre o preto.
+const CAMPO_FUNDO: Color32 = Color32::from_gray(9);
+const CAMPO_BORDA: Color32 = Color32::from_gray(28);
+/// Largura do formulário do código (campo + "Concluir").
+const FORMULARIO_CODIGO: f32 = 448.;
+/// Mensagem de erro do passo de login.
+const ERRO: Color32 = Color32::from_rgb(0xfb, 0x41, 0x4a);
 /// Opacidade dos botões desabilitados na régua.
+/// Erro quando o navegador não abre a página de login (`casca.17`).
+const FALHA_AO_ABRIR: &str =
+    "Não foi possível abrir a página de login. Copie o link e abra no seu navegador.";
 const DESABILITADO: f32 = 0.64;
+/// Opacidade dos ícones da linha recolhida: pico #999999 sobre o fundo, como a régua.
+const ICONE_RECOLHIDO: f32 = 0.57;
 
 const LARGURA: f32 = 720.;
 const MARGEM: f32 = 24.;
@@ -27,6 +60,12 @@ const TOPO: f32 = 80.;
 const LISTA: f32 = 136.;
 const LINHA_AGENTE: f32 = 47.5;
 const LINHA_EXTRA: f32 = 36.;
+/// Distância do topo da linha do Agente até a lista de passos do cartão em andamento.
+const PASSOS: f32 = 47.5;
+/// Espaço entre o fim da lista de passos e o próximo Agente.
+/// Altura de uma linha do terminal embutido (a caixa da entrada na régua).
+const LINHA_TERMINAL: f32 = 18.;
+const DEPOIS_PASSOS: f32 = 12.;
 
 const TITULO: &str = "Configure os Agentes.";
 const SUBTITULO: &str = " Instale, entre, cole código.";
@@ -46,11 +85,76 @@ pub(super) enum Acao {
 #[derive(Debug, Default)]
 pub(super) struct PrimeiraTela {
     expandido: bool,
+    /// Agente cujo cartão está em andamento ("Passo 2 de 2").
+    configurando: Option<usize>,
+    /// Versão de cada Agente principal, lida do executável instalado.
+    versoes: Arc<Mutex<[Option<String>; 3]>>,
+    versoes_lidas: bool,
+    /// "Configurar todos": os outros Agentes esperam a vez ("Instalado · a seguir").
+    fila: bool,
+    /// Login em andamento do Agente em `configurando`.
+    login: Option<Login>,
+    /// Agentes que já entraram na conta nesta tela.
+    prontos: [bool; 3],
+    /// Pasta dos executáveis dos Agentes no lugar do `PATH` (testes).
+    pasta: Option<PathBuf>,
+    /// Agentes que o próprio executável diz estarem com a conta conectada.
+    conectados: Arc<Mutex<[bool; 3]>>,
+    /// Estado do passo de login do cartão em andamento.
+    passo: Passo,
+}
+
+/// Escolhas no passo de login do cartão em andamento; some quando o cartão fecha.
+#[derive(Debug, Default)]
+struct Passo {
+    /// "Outras formas de entrar" abertas.
+    outras_abertas: bool,
+    /// Método escolhido em "Outras formas de entrar" (Console ou SSO).
+    metodo: Option<Metodo>,
+    /// Login interrompido ao abrir o terminal ("Login interrompido.").
+    parado: bool,
+    /// Terminal embutido do login.
+    terminal: Option<login_agente::TerminalLogin>,
+    /// O terminal acabou de abrir e recebe o foco no próximo quadro.
+    focar_terminal: bool,
+    /// Código colado no passo 3 (Antigravity).
+    codigo: String,
+}
+
+impl PrimeiraTela {
+    /// Tela que busca os executáveis dos Agentes em `pasta`.
+    pub(super) fn com_executaveis(pasta: PathBuf) -> Self {
+        Self {
+            pasta: Some(pasta),
+            ..Self::default()
+        }
+    }
 }
 
 struct Agente {
     nome: &'static str,
     icone: egui::ImageSource<'static>,
+    executavel: &'static str,
+    /// Site onde o usuário entra na conta do Agente.
+    login: &'static str,
+    /// Argumentos do executável para entrar na conta; vazio enquanto o fluxo não existe.
+    entrar: &'static [&'static str],
+    /// Argumentos que saem com código 0 quando o Agente já entrou na conta.
+    status: &'static [&'static str],
+    /// Métodos em "Outras formas de entrar".
+    outras: &'static [(&'static str, Metodo)],
+    /// O login devolve um código para colar no passo 3 ("Colar o código").
+    codigo: bool,
+    /// Tipo de conta mostrado depois de "Pronto" ("· Conta Google").
+    conta: Option<&'static str>,
+}
+
+/// Outra forma de entrar na conta do Agente.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Metodo {
+    Console,
+    Sso,
+    Terminal,
 }
 
 fn principais() -> [Agente; 3] {
@@ -58,14 +162,40 @@ fn principais() -> [Agente; 3] {
         Agente {
             nome: "Claude",
             icone: egui::include_image!("../../assets/agentes/claude.svg"),
+            executavel: "claude",
+            login: "claude.com",
+            entrar: &["auth", "login"],
+            status: &["auth", "status"],
+            outras: &[
+                ("Anthropic Console", Metodo::Console),
+                ("Login único", Metodo::Sso),
+                ("Usar um terminal", Metodo::Terminal),
+            ],
+            codigo: false,
+            conta: None,
         },
         Agente {
             nome: "Codex",
             icone: egui::include_image!("../../assets/agentes/codex.svg"),
+            executavel: "codex",
+            login: "auth.openai.com",
+            entrar: &["login"],
+            status: &["login", "status"],
+            outras: &[("Usar um terminal", Metodo::Terminal)],
+            codigo: false,
+            conta: None,
         },
         Agente {
             nome: "Antigravity",
             icone: egui::include_image!("../../assets/agentes/antigravity.png"),
+            executavel: "agy",
+            login: "accounts.google.com",
+            // Sem navegador: o `agy` imprime o link e espera o código do Google no stdin.
+            entrar: &["login", "--no-browser"],
+            status: &["login", "--status"],
+            outras: &[],
+            codigo: true,
+            conta: Some("Conta Google"),
         },
     ]
 }
@@ -158,17 +288,54 @@ fn medir(ui: &egui::Ui, texto: &str, fonte: FontId) -> Vec2 {
     ui.fonts_mut(|f| f.layout_no_wrap(texto.to_owned(), fonte, TEXTO).size())
 }
 
-/// Texto com nó de acessibilidade, com a caixa de linha centrada em `centro_y`.
+/// Caixa de linha da régua para cada tamanho de fonte (`line-height` do CSS).
+fn caixa(tamanho: f32) -> f32 {
+    if tamanho <= 12. {
+        19.5
+    } else {
+        tamanho * 10. / 7.
+    }
+}
+
+/// Texto com nó de acessibilidade, com a caixa de linha da régua centrada em `centro_y`.
 fn texto(ui: &mut egui::Ui, x: f32, centro_y: f32, conteudo: &str, fonte: FontId, cor: Color32) {
-    let tamanho = medir(ui, conteudo, fonte.clone());
-    let rect = Rect::from_min_size(Pos2::new(x, centro_y - tamanho.y / 2.), tamanho);
-    ui.put(
-        rect,
-        egui::Label::new(egui::RichText::new(conteudo).font(fonte).color(cor)).selectable(false),
+    let altura = caixa(fonte.size);
+    texto_linha(ui, x, centro_y, conteudo, fonte, cor, altura);
+}
+
+/// Texto alinhado à esquerda numa caixa fixa, com nó de acessibilidade do tamanho da caixa.
+fn texto_caixa(ui: &mut egui::Ui, rect: Rect, conteudo: &str, fonte: FontId, cor: Color32) {
+    let resposta = ui.interact(rect, ui.id().with(("texto", conteudo)), Sense::hover());
+    resposta.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, conteudo));
+    ui.painter().text(
+        rect.left_center(),
+        egui::Align2::LEFT_CENTER,
+        conteudo,
+        fonte,
+        cor,
     );
 }
 
+/// Texto com a caixa de linha `altura`, centrado verticalmente em `centro_y`.
+fn texto_linha(
+    ui: &mut egui::Ui,
+    x: f32,
+    centro_y: f32,
+    conteudo: &str,
+    fonte: FontId,
+    cor: Color32,
+    altura: f32,
+) -> egui::Response {
+    let largura = medir(ui, conteudo, fonte.clone()).x;
+    ui.put(
+        Rect::from_center_size(Pos2::new(x + largura / 2., centro_y), vec2(largura, altura)),
+        egui::Label::new(egui::RichText::new(conteudo).font(fonte).color(cor)).selectable(false),
+    )
+}
+
 /// Botão da régua: altura fixa, padding horizontal e raio de 8 px, alinhado à direita em `direita`.
+/// Desenhado à mão para ter hover, borda de duas cores, brilho e sombra do primário e o anel
+/// de foco da régua; num `Ui` desabilitado, o pintor o deixa a 64% de opacidade e sem interação.
 #[expect(clippy::too_many_arguments, reason = "Cada medida vem da régua.")]
 fn botao(
     ui: &mut egui::Ui,
@@ -183,36 +350,142 @@ fn botao(
 ) -> egui::Response {
     let largura = medir(ui, rotulo, fonte(tamanho, false)).x + 2. * padding + 2.;
     let rect = Rect::from_min_size(Pos2::new(direita - largura, topo), vec2(largura, altura));
-    let (fundo, cor) = if primario {
-        (PRIMARIA, Color32::WHITE)
+    let ativo = ui.is_enabled();
+    let resposta = ui
+        .interact(rect, ui.id().with(("botao", nome)), Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    resposta.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, ativo, nome));
+    // Num `Ui` desabilitado o próprio pintor esmaece tudo a `disabled_alpha` (64%).
+    let cor = |c: Color32| c;
+    let pintor = ui.painter();
+    let raio = CornerRadius::same(8);
+    let cima = (rect.left() + 8.)..=(rect.right() - 8.);
+    if primario {
+        let fundo = if resposta.hovered() {
+            PRIMARIA_HOVER
+        } else {
+            PRIMARIA
+        };
+        pintor.hline(
+            cima.clone(),
+            rect.bottom() + 0.5,
+            Stroke::new(1_f32, cor(SOMBRA)),
+        );
+        pintor.rect_filled(rect, raio, cor(fundo));
+        pintor.hline(cima, rect.top() + 1.5, Stroke::new(1_f32, cor(BRILHO)));
     } else {
-        (BOTAO, TEXTO)
-    };
-    let resposta = ui.put(
-        rect,
-        egui::Button::new(
-            egui::RichText::new(rotulo)
-                .font(fonte(tamanho, false))
-                .color(cor),
-        )
-        .fill(fundo)
-        .stroke(Stroke::new(1_f32, if primario { PRIMARIA } else { BORDA }))
-        .corner_radius(8),
+        fundo_secundario(pintor, rect, resposta.hovered());
+    }
+    pintor.text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        rotulo,
+        fonte(tamanho, false),
+        cor(if primario { Color32::WHITE } else { TEXTO }),
     );
-    super::visual::rotulo(&resposta, nome);
     if resposta.has_focus() {
-        anel(ui, rect, 3., 8.);
+        anel(ui, rect, 8.);
     }
     resposta
 }
 
-/// Anel de foco interno na cor primária.
-fn anel(ui: &egui::Ui, rect: Rect, espessura: f32, raio: f32) {
-    ui.painter().rect_stroke(
-        rect.shrink(espessura / 2.),
-        CornerRadius::from(raio),
-        Stroke::new(espessura, PRIMARIA.gamma_multiply(0.5)),
-        egui::StrokeKind::Middle,
+/// Fundo do botão secundário: preto 9%, borda de duas cores e hover.
+fn fundo_secundario(pintor: &egui::Painter, rect: Rect, hover: bool) {
+    let raio = CornerRadius::same(8);
+    pintor.rect_filled(rect, raio, if hover { BOTAO_HOVER } else { BOTAO });
+    pintor.rect_stroke(
+        rect,
+        raio,
+        Stroke::new(1_f32, BORDA),
+        egui::StrokeKind::Inside,
+    );
+    pintor.hline(
+        (rect.left() + 8.)..=(rect.right() - 8.),
+        rect.top() + 0.5,
+        Stroke::new(1_f32, BORDA_TOPO),
+    );
+}
+
+/// Botão secundário de 24 px com ícone de 14 px à esquerda ("Copiar link"): ícone a 6 px da
+/// borda, 4 px até o texto e 8 px depois dele (7 de padding e 1 de borda).
+fn botao_icone(
+    ui: &mut egui::Ui,
+    esquerda: f32,
+    topo: f32,
+    icone: Icone,
+    rotulo: &str,
+) -> egui::Response {
+    let texto_largura = medir(ui, rotulo, fonte(12., false)).x;
+    let largura = 6. + 14. + 4. + texto_largura + 8.;
+    let rect = Rect::from_min_size(Pos2::new(esquerda, topo), vec2(largura, 24.));
+    let resposta = ui
+        .interact(rect, ui.id().with(("botao", rotulo)), Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    resposta.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, rotulo));
+    fundo_secundario(ui.painter(), rect, resposta.hovered());
+    imagem(
+        ui,
+        icone.fonte_publica(),
+        Rect::from_min_size(
+            Pos2::new(rect.left() + 6., rect.top() + 5.),
+            Vec2::splat(14.),
+        ),
+        FRACO,
+    );
+    ui.painter().text(
+        Pos2::new(rect.left() + 24., rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        rotulo,
+        fonte(12., false),
+        TEXTO,
+    );
+    if resposta.has_focus() {
+        anel(ui, rect, 8.);
+    }
+    resposta
+}
+
+/// Botão fantasma da régua (o "Fechar" do terminal): sem fundo nem borda, texto cinza;
+/// no hover, o fundo dos botões secundários.
+fn botao_fantasma(ui: &mut egui::Ui, direita: f32, topo: f32, rotulo: &str) -> egui::Response {
+    let largura = medir(ui, rotulo, fonte(12., false)).x + 16.;
+    let rect = Rect::from_min_size(Pos2::new(direita - largura, topo), vec2(largura, 24.));
+    let resposta = ui
+        .interact(rect, ui.id().with(("fantasma", rotulo)), Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    resposta.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, rotulo));
+    let pintor = ui.painter();
+    if resposta.hovered() {
+        pintor.rect_filled(rect, CornerRadius::same(8), BOTAO_HOVER);
+    }
+    let cor = if resposta.hovered() { TEXTO } else { FRACO };
+    pintor.text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        rotulo,
+        fonte(12., false),
+        cor,
+    );
+    if resposta.has_focus() {
+        anel(ui, rect, 8.);
+    }
+    resposta
+}
+
+/// Anel de foco da régua: 1 px na cor do fundo e 2 px na cor primária, dentro da borda.
+fn anel(ui: &egui::Ui, rect: Rect, raio: f32) {
+    let pintor = ui.painter();
+    pintor.rect_stroke(
+        rect.shrink(1.),
+        CornerRadius::from(raio - 1.),
+        Stroke::new(1_f32, FUNDO),
+        egui::StrokeKind::Inside,
+    );
+    pintor.rect_stroke(
+        rect.shrink(2.),
+        CornerRadius::from(raio - 2.),
+        Stroke::new(2_f32, PRIMARIA),
+        egui::StrokeKind::Inside,
     );
 }
 
@@ -232,6 +505,15 @@ impl PrimeiraTela {
                 if !fontes(ctx) {
                     return;
                 }
+                if !self.versoes_lidas {
+                    self.versoes_lidas = true;
+                    for (i, agente) in principais().into_iter().enumerate() {
+                        let caminho =
+                            login_agente::executavel(self.pasta.as_deref(), agente.executavel);
+                        ler_versao(ctx, &self.versoes, i, caminho);
+                        self.reler(ctx, i);
+                    }
+                }
                 let estilo = ui.style_mut();
                 for w in [
                     &mut estilo.visuals.widgets.inactive,
@@ -243,6 +525,10 @@ impl PrimeiraTela {
                 estilo.visuals.selection.stroke = Stroke::NONE;
                 estilo.visuals.disabled_alpha = DESABILITADO;
                 acao = self.conteudo(ui);
+                ui.ctx().accesskit_node_builder(ui.id(), |n| {
+                    n.set_role(egui::accesskit::Role::Main);
+                    n.set_label("Boas-vindas");
+                });
             });
         acao
     }
@@ -254,18 +540,23 @@ impl PrimeiraTela {
         let direita = x + largura;
         let topo = janela.top() + TOPO;
 
-        let topo = cabecalho(ui, x, direita, topo);
+        let (topo, todos) = cabecalho(ui, x, direita, topo, !self.fila);
+        if todos {
+            self.fila = true;
+            self.configurando = Some(0);
+        }
+        self.marcar_conectados();
         let inicio = topo + 89.;
-        agentes(ui, x, direita, inicio);
+        let fim_agentes = self.agentes(ui, x, direita, inicio);
         let lista = x + LISTA;
-        let mais = Rect::from_min_size(
-            Pos2::new(lista, inicio + 3. * LINHA_AGENTE),
-            vec2(direita - lista, 40.),
-        );
+        let mais = Rect::from_min_size(Pos2::new(lista, fim_agentes), vec2(direita - lista, 40.));
         self.adicionar_mais(ui, mais);
         let mut fim = mais.bottom();
         if self.expandido {
             fim = grade(ui, lista, direita, fim);
+        }
+        if self.passo.terminal.is_some() {
+            fim = self.painel_terminal(ui, lista, direita, fim);
         }
 
         faixa(ui, x, direita, fim)
@@ -315,7 +606,7 @@ impl PrimeiraTela {
                         Pos2::new(rect.left() + 44. + largura + deslocamento, rect.top() + 13.),
                         Vec2::splat(14.),
                     ),
-                    Color32::WHITE.gamma_multiply(0.6),
+                    Color32::WHITE.gamma_multiply(ICONE_RECOLHIDO),
                 );
             }
             imagem(
@@ -325,7 +616,7 @@ impl PrimeiraTela {
                     Pos2::new(rect.left() + 44. + largura + 132., rect.top() + 13.),
                     Vec2::splat(14.),
                 ),
-                Color32::WHITE.gamma_multiply(0.6),
+                Color32::WHITE.gamma_multiply(ICONE_RECOLHIDO),
             );
         }
         let seta = if self.expandido {
@@ -343,29 +634,424 @@ impl PrimeiraTela {
             FRACO,
         );
         if resposta.has_focus() {
-            anel(ui, rect, 2., 6.);
+            ui.painter().rect_stroke(
+                rect,
+                CornerRadius::same(6),
+                Stroke::new(2_f32, PRIMARIA),
+                egui::StrokeKind::Inside,
+            );
+        }
+    }
+
+    /// Rótulo "Agentes" e as três linhas de Agentes principais, com a linha de cima da seção.
+    /// Devolve o topo de "Adicionar mais Agentes".
+    fn agentes(&mut self, ui: &mut egui::Ui, x: f32, direita: f32, inicio: f32) -> f32 {
+        ui.painter()
+            .hline(x..=direita, inicio - 16.5, Stroke::new(1_f32, LINHA));
+        let titulo = texto_linha(
+            ui,
+            x,
+            inicio + 20.,
+            "Agentes",
+            fonte(14., false),
+            FRACO,
+            40.,
+        );
+        ui.ctx().accesskit_node_builder(titulo.id, |n| {
+            n.set_role(egui::accesskit::Role::Heading);
+            n.set_level(2);
+            n.set_label("Agentes");
+        });
+        let lista = x + LISTA;
+        let mut linha = inicio;
+        for (i, agente) in principais().into_iter().enumerate() {
+            let em_andamento = self.configurando == Some(i);
+            imagem(
+                ui,
+                agente.icone.clone(),
+                Rect::from_min_size(Pos2::new(lista + 1., linha + 14.75), Vec2::splat(18.)),
+                Color32::WHITE,
+            );
+            // Como o flex da régua, o nome ocupa a linha até 12 px antes do botão.
+            let pronto = self.pronto(i);
+            // Na fila ficam só os Agentes depois do que está em andamento.
+            let na_fila = !pronto && self.fila && self.configurando.is_some_and(|c| i > c);
+            let botao_largura = match (em_andamento, na_fila || pronto) {
+                (true, _) => medir(ui, "Cancelar", fonte(12., false)).x + 16. + 12.,
+                (false, true) => 0.,
+                (false, false) => medir(ui, "Configurar", fonte(12., false)).x + 16. + 12.,
+            };
+            texto_caixa(
+                ui,
+                Rect::from_min_max(
+                    Pos2::new(lista + 32., linha + 4.),
+                    Pos2::new(direita - botao_largura, linha + 24.),
+                ),
+                agente.nome,
+                fonte(14., false),
+                TEXTO,
+            );
+            if pronto {
+                linha_pronta(ui, lista, linha, agente.conta);
+                linha += LINHA_AGENTE;
+                continue;
+            }
+            if na_fila {
+                texto(
+                    ui,
+                    lista + 32.,
+                    linha + 33.75,
+                    "Instalado · a seguir",
+                    fonte(12., false),
+                    FRACO,
+                );
+                linha += LINHA_AGENTE;
+                continue;
+            }
+            if em_andamento {
+                linha = self.em_andamento(ui, lista, direita, linha, i, &agente);
+                continue;
+            }
+            texto(
+                ui,
+                lista + 32.,
+                linha + 33.75,
+                "Não configurado",
+                fonte(12., false),
+                FRACO,
+            );
+            let nome = format!("Configurar {}", agente.nome);
+            let configurar = botao(
+                ui,
+                direita,
+                linha + 12.25,
+                24.,
+                7.,
+                "Configurar",
+                &nome,
+                12.,
+                i == 0 && self.configurando.is_none(),
+            );
+            if configurar.clicked() {
+                self.configurando = Some(i);
+            }
+            linha += LINHA_AGENTE;
+        }
+        linha
+    }
+
+    /// Cartão em andamento: progresso, "Cancelar" e a lista de passos. Devolve a próxima linha.
+    fn em_andamento(
+        &mut self,
+        ui: &mut egui::Ui,
+        lista: f32,
+        direita: f32,
+        linha: f32,
+        i: usize,
+        agente: &Agente,
+    ) -> f32 {
+        let fase = self.login.as_ref().map(Login::fase);
+        // Com a página do Google aberta, o passo 3 ("Colar o código") é o atual.
+        let colando = agente.codigo && matches!(fase, Some(Fase::Aguardando { aberto: true, .. }));
+        progresso(
+            ui,
+            lista + 32.,
+            linha + 33.75,
+            2 + u8::from(agente.codigo),
+            2 + u8::from(colando),
+        );
+        let nome = format!("Cancelar configuração: {}", agente.nome);
+        let cancelar = botao(
+            ui,
+            direita,
+            linha + 12.25,
+            24.,
+            7.,
+            "Cancelar",
+            &nome,
+            12.,
+            false,
+        );
+        let versao = self.versoes.lock().map_or(None, |v| v[i].clone());
+        let vista = Vista {
+            fase: fase.as_ref(),
+            login: if self.passo.metodo == Some(Metodo::Console) {
+                "platform.claude.com"
+            } else {
+                agente.login
+            },
+            parado: self.passo.parado,
+            outras_abertas: self.passo.outras_abertas,
+        };
+        let (acao, mut fim) = passos(
+            ui,
+            lista + 32.,
+            direita,
+            linha + PASSOS,
+            agente,
+            versao.as_deref(),
+            vista,
+        );
+        if agente.codigo {
+            let campo = colando.then_some(&mut self.passo.codigo);
+            let (concluir, fim_codigo) = passo_do_codigo(ui, lista + 32., fim + 12., agente, campo);
+            fim = fim_codigo;
+            if concluir
+                && let Some(login) = &self.login
+                && login.enviar(self.passo.codigo.trim())
+            {
+                self.passo.codigo.clear();
+            }
+        }
+        if cancelar.clicked() {
+            self.proximo(i);
+            self.reler(ui.ctx(), i);
+        } else if fase == Some(Fase::Pronto) {
+            self.prontos[i] = true;
+            self.proximo(i);
+        } else if let Some(acao) = acao {
+            self.agir(ui.ctx(), acao, agente);
+        }
+        fim + DEPOIS_PASSOS
+    }
+
+    /// Encerra o cartão `i` e, com "Configurar todos", passa ao próximo Agente da fila.
+    fn proximo(&mut self, i: usize) {
+        self.login = None;
+        self.passo = Passo::default();
+        let seguinte = (i + 1..3).find(|&j| !self.pronto(j));
+        self.configurando = if self.fila { seguinte } else { None };
+        if self.configurando.is_none() {
+            self.fila = false;
+        }
+    }
+
+    /// O Agente `i` entrou na conta nesta tela ou já estava conectado.
+    fn pronto(&self, i: usize) -> bool {
+        self.prontos[i] || self.conectados.lock().is_ok_and(|c| c[i])
+    }
+
+    /// Pergunta ao executável, sem travar a tela, se o Agente `i` está com a conta conectada.
+    fn reler(&self, ctx: &egui::Context, i: usize) {
+        let Some(agente) = principais().into_iter().nth(i) else {
+            return;
+        };
+        let caminho = login_agente::executavel(self.pasta.as_deref(), agente.executavel);
+        let (ctx, conectados) = (ctx.clone(), Arc::clone(&self.conectados));
+        std::thread::spawn(move || {
+            let sim = login_agente::conectado(&caminho, agente.status);
+            if let Ok(mut c) = conectados.lock() {
+                c[i] = sim;
+            }
+            ctx.request_repaint();
+        });
+    }
+
+    /// Um Agente em andamento que ficou conectado (pelo terminal, por exemplo) fica pronto.
+    fn marcar_conectados(&mut self) {
+        if let Some(i) = self.configurando
+            && self.passo.terminal.is_none()
+            && self.pronto(i)
+        {
+            self.prontos[i] = true;
+            self.proximo(i);
+        }
+    }
+
+    fn iniciar_login(&mut self, ctx: &egui::Context, agente: &Agente) {
+        if agente.entrar.is_empty() {
+            return;
+        }
+        let caminho = login_agente::executavel(self.pasta.as_deref(), agente.executavel);
+        let mut argumentos: Vec<String> = agente.entrar.iter().map(|&a| a.to_owned()).collect();
+        match self.passo.metodo {
+            Some(Metodo::Console) => argumentos.push("--console".to_owned()),
+            Some(Metodo::Sso) => argumentos.push("--sso".to_owned()),
+            _ => {}
+        }
+        self.passo.parado = false;
+        self.login = Some(Login::iniciar(ctx, caminho, argumentos, self.pasta.clone()));
+    }
+
+    fn agir(&mut self, ctx: &egui::Context, acao: AcaoPasso, agente: &Agente) {
+        match acao {
+            AcaoPasso::Abrir => self.iniciar_login(ctx, agente),
+            AcaoPasso::AbrirDeNovo => {
+                if let Some(login) = &self.login {
+                    login.abrir_de_novo();
+                }
+            }
+            AcaoPasso::Copiar => {
+                if let Some(Fase::Aguardando { url, .. }) = self.login.as_ref().map(Login::fase) {
+                    ctx.copy_text(url);
+                }
+            }
+            AcaoPasso::Recomecar => {
+                self.login = None;
+                self.passo.parado = false;
+            }
+            AcaoPasso::Outras => self.passo.outras_abertas = true,
+            AcaoPasso::Metodo(metodo) => {
+                self.passo.outras_abertas = false;
+                self.login = None;
+                match metodo {
+                    Metodo::Console => {
+                        self.passo.metodo = Some(metodo);
+                        self.passo.parado = false;
+                    }
+                    Metodo::Sso => {
+                        self.passo.metodo = Some(metodo);
+                        self.iniciar_login(ctx, agente);
+                    }
+                    Metodo::Terminal => {
+                        self.passo.parado = true;
+                        let comando = format!("{} {}", agente.executavel, agente.entrar.join(" "));
+                        self.passo.terminal = login_agente::TerminalLogin::iniciar(
+                            ctx,
+                            &comando,
+                            self.pasta.as_deref(),
+                        )
+                        .ok();
+                        self.passo.focar_terminal = true;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Terminal embutido abaixo da lista: cabeçalho, "Fechar" e a tela do shell. Devolve o fim.
+    fn painel_terminal(&mut self, ui: &mut egui::Ui, lista: f32, direita: f32, fim: f32) -> f32 {
+        let painel = Rect::from_min_max(
+            Pos2::new(lista + 1., fim + 16.),
+            Pos2::new(direita - 1., fim + 16. + 295.),
+        );
+        let pintor = ui.painter();
+        pintor.rect_filled(
+            painel,
+            CornerRadius::same(8),
+            Color32::from_black_alpha(153),
+        );
+        pintor.rect_stroke(
+            painel,
+            CornerRadius::same(8),
+            Stroke::new(1_f32, Color32::from_white_alpha(20)),
+            egui::StrokeKind::Inside,
+        );
+        texto_linha(
+            ui,
+            painel.left() + 12.,
+            painel.top() + 18.5,
+            "Revise o comando e pressione Enter para rodá-lo.",
+            fonte(11., false),
+            FRACO,
+            16.,
+        );
+        let fechar = botao_fantasma(ui, painel.right() - 12., painel.top() + 6.5, "Fechar");
+        ui.painter().hline(
+            painel.left() + 1.0..=painel.right() - 1.,
+            painel.top() + 37.5,
+            Stroke::new(1_f32, Color32::from_white_alpha(20)),
+        );
+        let area = Rect::from_min_max(
+            Pos2::new(painel.left() + 4., painel.top() + 42.),
+            Pos2::new(painel.right() - 12., painel.bottom() - 12.),
+        );
+        self.tela_terminal(ui, area);
+        if fechar.clicked() {
+            self.passo.terminal = None;
+            if let Some(i) = self.configurando {
+                self.reler(ui.ctx(), i);
+            }
+        }
+        painel.bottom()
+    }
+
+    /// Tela do shell: mostra o conteúdo e, com foco, envia o teclado ao terminal.
+    fn tela_terminal(&mut self, ui: &mut egui::Ui, area: Rect) {
+        let Some(terminal) = self.passo.terminal.as_mut() else {
+            return;
+        };
+        let id = ui.id().with("terminal_login");
+        let resposta = ui.interact(area, id, Sense::click());
+        let comando = terminal.comando().to_owned();
+        let conteudo = terminal.conteudo();
+        resposta.widget_info(|| {
+            let mut info = egui::WidgetInfo::labeled(
+                egui::WidgetType::TextEdit,
+                true,
+                format!("Entrada do terminal: {comando}"),
+            );
+            info.current_text_value = Some(conteudo.clone());
+            info
+        });
+        if resposta.clicked() || std::mem::take(&mut self.passo.focar_terminal) {
+            resposta.request_focus();
+        }
+        if resposta.has_focus() || ui.memory(|m| m.has_focus(id)) {
+            ui.memory_mut(|m| {
+                m.set_focus_lock_filter(
+                    id,
+                    egui::EventFilter {
+                        tab: true,
+                        horizontal_arrows: true,
+                        vertical_arrows: true,
+                        escape: false,
+                    },
+                );
+            });
+            for evento in ui.input(|i| i.events.clone()) {
+                if let Some(bytes) = bytes_do_evento(&evento) {
+                    terminal.digitar(&bytes);
+                }
+            }
+        }
+        let fonte_mono = FontId::monospace(12.);
+        let celula = vec2(medir(ui, "M", fonte_mono.clone()).x, LINHA_TERMINAL);
+        for (n, linha) in conteudo.lines().enumerate() {
+            #[expect(clippy::cast_precision_loss, reason = "Poucas linhas.")]
+            let y = area.top() + n as f32 * celula.y;
+            ui.painter().text(
+                Pos2::new(area.left(), y + celula.y / 2.),
+                egui::Align2::LEFT_CENTER,
+                linha,
+                fonte_mono.clone(),
+                TEXTO,
+            );
+        }
+        // Cursor de bloco, como o do terminal da régua.
+        if let Some((linha, coluna)) = terminal.cursor() {
+            let canto = area.min + vec2(f32::from(coluna) * celula.x, f32::from(linha) * celula.y);
+            ui.painter()
+                .rect_filled(Rect::from_min_size(canto, celula), 0., TEXTO);
         }
     }
 }
 
-/// Título em duas cores e "Configurar todos". Devolve o topo deslocado pelas linhas extras.
-fn cabecalho(ui: &mut egui::Ui, x: f32, direita: f32, topo: f32) -> f32 {
+/// Título em duas cores e "Configurar todos". Devolve o topo deslocado pelas linhas extras e
+/// se "Configurar todos" foi clicado.
+fn cabecalho(ui: &mut egui::Ui, x: f32, direita: f32, topo: f32, todos_ativo: bool) -> (f32, bool) {
     // Título em duas cores e "Configurar todos". O título quebra em linhas de 32 px
     // quando não cabe ao lado do botão, como o flex da régua.
-    let todos = botao(
-        ui,
-        direita,
-        topo + 2.,
-        28.,
-        9.,
-        "Configurar todos",
-        "Configurar todos",
-        14.,
-        false,
-    );
+    let todos = ui
+        .add_enabled_ui(todos_ativo, |ui| {
+            botao(
+                ui,
+                direita,
+                topo + 2.,
+                28.,
+                9.,
+                "Configurar todos",
+                "Configurar todos",
+                14.,
+                false,
+            )
+        })
+        .inner;
     let mut job = egui::text::LayoutJob::default();
     let formato = |cor| egui::TextFormat {
         line_height: Some(32.),
+        // Tracking apertado do título da régua (-0,025em).
+        extra_letter_spacing: -0.6,
         ..egui::TextFormat::simple(fonte(24., true), cor)
     };
     job.append(TITULO, 0., formato(TEXTO));
@@ -382,54 +1068,7 @@ fn cabecalho(ui: &mut egui::Ui, x: f32, direita: f32, topo: f32) -> f32 {
         n.set_level(1);
         n.set_label(format!("{TITULO}{SUBTITULO}"));
     });
-    topo + altura - 32.
-}
-
-/// Rótulo "Agentes" e as três linhas de Agentes principais, com a linha de cima da seção.
-fn agentes(ui: &mut egui::Ui, x: f32, direita: f32, inicio: f32) {
-    // Seção de Agentes, entre duas linhas.
-    ui.painter()
-        .hline(x..=direita, inicio - 16.5, Stroke::new(1_f32, LINHA));
-    texto(ui, x, inicio + 20., "Agentes", fonte(14., false), FRACO);
-    let lista = x + LISTA;
-    for (i, agente) in principais().into_iter().enumerate() {
-        #[expect(clippy::cast_precision_loss, reason = "Três linhas.")]
-        let linha = inicio + i as f32 * LINHA_AGENTE;
-        imagem(
-            ui,
-            agente.icone,
-            Rect::from_min_size(Pos2::new(lista + 1., linha + 14.75), Vec2::splat(18.)),
-            Color32::WHITE,
-        );
-        texto(
-            ui,
-            lista + 32.,
-            linha + 14.,
-            agente.nome,
-            fonte(14., false),
-            TEXTO,
-        );
-        texto(
-            ui,
-            lista + 32.,
-            linha + 33.75,
-            "Não configurado",
-            fonte(12., false),
-            FRACO,
-        );
-        let nome = format!("Configurar {}", agente.nome);
-        botao(
-            ui,
-            direita,
-            linha + 12.25,
-            24.,
-            7.,
-            "Configurar",
-            &nome,
-            12.,
-            i == 0,
-        );
-    }
+    (topo + altura - 32., todos.clicked())
 }
 
 /// Linha de baixo da seção e a faixa com "Iniciar sem Agente" e "Iniciar".
@@ -447,24 +1086,15 @@ fn faixa(ui: &mut egui::Ui, x: f32, direita: f32, fim: f32) -> Option<Acao> {
         fonte(14., false),
         APAGADO,
     );
-    let iniciar_largura = medir(ui, "Iniciar", fonte(14., false)).x + 24.;
-    let iniciar = Rect::from_min_size(
-        Pos2::new(direita - iniciar_largura, faixa),
-        vec2(iniciar_largura, 32.),
-    );
-    ui.add_enabled_ui(false, |ui| {
-        ui.put(
-            iniciar,
-            egui::Button::new(
-                egui::RichText::new("Iniciar")
-                    .font(fonte(14., false))
-                    .color(Color32::WHITE),
+    // Desabilitado: o botão inteiro a 64% de opacidade, texto incluído.
+    let iniciar = ui
+        .add_enabled_ui(false, |ui| {
+            botao(
+                ui, direita, faixa, 32., 11., "Iniciar", "Iniciar", 14., true,
             )
-            .fill(PRIMARIA)
-            .stroke(Stroke::new(1_f32, PRIMARIA))
-            .corner_radius(8),
-        );
-    });
+        })
+        .inner
+        .rect;
     let sem = "Iniciar sem Agente";
     let tamanho = medir(ui, sem, fonte(16., false));
     let sem_rect = Rect::from_min_size(
@@ -547,4 +1177,561 @@ fn grade(ui: &mut egui::Ui, lista: f32, direita: f32, topo: f32) -> f32 {
         false,
     );
     y + LINHA_EXTRA
+}
+
+/// "Passo 2 de 2" e a barra de progresso de dois segmentos, centrados em `centro_y`.
+fn progresso(ui: &mut egui::Ui, x: f32, centro_y: f32, total: u8, atual: u8) {
+    let rotulo = format!("Passo {atual} de {total}");
+    let largura = texto_linha(ui, x, centro_y, &rotulo, fonte(12., false), FRACO, 19.5)
+        .rect
+        .width();
+    let inicio = x + largura + 12.;
+    // Feito, atual e, no Antigravity, o passo do código ainda por vir.
+    for i in 0..total {
+        let cor = match (i + 1).cmp(&atual) {
+            std::cmp::Ordering::Less => SEGMENTO_FEITO,
+            std::cmp::Ordering::Equal => TEXTO,
+            std::cmp::Ordering::Greater => SEGMENTO_FUTURO,
+        };
+        let esquerda = inicio + f32::from(i) * 18.;
+        ui.painter().rect_filled(
+            Rect::from_min_size(Pos2::new(esquerda, centro_y - 1.), vec2(16., 2.)),
+            CornerRadius::same(1),
+            cor,
+        );
+    }
+}
+
+/// Subtítulo do Agente pronto: check e "Pronto" em verde.
+fn linha_pronta(ui: &mut egui::Ui, lista: f32, linha: f32, conta: Option<&str>) {
+    imagem(
+        ui,
+        Icone::Check.fonte_publica(),
+        Rect::from_min_size(Pos2::new(lista + 32., linha + 26.75), Vec2::splat(14.)),
+        CONCLUIDO,
+    );
+    let pronto = texto_linha(
+        ui,
+        lista + 52.,
+        linha + 33.75,
+        "Pronto",
+        fonte(12., false),
+        CONCLUIDO,
+        caixa(12.),
+    );
+    if let Some(conta) = conta {
+        texto(
+            ui,
+            pronto.rect.right() + 6.,
+            linha + 33.75,
+            &format!("· {conta}"),
+            fonte(12., false),
+            FRACO,
+        );
+    }
+}
+
+/// O que o usuário pediu no passo de login.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AcaoPasso {
+    Abrir,
+    AbrirDeNovo,
+    Copiar,
+    Outras,
+    Recomecar,
+    Metodo(Metodo),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tipo {
+    Primario,
+    Secundario,
+    Link,
+}
+
+/// Linha de ações do passo, da esquerda para a direita com 12 px entre elas.
+fn acoes(
+    ui: &mut egui::Ui,
+    x: f32,
+    topo: f32,
+    itens: &[(Tipo, String, AcaoPasso)],
+) -> Option<AcaoPasso> {
+    let mut esquerda = x;
+    let mut escolhida = None;
+    for &(tipo, ref rotulo, acao) in itens {
+        let resposta = if tipo == Tipo::Link {
+            link(ui, Pos2::new(esquerda, topo + 2.), rotulo)
+        } else if acao == AcaoPasso::Copiar {
+            botao_icone(ui, esquerda, topo, Icone::Copiar, rotulo)
+        } else {
+            let largura = medir(ui, rotulo, fonte(12., false)).x + 16.;
+            botao(
+                ui,
+                esquerda + largura,
+                topo,
+                24.,
+                7.,
+                rotulo,
+                rotulo,
+                12.,
+                tipo == Tipo::Primario,
+            )
+        };
+        if resposta.clicked() {
+            escolhida = Some(acao);
+        }
+        esquerda = resposta.rect.right() + 12.;
+    }
+    escolhida
+}
+
+/// Link sem moldura de 14 px, cinza, com a caixa de linha de 20 px.
+fn link(ui: &mut egui::Ui, canto: Pos2, rotulo: &str) -> egui::Response {
+    let rect = Rect::from_min_size(canto, vec2(medir(ui, rotulo, fonte(14., false)).x, 20.));
+    let resposta = ui
+        .interact(rect, ui.id().with(("link", rotulo)), Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    resposta.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, rotulo));
+    ui.painter().text(
+        rect.left_center(),
+        egui::Align2::LEFT_CENTER,
+        rotulo,
+        fonte(14., false),
+        FRACO,
+    );
+    if resposta.has_focus() {
+        anel(ui, rect.expand(2.), 4.);
+    }
+    resposta
+}
+
+/// Parágrafo cinza de 14/20 px que quebra na largura `largura`.
+fn paragrafo(ui: &mut egui::Ui, canto: Pos2, largura: f32, conteudo: String) -> f32 {
+    let job = egui::text::LayoutJob {
+        wrap: egui::text::TextWrapping {
+            max_width: largura,
+            ..Default::default()
+        },
+        ..egui::text::LayoutJob::single_section(
+            conteudo,
+            egui::TextFormat {
+                line_height: Some(20.),
+                ..egui::TextFormat::simple(fonte(14., false), FRACO)
+            },
+        )
+    };
+    let tamanho = ui.fonts_mut(|f| f.layout_job(job.clone())).size();
+    // Layout à esquerda: com o `put`, o layout centrado alinharia e justificaria cada linha.
+    ui.scope_builder(
+        egui::UiBuilder::new()
+            .max_rect(Rect::from_min_size(canto, vec2(largura, tamanho.y)))
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+        |ui| ui.add(egui::Label::new(job).selectable(false).wrap()),
+    );
+    tamanho.y
+}
+
+/// Textos e ações do passo de login em cada fase.
+struct Conteudo {
+    titulo: String,
+    explicacao: String,
+    itens: Vec<(Tipo, String, AcaoPasso)>,
+    /// Segunda linha de ações: as "Outras formas de entrar".
+    metodos: Vec<(Tipo, String, AcaoPasso)>,
+    erro: bool,
+}
+
+/// O que o passo de login mostra: fase do processo, domínio do método e "Outras formas".
+#[derive(Clone, Copy)]
+struct Vista<'a> {
+    fase: Option<&'a Fase>,
+    login: &'a str,
+    parado: bool,
+    outras_abertas: bool,
+}
+
+fn conteudo_passo(agente: &Agente, vista: Vista<'_>) -> Conteudo {
+    let mut conteudo = if vista.parado {
+        interrompido(agente)
+    } else {
+        conteudo_fase(agente, vista)
+    };
+    let outras = |c: &mut Conteudo| c.itens.retain(|(_, _, a)| *a != AcaoPasso::Outras);
+    if agente.outras.is_empty() {
+        outras(&mut conteudo);
+    } else if vista.outras_abertas {
+        outras(&mut conteudo);
+        conteudo.metodos = agente
+            .outras
+            .iter()
+            .map(|&(rotulo, metodo)| {
+                (
+                    Tipo::Secundario,
+                    rotulo.to_owned(),
+                    AcaoPasso::Metodo(metodo),
+                )
+            })
+            .collect();
+    }
+    conteudo
+}
+
+/// Login interrompido ao abrir o terminal.
+fn interrompido(agente: &Agente) -> Conteudo {
+    Conteudo {
+        titulo: format!("Entrar no {}", agente.nome),
+        explicacao: "Login interrompido.".to_owned(),
+        itens: vec![
+            (Tipo::Primario, "Recomeçar".to_owned(), AcaoPasso::Recomecar),
+            (
+                Tipo::Link,
+                "Outras formas de entrar".to_owned(),
+                AcaoPasso::Outras,
+            ),
+        ],
+        metodos: Vec::new(),
+        erro: false,
+    }
+}
+
+fn conteudo_fase(agente: &Agente, vista: Vista<'_>) -> Conteudo {
+    let login = vista.login;
+    let fase = vista.fase;
+    let abrir = format!("Abrir {login}");
+    let (titulo, explicacao, itens, erro) = match fase {
+        Some(Fase::Falhou) => (
+            format!("Entrar no {}", agente.nome),
+            format!(
+                "O login no {} não foi concluído. Comece de novo.",
+                agente.nome
+            ),
+            vec![
+                (Tipo::Primario, "Recomeçar".to_owned(), AcaoPasso::Recomecar),
+                (
+                    Tipo::Link,
+                    "Outras formas de entrar".to_owned(),
+                    AcaoPasso::Outras,
+                ),
+            ],
+            false,
+        ),
+        Some(Fase::Aguardando { aberto: true, .. }) => (
+            format!("Entrar em {login}"),
+            format!("Termine de entrar em {login}. Esta página atualiza quando você terminar."),
+            vec![
+                (
+                    Tipo::Link,
+                    "Abrir de novo".to_owned(),
+                    AcaoPasso::AbrirDeNovo,
+                ),
+                (
+                    Tipo::Secundario,
+                    "Copiar link".to_owned(),
+                    AcaoPasso::Copiar,
+                ),
+                (
+                    Tipo::Link,
+                    "Outras formas de entrar".to_owned(),
+                    AcaoPasso::Outras,
+                ),
+            ],
+            false,
+        ),
+        Some(Fase::Aguardando { aberto: false, .. }) => (
+            format!("Entrar em {login}"),
+            format!("Isto abre {login} numa nova aba. Entre com sua conta e volte aqui."),
+            vec![
+                (Tipo::Primario, abrir, AcaoPasso::AbrirDeNovo),
+                (
+                    Tipo::Secundario,
+                    "Copiar link".to_owned(),
+                    AcaoPasso::Copiar,
+                ),
+                (
+                    Tipo::Link,
+                    "Outras formas de entrar".to_owned(),
+                    AcaoPasso::Outras,
+                ),
+            ],
+            true,
+        ),
+        _ => (
+            format!("Entrar em {login}"),
+            format!("Isto abre {login} numa nova aba. Entre com sua conta e volte aqui."),
+            vec![
+                (Tipo::Primario, abrir, AcaoPasso::Abrir),
+                (
+                    Tipo::Link,
+                    "Outras formas de entrar".to_owned(),
+                    AcaoPasso::Outras,
+                ),
+            ],
+            false,
+        ),
+    };
+    Conteudo {
+        titulo,
+        explicacao,
+        itens,
+        metodos: Vec::new(),
+        erro,
+    }
+}
+
+/// Lista numerada do cartão em andamento: instalado e entrar na conta. Devolve a ação pedida
+/// e o fim da lista.
+fn passos(
+    ui: &mut egui::Ui,
+    lista: f32,
+    direita: f32,
+    topo: f32,
+    agente: &Agente,
+    versao: Option<&str>,
+    vista: Vista<'_>,
+) -> (Option<AcaoPasso>, f32) {
+    let texto_x = lista + 32.;
+    imagem(
+        ui,
+        Icone::Check.fonte_publica(),
+        Rect::from_min_size(Pos2::new(lista + 3., topo + 7.), Vec2::splat(14.)),
+        CONCLUIDO,
+    );
+    let instalado = versao.map_or_else(|| "Instalado".to_owned(), |v| format!("Instalado · {v}"));
+    texto(
+        ui,
+        texto_x,
+        topo + 14.,
+        &instalado,
+        fonte(14., false),
+        TEXTO,
+    );
+
+    let passo = topo + 36.;
+    if agente.codigo && matches!(vista.fase, Some(Fase::Aguardando { aberto: true, .. })) {
+        // Página do Google aberta: o passo 2 está feito e a vez é do código.
+        imagem(
+            ui,
+            Icone::Check.fonte_publica(),
+            Rect::from_min_size(Pos2::new(lista + 3., passo + 3.), Vec2::splat(14.)),
+            CONCLUIDO,
+        );
+    } else {
+        selo_atual(ui, Pos2::new(lista, passo), "2");
+    }
+    let largura = direita - texto_x;
+    let Conteudo {
+        titulo,
+        explicacao,
+        itens,
+        metodos,
+        erro,
+    } = conteudo_passo(agente, vista);
+    texto_linha(
+        ui,
+        texto_x,
+        passo + 10.,
+        &titulo,
+        fonte(14., false),
+        TEXTO,
+        20.,
+    );
+    // Como na régua, as ações vêm 8 px abaixo do parágrafo, que quebra conforme o idioma.
+    let linha_acoes =
+        passo + 22. + paragrafo(ui, Pos2::new(texto_x, passo + 22.), largura, explicacao) + 8.;
+    let mut fim = linha_acoes + 24.;
+    let mut acao = acoes(ui, texto_x, linha_acoes, &itens);
+    if !metodos.is_empty() {
+        acao = acao.or(acoes(ui, texto_x, linha_acoes + 32., &metodos));
+        fim += 32.;
+    }
+    if erro {
+        let aviso = texto_linha(
+            ui,
+            texto_x,
+            linha_acoes + 36.,
+            FALHA_AO_ABRIR,
+            fonte(12., false),
+            ERRO,
+            16.,
+        );
+        // Como na régua, leitores de tela anunciam a falha (`role="alert"`).
+        ui.ctx().accesskit_node_builder(aviso.id, |n| {
+            n.set_role(egui::accesskit::Role::Alert);
+            n.set_label(FALHA_AO_ABRIR);
+        });
+        fim = fim.max(linha_acoes + 44.);
+    }
+    (acao, fim)
+}
+
+/// Selo branco com o número do passo atual.
+fn selo_atual(ui: &egui::Ui, canto: Pos2, numero: &str) {
+    let selo = Rect::from_min_size(canto, Vec2::splat(20.));
+    ui.painter().circle_filled(selo.center(), 10., TEXTO);
+    ui.painter().text(
+        selo.center(),
+        egui::Align2::CENTER_CENTER,
+        numero,
+        fonte(12., true),
+        FUNDO,
+    );
+}
+
+/// Passo 3 do Antigravity: apagado até a página do Google abrir; depois, o campo do código
+/// e "Concluir" (`campo` presente). Devolve se o código foi enviado e o fim do passo.
+fn passo_do_codigo(
+    ui: &mut egui::Ui,
+    lista: f32,
+    topo: f32,
+    agente: &Agente,
+    campo: Option<&mut String>,
+) -> (bool, f32) {
+    let texto_x = lista + 32.;
+    let Some(codigo) = campo else {
+        let selo = Rect::from_min_size(Pos2::new(lista, topo), Vec2::splat(20.));
+        ui.painter()
+            .circle(selo.center(), 9.5, FUNDO, Stroke::new(1_f32, SELO_APAGADO));
+        ui.painter().text(
+            selo.center(),
+            egui::Align2::CENTER_CENTER,
+            "3",
+            fonte(12., false),
+            NUMERO_APAGADO,
+        );
+        texto_linha(
+            ui,
+            texto_x,
+            topo + 10.,
+            "Colar o código",
+            fonte(14., false),
+            PASSO_APAGADO,
+            20.,
+        );
+        return (false, topo + 20.);
+    };
+    selo_atual(ui, Pos2::new(lista, topo), "3");
+    texto_linha(
+        ui,
+        texto_x,
+        topo + 10.,
+        "Colar o código",
+        fonte(14., false),
+        TEXTO,
+        20.,
+    );
+    let explicacao = format!(
+        "{} mostra um código quando você terminar. Cole aqui.",
+        agente.login
+    );
+    let linha = topo
+        + 22.
+        + texto_linha(
+            ui,
+            texto_x,
+            topo + 32.,
+            &explicacao,
+            fonte(14., false),
+            FRACO,
+            20.,
+        )
+        .rect
+        .height()
+        + 8.;
+    // Formulário de 448 px: campo com moldura e "Concluir" primário de 28 px, 8 px à direita.
+    let direita = texto_x + FORMULARIO_CODIGO;
+    let largura_concluir = medir(ui, "Concluir", fonte(14., false)).x + 2. * 9. + 2.;
+    let moldura = Rect::from_min_max(
+        Pos2::new(texto_x, linha),
+        Pos2::new(direita - largura_concluir - 8., linha + 28.),
+    );
+    ui.painter()
+        .rect_filled(moldura, CornerRadius::same(8), CAMPO_FUNDO);
+    ui.painter().rect_stroke(
+        moldura,
+        CornerRadius::same(8),
+        Stroke::new(1_f32, CAMPO_BORDA),
+        egui::StrokeKind::Inside,
+    );
+    let rotulo = format!("Código de {}", agente.login);
+    let resposta = ui.put(
+        moldura.shrink(1.),
+        egui::TextEdit::singleline(codigo)
+            .frame(false)
+            .margin(vec2(9., 0.))
+            .vertical_align(egui::Align::Center)
+            .font(fonte(14., false))
+            .text_color(TEXTO)
+            .hint_text(egui::RichText::new(&rotulo).color(FRACO))
+            .desired_width(f32::INFINITY),
+    );
+    ui.ctx()
+        .accesskit_node_builder(resposta.id, |n| n.set_label(rotulo.as_str()));
+    let enter = resposta.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+    let preenchido = !codigo.trim().is_empty();
+    let concluir = ui
+        .add_enabled_ui(preenchido, |ui| {
+            botao(
+                ui, direita, linha, 28., 9., "Concluir", "Concluir", 14., true,
+            )
+        })
+        .inner;
+    (preenchido && (enter || concluir.clicked()), linha + 28.)
+}
+
+/// Bytes que uma tecla ou texto do egui envia ao terminal.
+fn bytes_do_evento(evento: &egui::Event) -> Option<Vec<u8>> {
+    use egui::Key;
+    match evento {
+        egui::Event::Text(t) | egui::Event::Paste(t) => Some(t.as_bytes().to_vec()),
+        egui::Event::Key {
+            key,
+            pressed: true,
+            modifiers,
+            ..
+        } => {
+            let seq: &[u8] = match key {
+                Key::C if modifiers.ctrl => b"\x03",
+                Key::D if modifiers.ctrl => b"\x04",
+                Key::Enter => b"\r",
+                Key::Backspace => b"\x7f",
+                Key::Tab => b"\t",
+                Key::Escape => b"\x1b",
+                Key::ArrowUp => b"\x1b[A",
+                Key::ArrowDown => b"\x1b[B",
+                Key::ArrowRight => b"\x1b[C",
+                Key::ArrowLeft => b"\x1b[D",
+                _ => return None,
+            };
+            Some(seq.to_vec())
+        }
+        _ => None,
+    }
+}
+
+/// Lê a versão do Agente instalado sem travar a tela (`<executável> --version`).
+fn ler_versao(
+    ctx: &egui::Context,
+    versoes: &Arc<Mutex<[Option<String>; 3]>>,
+    i: usize,
+    executavel: PathBuf,
+) {
+    let (ctx, versoes) = (ctx.clone(), Arc::clone(versoes));
+    std::thread::spawn(move || {
+        let versao = std::process::Command::new(executavel)
+            .arg("--version")
+            .output()
+            .ok()
+            .filter(|saida| saida.status.success())
+            .and_then(|saida| {
+                // "2.1.346 (Claude Code)" e "codex-cli 0.177.4": a primeira palavra numérica.
+                String::from_utf8_lossy(&saida.stdout)
+                    .split_whitespace()
+                    .find(|p| p.starts_with(|c: char| c.is_ascii_digit()))
+                    .map(str::to_owned)
+            });
+        if let Ok(mut v) = versoes.lock() {
+            v[i] = versao;
+        }
+        ctx.request_repaint();
+    });
 }

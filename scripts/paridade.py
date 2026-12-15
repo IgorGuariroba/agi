@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import signal
 import socket
 import subprocess
 import sys
@@ -35,22 +36,27 @@ EIXOS = ("x", "y", "largura", "altura")
 
 
 def papel(nome):
-    """Papel normalizado: os títulos h1–h6 do DOM equivalem a Heading no AccessKit."""
+    """Papel normalizado: os títulos h1–h6 do DOM equivalem a Heading no AccessKit, e os
+    contêineres de texto `span` e `p` equivalem a Label."""
     nome = nome.lower()
+    if nome in ("span", "p"):
+        return "label"
     return "heading" if re.fullmatch(r"h[1-6]", nome) else nome
 
 
-def comparar_no(regua, agi, texto, ancora="esquerda", traduzido=False):
+def comparar_no(regua, agi, texto, ancora="esquerda", traduzido=False, reflui=()):
     """Compara posição e tamanho. Com `ancora` "direita", o x vira a borda direita:
     um botão alinhado à direita com texto traduzido muda de x sem divergir. Os eixos em
-    `texto` têm ±5% com o mesmo texto e ficam para o juiz quando o texto foi traduzido."""
+    `texto` têm ±5% com o mesmo texto e ficam para o juiz quando o texto foi traduzido.
+    Os eixos em `reflui` mudam porque um texto traduzido antes do controle quebrou em outro
+    número de linhas ou mudou de largura; também ficam para o juiz."""
     if not agi:
         return ["controle ausente no AGI"]
     erros = []
     if papel(regua["papel"]) != papel(agi["papel"]):
         erros.append(f"papel: {regua['papel']} ≠ {agi['papel']}")
     for eixo in EIXOS:
-        if traduzido and eixo in texto:
+        if traduzido and eixo in texto or eixo in reflui:
             continue
         a, b = regua[eixo], agi[eixo]
         if eixo == "x" and ancora == "direita":
@@ -73,19 +79,23 @@ def processo(comando, raiz, log):
                     T3CODE_TELEMETRY_ENABLED="false", DO_NOT_TRACK="1",
                     GIT_CEILING_DIRECTORIES=str(raiz))
     with (raiz / log).open("w") as saida:
+        # Grupo próprio: o servidor deixa filhos (login de Agente, terminal) que precisam cair juntos.
         proc = subprocess.Popen(comando, cwd=raiz / "projeto", env=ambiente,
                                 stdout=saida, stderr=subprocess.STDOUT,
-                                stdin=subprocess.DEVNULL)
+                                stdin=subprocess.DEVNULL, start_new_session=True)
         try:
             yield proc
         finally:
-            proc.terminate()
+            os.killpg(proc.pid, signal.SIGTERM)
             try:
-                proc.wait(10)
+                proc.wait(30)
             except subprocess.TimeoutExpired:
-                proc.kill()
+                os.killpg(proc.pid, signal.SIGKILL)
                 proc.wait()
-                raise
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
 
 
 def aguardar(condicao, descricao, proc=None):
@@ -149,7 +159,12 @@ class Pagina:
         return dados["result"].get("value")
 
     def clicar(self, seletor):
-        consulta = f"document.querySelectorAll({json.dumps(seletor)})"
+        """`seletor` é CSS; com o prefixo `texto=`, o botão cujo texto visível é exatamente esse."""
+        if seletor.startswith("texto="):
+            consulta = (f"[...document.querySelectorAll('button')].filter(b => "
+                        f"b.innerText.trim() === {json.dumps(seletor[6:])})")
+        else:
+            consulta = f"document.querySelectorAll({json.dumps(seletor)})"
         ponto = aguardar(lambda: self.avaliar(f"""(() => {{
             const alvos = {consulta};
             if (alvos.length !== 1) return null;
@@ -197,6 +212,19 @@ DOM = """Array.from(document.querySelectorAll('body *')).flatMap(e => {
 })"""
 
 
+def aquietar(pagina, quieto=1.5, limite=15):
+    """Espera o texto da página ficar igual por `quieto` segundos (fluxos que carregam em etapas)."""
+    anterior, desde, fim = None, time.monotonic(), time.monotonic() + limite
+    while time.monotonic() < fim:
+        atual = pagina.avaliar("document.body.innerText")
+        if atual != anterior:
+            anterior, desde = atual, time.monotonic()
+        elif time.monotonic() - desde >= quieto:
+            break
+        time.sleep(0.25)
+    pagina.estabilizar()
+
+
 def capturar_web(destino, largura, altura, tema, cliques):
     with tempfile.TemporaryDirectory(dir=BASE, prefix="web-") as tmp:
         raiz = Path(tmp)
@@ -207,13 +235,20 @@ def capturar_web(destino, largura, altura, tema, cliques):
             esquema = {"claro": "light", "escuro": "dark"}[tema]
             pagina.cdp("Emulation.setEmulatedMedia",
                        features=[dict(name="prefers-color-scheme", value=esquema)])
+            # Nenhuma aba externa abre: window.open devolve null, como um pop-up bloqueado
+            # (casca.17). O AGI faz o mesmo com o `xdg-open` falso do exemplo `paridade`.
+            pagina.cdp("Page.addScriptToEvaluateOnNewDocument",
+                       source="window.open = () => null;")
             pagina.cdp("Page.navigate", url=url)
             aguardar(lambda: pagina.avaliar("""location.protocol === 'http:' &&
                 location.pathname !== '/pair' && document.querySelectorAll('button').length > 2"""),
                 "pareamento local e carregamento da UI")
             pagina.estabilizar()
+            pagina.avaliar("window.open = () => null")
             for seletor in cliques:
                 pagina.clicar(seletor)
+                # Cada clique pode carregar o passo seguinte em etapas: o próximo espera.
+                aquietar(pagina)
             if pagina.avaliar("[innerWidth,innerHeight,devicePixelRatio]") != [largura, altura, 1]:
                 raise RuntimeError("escala ou tamanho inesperado")
             salvar(destino / "dom.json", pagina.avaliar(DOM))
@@ -232,14 +267,18 @@ def compor(destino, tamanho, pontos):
                 raise ValueError(f"{nome}: tamanho inesperado {imagem.size}")
             par.paste(imagem.convert("RGB"), (indice * tamanho[0], 0))
     par.save(destino / "lado-a-lado.png")
-    for x, y in pontos:
-        if not (0 <= x < tamanho[0] and 0 <= y < tamanho[1]):
-            raise ValueError(f"amostra fora da janela: {x}, {y}")
-        cores = [Color("srgb", [v / 255 for v in par.getpixel((px, y))])
-                 for px in [x, x + tamanho[0]]]
+    for ponto in pontos:
+        # `[x, y]` vale para os dois lados; `[[x, y], [x, y]]` traz um ponto por lado.
+        lados = ponto if isinstance(ponto[0], list) else [ponto, ponto]
+        for x, y in lados:
+            if not (0 <= x < tamanho[0] and 0 <= y < tamanho[1]):
+                raise ValueError(f"amostra fora da janela: {x}, {y}")
+        cores = [Color("srgb", [v / 255 for v in par.getpixel((x + deslocamento, y))])
+                 for (x, y), deslocamento in zip(lados, [0, tamanho[0]])]
         delta = cores[0].delta_e(cores[1], method="2000")
         if delta > 2:
-            erros.append(f"cor ({x}, {y}): ΔE2000={delta:.3f}")
+            onde = ", ".join(map(str, lados[0]))
+            erros.append(f"cor ({onde}): ΔE2000={delta:.3f}")
     return erros
 
 
@@ -282,6 +321,18 @@ def unico(nos, nome, lado, indice=None):
     return encontrados[0] if encontrados else None
 
 
+def relativa(amostra, dom, agi):
+    """Amostra presa a um controle (`dx`, `dy` do canto superior esquerdo), um ponto por lado:
+    acompanha o controle quando a tradução muda a quebra de linha e desloca a tela."""
+    pontos = []
+    for nos, lado, chave in [(dom, "régua", "regua"), (agi, "AGI", "agi")]:
+        no = unico(nos, amostra[chave], lado, amostra.get("indice") if chave == "regua" else None)
+        if not no:
+            raise ValueError(f"{lado}: amostra presa a {amostra[chave]!r} ausente")
+        pontos.append([round(no["x"] + amostra["dx"]), round(no["y"] + amostra["dy"])])
+    return pontos
+
+
 def medir(destino, medida, roteiro):
     largura, tema = medida["largura"], medida["tema"]
     altura = 844 if largura == 390 else 900
@@ -295,9 +346,11 @@ def medir(destino, medida, roteiro):
     if resultado.returncode == 3:
         return [f"tema ausente no AGI: {tema}"]
     resultado.check_returncode()
-    erros = compor(destino, (largura, altura), medida.get("amostras", []))
     dom = json.loads((destino / "dom.json").read_text())
     agi = json.loads((destino / "agi.json").read_text())
+    pontos = [amostra if isinstance(amostra, list) else relativa(amostra, dom, agi)
+              for amostra in medida.get("amostras", [])]
+    erros = compor(destino, (largura, altura), pontos)
     for controle in roteiro["controles"]:
         nome = controle["regua"]
         no = unico(dom, nome, "régua", controle.get("indice"))
@@ -307,7 +360,8 @@ def medir(destino, medida, roteiro):
         outro = unico(agi, controle["agi"], "AGI")
         for erro in comparar_no(no, outro, controle.get("texto", []),
                                 controle.get("ancora", "esquerda"),
-                                controle["regua"] != controle["agi"]):
+                                controle["regua"] != controle["agi"],
+                                controle.get("reflui", ())):
             erros.append(f"{nome}: {erro}")
     return erros
 

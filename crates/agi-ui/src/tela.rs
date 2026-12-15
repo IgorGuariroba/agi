@@ -5,6 +5,7 @@ mod atualizacoes;
 mod barra_lateral;
 mod configuracoes;
 mod entrada;
+mod login_agente;
 mod lucide;
 mod midia;
 mod modelos;
@@ -71,6 +72,13 @@ pub struct AppUi<T: TransporteDaemon> {
 }
 
 impl<T: TransporteDaemon> AppUi<T> {
+    /// Busca os executáveis dos Agentes (e o `xdg-open`) em `pasta` em vez do `PATH`.
+    #[must_use]
+    pub fn com_executaveis_de_agentes(mut self, pasta: PathBuf) -> Self {
+        self.primeira = primeira::PrimeiraTela::com_executaveis(pasta);
+        self
+    }
+
     /// Cria a interface com o transporte, mapa de atalhos e caminho opcional de
     /// persistência em disco.
     #[must_use]

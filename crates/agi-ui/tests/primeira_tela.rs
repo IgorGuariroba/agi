@@ -9,12 +9,17 @@ use eframe::egui;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 
+/// Sem executáveis de Agentes (pasta vazia): nada depende do que está instalado na máquina.
 fn app(config: Option<&Path>) -> AppUi<TransporteMemoria> {
-    AppUi::new(
+    let app = AppUi::new(
         TransporteMemoria::new(true),
         MapaAtalhos::default(),
         config.map(|c| c.join("atalhos.json")),
-    )
+    );
+    match config {
+        Some(c) => app.com_executaveis_de_agentes(c.join("sem-agentes")),
+        None => app,
+    }
 }
 
 fn harness(app: AppUi<TransporteMemoria>) -> Harness<'static, AppUi<TransporteMemoria>> {
@@ -190,5 +195,137 @@ fn geometria_em_1440_segue_a_regua() {
         396.5,
         2.,
         "Iniciar sem Agente y",
+    );
+}
+
+#[test]
+fn configurar_claude_abre_o_cartao_no_passo_2_e_cancelar_volta() {
+    let pasta = tempfile::tempdir().unwrap();
+    let mut h = harness(app(Some(pasta.path())));
+    h.run();
+    h.get_by_label("Configurar Claude").click();
+    h.run();
+    for nome in [
+        "Cancelar configuração: Claude",
+        "Passo 2 de 2",
+        "Entrar em claude.com",
+        "Abrir claude.com",
+        "Outras formas de entrar",
+        "Configurar Codex",
+        "Configurar Antigravity",
+    ] {
+        assert!(h.query_by_label(nome).is_some(), "falta {nome:?}");
+    }
+    assert!(h.query_by_label("Configurar Claude").is_none());
+    assert_eq!(h.query_all_by_label("Não configurado").count(), 2);
+
+    let r = |nome: &str| h.get_by_label(nome).rect();
+    let cancelar = r("Cancelar configuração: Claude");
+    perto(cancelar.max.x, 1080., 2., "Cancelar direita");
+    perto(cancelar.min.y, 181.2, 2., "Cancelar y");
+    perto(cancelar.height(), 24., 2., "Cancelar altura");
+    perto(r("Passo 2 de 2").min.x, 528., 2., "Passo x");
+    perto(r("Passo 2 de 2").center().y, 202.75, 2., "Passo centro y");
+    perto(
+        r("Entrar em claude.com").min.x,
+        560.,
+        2.,
+        "título do passo x",
+    );
+    perto(
+        r("Entrar em claude.com").min.y,
+        252.5,
+        2.,
+        "título do passo y",
+    );
+    let abrir = r("Abrir claude.com");
+    perto(abrir.min.x, 560., 2., "Abrir x");
+    // As ações ficam 8 px abaixo do parágrafo: em pt-BR ele cabe numa linha (a régua, em
+    // inglês, quebra em duas e põe o botão em y=322,5).
+    let texto = r("Isto abre claude.com numa nova aba. Entre com sua conta e volte aqui.");
+    perto(texto.height(), 20., 0.5, "parágrafo de uma linha");
+    perto(abrir.min.y, texto.max.y + 8., 1., "Abrir y");
+    perto(
+        r("Outras formas de entrar").min.x,
+        abrir.max.x + 12.,
+        2.,
+        "Outras x",
+    );
+    perto(r("Configurar Codex").min.y, 350.8, 2., "Codex desce 122 px");
+    perto(
+        r("Adicionar mais Agentes").min.y,
+        433.5,
+        2.,
+        "Adicionar mais desce",
+    );
+
+    h.get_by_label("Cancelar configuração: Claude").click();
+    h.run();
+    assert!(h.query_by_label("Configurar Claude").is_some());
+    assert!(h.query_by_label("Passo 2 de 2").is_none());
+    assert_eq!(h.query_all_by_label("Não configurado").count(), 3);
+}
+
+#[test]
+fn configurar_todos_poe_os_agentes_em_fila_e_se_desabilita() {
+    let pasta = tempfile::tempdir().unwrap();
+    let mut h = harness(app(Some(pasta.path())));
+    h.run();
+    h.get_by_label("Configurar todos").click();
+    h.run();
+    assert!(h.query_by_label("Cancelar configuração: Claude").is_some());
+    assert_eq!(h.query_all_by_label("Instalado · a seguir").count(), 2);
+    assert!(h.query_by_label("Configurar Codex").is_none());
+    assert!(h.query_by_label("Configurar Antigravity").is_none());
+    assert!(
+        h.get_by_label("Configurar todos")
+            .accesskit_node()
+            .is_disabled()
+    );
+
+    // Cancelar com a fila ativa passa ao próximo Agente (casca.18).
+    h.get_by_label("Cancelar configuração: Claude").click();
+    h.run();
+    assert!(h.query_by_label("Cancelar configuração: Codex").is_some());
+    assert_eq!(h.query_all_by_label("Instalado · a seguir").count(), 1);
+    h.get_by_label("Cancelar configuração: Codex").click();
+    h.run();
+    h.get_by_label("Cancelar configuração: Antigravity").click();
+    h.run();
+    assert_eq!(h.query_all_by_label("Não configurado").count(), 3);
+    assert!(
+        !h.get_by_label("Configurar todos")
+            .accesskit_node()
+            .is_disabled()
+    );
+}
+
+#[test]
+fn papeis_de_acessibilidade_e_caixas_de_linha_seguem_a_regua() {
+    use egui::accesskit::Role;
+    let pasta = tempfile::tempdir().unwrap();
+    let mut h = harness(app(Some(pasta.path())));
+    h.run();
+    assert_eq!(
+        h.get_by_label("Agentes").accesskit_node().role(),
+        Role::Heading
+    );
+    let agentes = h.get_by_label("Agentes").rect();
+    perto(agentes.min.y, 169., 1., "Agentes y");
+    perto(agentes.height(), 40., 1., "Agentes altura");
+    assert_eq!(
+        h.get_by_label("Boas-vindas").accesskit_node().role(),
+        Role::Main
+    );
+    for nome in ["Claude", "Codex", "Antigravity"] {
+        perto(h.get_by_label(nome).rect().height(), 20., 0.5, nome);
+    }
+    perto(
+        h.get_by_label("Projetos · depois do primeiro Agente pronto")
+            .rect()
+            .height(),
+        20.,
+        0.5,
+        "faixa Projetos",
     );
 }
