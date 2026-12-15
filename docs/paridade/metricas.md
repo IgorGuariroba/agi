@@ -13,5 +13,10 @@ Tempo por rodada, para medir se os portões de `retomar.md` aceleram o ciclo. Ho
 | 2026-12-15 | Juiz Sonnet | casca.37–53 | 15:01 | 15:18 | ~17 | 11 reprovados (8 por roteiro não executável) |
 | 2026-12-15 | Haiku: roteiros e visual (com portões) | casca.37–53 | 15:19 | 16:20 | ~61 | 7 de 11 com `comparar` zerado; 38, 39, 52, 53 abertos |
 | 2026-12-15 | `comparar` em lote (-j 6) | casca.46–51 | — | — | ~2,5 | 5 ok de primeira, 1 falha transitória; antes ~2–3 min por item em série |
+| 2026-12-15 | Haiku: portão de 38, 39, 52, 53 | casca.37–53 | 16:21 | 17:20 | ~59 | 11 com `comparar` zerado |
+| 2026-12-15 | `comparar` em lote (-j 4) | casca.37–53 | 17:22 | 17:25 | ~3 | 10 ok; casca.37 ok sozinho (Registro lento sob carga) |
+| 2026-12-15 | Juiz Sonnet (portão verde) | casca.37–53 | 17:25 | 17:30 | ~5 | 11 reprovados: cor, ícones e comportamento que o `comparar` não mede |
 
 Antes dos portões: 2 rodadas de juiz e 0 itens aprovados em ~1h20 de fatia.
+
+Lição de 17:30: o juiz caiu de ~17 para ~5 min, mas o `comparar` só mede posição e tamanho dos controles. Cor, ícones, estado selecionado, barra de rolagem e passos do stepper passam por ele e só o juiz vê. Portão novo: o implementador abre cada `lado-a-lado.png` da fatia e lista as diferenças visuais antes de entregar.
