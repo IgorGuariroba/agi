@@ -1,6 +1,6 @@
 //! Login de Agente na primeira tela (paridade casca.14–17 e casca.28), com executáveis falsos.
 //!
-//! A tela usa uma pasta com `claude`, `codex` e
+//! A tela usa uma pasta com `claude`, `codex`, `agy` e
 //! `xdg-open` falsos: o `xdg-open` recusa links do Claude e aceita os do Codex.
 
 use std::os::unix::fs::PermissionsExt as _;
@@ -40,6 +40,17 @@ fn executaveis_falsos(pasta: &Path) -> std::io::Result<()> {
         "#!/bin/sh\n[ \"$1\" = --version ] && { echo 'codex-cli 0.177.4'; exit 0; }\n\
          [ \"$2\" = status ] && exit 1\n\
          echo 'https://auth.openai.com/oauth/authorize?teste'\nsleep 0.5\nexit 0\n",
+    )?;
+    // Como o `agy login --no-browser`: imprime o link do Google e espera o código no stdin.
+    escrever(
+        pasta,
+        "agy",
+        "#!/bin/sh\n[ \"$1\" = --version ] && { echo '1.5.30'; exit 0; }\n\
+         [ \"$2\" = --status ] && exit 1\n\
+         echo 'Open this URL in a browser to sign in with Google:'\n\
+         echo '  https://accounts.google.com/o/oauth2/auth?teste'\n\
+         echo 'Paste the authorization code (or full callback URL) and press Enter:'\n\
+         read codigo\nexit 1\n",
     )?;
     escrever(
         pasta,
@@ -177,4 +188,31 @@ fn login_pelo_terminal_roda_com_enter_e_deixa_o_agente_pronto() {
         h.query_by_label("Revise o comando e pressione Enter para rodá-lo.")
             .is_none()
     );
+}
+
+#[test]
+fn antigravity_tem_tres_passos_e_entra_pelo_google() {
+    let pasta = tempfile::tempdir().unwrap();
+    executaveis_falsos(&pasta.path().join("bin")).unwrap();
+    let mut h = harness(pasta.path());
+    h.run();
+    h.get_by_label("Configurar Antigravity").click();
+    h.run();
+    esperar(&mut h, "Instalado · 1.5.30");
+    for nome in [
+        "Passo 2 de 3",
+        "Entrar em accounts.google.com",
+        "Abrir accounts.google.com",
+        "Colar o código",
+    ] {
+        assert!(h.query_by_label(nome).is_some(), "falta {nome:?}");
+    }
+    assert!(h.query_by_label("Outras formas de entrar").is_none());
+    h.get_by_label("Abrir accounts.google.com").click();
+    h.run();
+    esperar(
+        &mut h,
+        "Termine de entrar em accounts.google.com. Esta página atualiza quando você terminar.",
+    );
+    assert!(h.query_by_label("Colar o código").is_some());
 }

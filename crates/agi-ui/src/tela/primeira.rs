@@ -31,6 +31,13 @@ const SOMBRA: Color32 = Color32::from_rgb(0x08, 0x13, 0x2a);
 /// Passo concluído: check e segmento da barra de progresso.
 const CONCLUIDO: Color32 = Color32::from_rgb(0x00, 0xd4, 0x92);
 const SEGMENTO_FEITO: Color32 = Color32::from_rgb(0x00, 0xbc, 0x7d);
+/// Segmento da barra de um passo que ainda não começou (branco a 8%).
+const SEGMENTO_FUTURO: Color32 = Color32::from_gray(20);
+/// Passo que ainda não começou: a régua o desenha a 45% de opacidade (título, número e borda
+/// do selo já compostos sobre o fundo preto).
+const PASSO_APAGADO: Color32 = Color32::from_gray(111);
+const NUMERO_APAGADO: Color32 = Color32::from_gray(72);
+const SELO_APAGADO: Color32 = Color32::from_gray(9);
 /// Mensagem de erro do passo de login.
 const ERRO: Color32 = Color32::from_rgb(0xfb, 0x41, 0x4a);
 /// Opacidade dos botões desabilitados na régua.
@@ -129,6 +136,8 @@ struct Agente {
     status: &'static [&'static str],
     /// Métodos em "Outras formas de entrar".
     outras: &'static [(&'static str, Metodo)],
+    /// O login devolve um código para colar no passo 3 ("Colar o código").
+    codigo: bool,
 }
 
 /// Outra forma de entrar na conta do Agente.
@@ -153,6 +162,7 @@ fn principais() -> [Agente; 3] {
                 ("Login único", Metodo::Sso),
                 ("Usar um terminal", Metodo::Terminal),
             ],
+            codigo: false,
         },
         Agente {
             nome: "Codex",
@@ -162,15 +172,18 @@ fn principais() -> [Agente; 3] {
             entrar: &["login"],
             status: &["login", "status"],
             outras: &[("Usar um terminal", Metodo::Terminal)],
+            codigo: false,
         },
         Agente {
             nome: "Antigravity",
             icone: egui::include_image!("../../assets/agentes/antigravity.png"),
             executavel: "agy",
             login: "accounts.google.com",
-            entrar: &[],
-            status: &[],
+            // Sem navegador: o `agy` imprime o link e espera o código do Google no stdin.
+            entrar: &["login", "--no-browser"],
+            status: &["login", "--status"],
             outras: &[],
+            codigo: true,
         },
     ]
 }
@@ -681,7 +694,7 @@ impl PrimeiraTela {
         i: usize,
         agente: &Agente,
     ) -> f32 {
-        progresso(ui, lista + 32., linha + 33.75);
+        progresso(ui, lista + 32., linha + 33.75, 2 + u8::from(agente.codigo));
         let nome = format!("Cancelar configuração: {}", agente.nome);
         let cancelar = botao(
             ui,
@@ -1092,15 +1105,16 @@ fn grade(ui: &mut egui::Ui, lista: f32, direita: f32, topo: f32) -> f32 {
 }
 
 /// "Passo 2 de 2" e a barra de progresso de dois segmentos, centrados em `centro_y`.
-fn progresso(ui: &mut egui::Ui, x: f32, centro_y: f32) {
-    let rotulo = "Passo 2 de 2";
-    let largura = texto_linha(ui, x, centro_y, rotulo, fonte(12., false), FRACO, 19.5)
+fn progresso(ui: &mut egui::Ui, x: f32, centro_y: f32, total: u8) {
+    let rotulo = format!("Passo 2 de {total}");
+    let largura = texto_linha(ui, x, centro_y, &rotulo, fonte(12., false), FRACO, 19.5)
         .rect
         .width();
     let inicio = x + largura + 12.;
-    for (i, cor) in [SEGMENTO_FEITO, TEXTO].into_iter().enumerate() {
-        #[expect(clippy::cast_precision_loss, reason = "Dois segmentos.")]
-        let esquerda = inicio + i as f32 * 18.;
+    // Feito, atual e, no Antigravity, o passo do código ainda por vir.
+    let cores = [SEGMENTO_FEITO, TEXTO, SEGMENTO_FUTURO];
+    for (i, cor) in (0_u8..).zip(cores.into_iter().take(usize::from(total))) {
+        let esquerda = inicio + f32::from(i) * 18.;
         ui.painter().rect_filled(
             Rect::from_min_size(Pos2::new(esquerda, centro_y - 1.), vec2(16., 2.)),
             CornerRadius::same(1),
@@ -1451,7 +1465,34 @@ fn passos(
         });
         fim = fim.max(linha_acoes + 44.);
     }
+    if agente.codigo {
+        fim = passo_do_codigo(ui, lista, texto_x, fim + 12.);
+    }
     (acao, fim)
+}
+
+/// Passo 3 do Antigravity, apagado até o Google devolver o código. Devolve o fim.
+fn passo_do_codigo(ui: &mut egui::Ui, lista: f32, texto_x: f32, topo: f32) -> f32 {
+    let selo = Rect::from_min_size(Pos2::new(lista, topo), Vec2::splat(20.));
+    ui.painter()
+        .circle(selo.center(), 9.5, FUNDO, Stroke::new(1_f32, SELO_APAGADO));
+    ui.painter().text(
+        selo.center(),
+        egui::Align2::CENTER_CENTER,
+        "3",
+        fonte(12., false),
+        NUMERO_APAGADO,
+    );
+    texto_linha(
+        ui,
+        texto_x,
+        topo + 10.,
+        "Colar o código",
+        fonte(14., false),
+        PASSO_APAGADO,
+        20.,
+    );
+    topo + 20.
 }
 
 /// Bytes que uma tecla ou texto do egui envia ao terminal.

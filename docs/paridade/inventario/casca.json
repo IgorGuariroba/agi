@@ -2614,7 +2614,60 @@
         "Clicar em 'Set up Antigravity' e registrar o texto a cada 120 ms por 4 s (com 'Show command' clicado quando surgir).",
         "Medir o cartão (y=268..474)."
       ],
-      "esperado": "Em ~0,5 s o cartão mostra 'Step 1 of 2' com o passo 1 ativo ('Install Antigravity', 'Starting the official installer…', botão 'Show command'; ao abrir vira 'Hide command' e exibe `$ curl -fsSL https://antigravity.google/cli/install.sh | bash`) e o passo 2 ainda apagado ('Sign in to Antigravity'). Como o agy já existe, o passo 1 conclui sozinho em ~0,5 s ('Installed · 1.5.30', 'Step 2 of 2'); depois aparece 'Getting the sign-in page ready…' e, em ~0,7 s, o cartão passa a 'Step 2 of 3': 'Sign in at accounts.google.com' / 'This opens accounts.google.com in a new tab. Sign in with your account, then come back here.' com 'Open accounts.google.com' (162x24) e o passo 3 'Paste the code' apagado (selo cinza 20x20 com '3'). A barra de progresso passa a 3 segmentos (52x2). Sem link 'Other ways to sign in'. Open → pop-up bloqueado reproduz casca.17 e o passo 3 continua apagado."
+      "esperado": "Em ~0,5 s o cartão mostra 'Step 1 of 2' com o passo 1 ativo ('Install Antigravity', 'Starting the official installer…', botão 'Show command'; ao abrir vira 'Hide command' e exibe `$ curl -fsSL https://antigravity.google/cli/install.sh | bash`) e o passo 2 ainda apagado ('Sign in to Antigravity'). Como o agy já existe, o passo 1 conclui sozinho em ~0,5 s ('Installed · 1.5.30', 'Step 2 of 2'); depois aparece 'Getting the sign-in page ready…' e, em ~0,7 s, o cartão passa a 'Step 2 of 3': 'Sign in at accounts.google.com' / 'This opens accounts.google.com in a new tab. Sign in with your account, then come back here.' com 'Open accounts.google.com' (162x24) e o passo 3 'Paste the code' apagado (selo cinza 20x20 com '3'). A barra de progresso passa a 3 segmentos (52x2). Sem link 'Other ways to sign in'. Open → pop-up bloqueado reproduz casca.17 e o passo 3 continua apagado.",
+      "cliques": [
+        {
+          "regua": "button[aria-label=\"Set up Antigravity\"]",
+          "agi": "Configurar Antigravity"
+        }
+      ],
+      "controles": [
+        {
+          "regua": "Cancel setup: Antigravity",
+          "agi": "Cancelar configuração: Antigravity",
+          "texto": [
+            "largura"
+          ],
+          "ancora": "direita"
+        },
+        {
+          "regua": "Step 2 of 3",
+          "agi": "Passo 2 de 3",
+          "texto": [
+            "largura"
+          ],
+          "indice": 1
+        },
+        {
+          "regua": "Sign in at accounts.google.com",
+          "agi": "Entrar em accounts.google.com",
+          "texto": [
+            "largura"
+          ]
+        },
+        {
+          "regua": "Open accounts.google.com",
+          "agi": "Abrir accounts.google.com",
+          "texto": [
+            "largura"
+          ],
+          "reflui": [
+            "y"
+          ],
+          "indice": 1
+        },
+        {
+          "regua": "Paste the code",
+          "agi": "Colar o código",
+          "texto": [
+            "largura"
+          ],
+          "reflui": [
+            "y"
+          ],
+          "indice": 1
+        }
+      ]
     },
     "estados": [
       "instalando (Step 1 of 2)",
@@ -2780,14 +2833,20 @@
           }
         },
         "amostras": [
-          [
-            641,
-            430
-          ],
-          [
-            538,
-            464
-          ]
+          {
+            "regua": "Open accounts.google.com",
+            "agi": "Abrir accounts.google.com",
+            "dx": 4,
+            "dy": 12,
+            "indice": 1
+          },
+          {
+            "regua": "Paste the code",
+            "agi": "Colar o código",
+            "dx": -13,
+            "dy": 10,
+            "indice": 1
+          }
         ]
       }
     ],
