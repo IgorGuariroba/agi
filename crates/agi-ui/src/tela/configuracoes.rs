@@ -35,6 +35,11 @@ impl Painel {
         self.pagina = "Voz";
     }
 
+    pub fn abrir_provedores(&mut self) {
+        self.aberto = true;
+        self.pagina = "Provedores";
+    }
+
     pub fn abrir_atalhos(&mut self) {
         self.aberto = true;
         self.pagina = "Atalhos de teclado";

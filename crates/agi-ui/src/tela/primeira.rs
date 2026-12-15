@@ -90,6 +90,8 @@ pub(super) enum Acao {
     IniciarSemAgente,
     /// "Iniciar" com ao menos um Agente pronto.
     Iniciar,
+    /// "Entrar" ou "Configurar" de um Agente ativado: Configurações > Provedores.
+    Provedores,
 }
 
 #[derive(Debug, Default)]
@@ -112,6 +114,26 @@ pub(super) struct PrimeiraTela {
     conectados: Arc<Mutex<[bool; 3]>>,
     /// Estado do passo de login do cartão em andamento.
     passo: Passo,
+    /// Outros Agentes ativados, na ordem dos cliques (índices de [`outros`]).
+    ativados: Vec<usize>,
+    /// Onde os ativados persistem (`agentes.json`).
+    arquivo_agentes: Option<PathBuf>,
+}
+
+/// Executável de cada um de [`outros`], buscado no `PATH` ao ativar. O Grok Build entra pela
+/// conta, sem programa local (`None`): vira cartão sempre, como na régua.
+const EXECUTAVEIS_OUTROS: [Option<&str>; 6] = [
+    Some("fx"),
+    None,
+    Some("kiro-cli"),
+    Some("muse"),
+    Some("opencode"),
+    Some("pi"),
+];
+
+#[derive(serde::Serialize, serde::Deserialize, Default)]
+struct ArquivoAgentes {
+    ativados: Vec<String>,
 }
 
 /// Escolhas no passo de login do cartão em andamento; some quando o cartão fecha.
@@ -134,12 +156,66 @@ struct Passo {
 }
 
 impl PrimeiraTela {
-    /// Tela que busca os executáveis dos Agentes em `pasta`.
-    pub(super) fn com_executaveis(pasta: PathBuf) -> Self {
-        Self {
-            pasta: Some(pasta),
-            ..Self::default()
+    /// Guarda os Agentes ativados em `arquivo` (`agentes.json`), como a régua guarda na home.
+    pub(super) fn guardar_ativados_em(&mut self, arquivo: PathBuf) {
+        let dados = std::fs::read(&arquivo).ok();
+        self.arquivo_agentes = Some(arquivo);
+        let Some(dados) = dados else {
+            return;
+        };
+        let lido: ArquivoAgentes = serde_json::from_slice(&dados).unwrap_or_default();
+        self.ativados = lido
+            .ativados
+            .iter()
+            .filter_map(|n| outros().iter().position(|(nome, _, _)| nome == n))
+            .collect();
+    }
+
+    fn ativar(&mut self, i: usize) {
+        if self.ativados.contains(&i) {
+            return;
         }
+        self.ativados.push(i);
+        if let Some(arquivo) = &self.arquivo_agentes {
+            let dados = ArquivoAgentes {
+                ativados: self
+                    .ativados
+                    .iter()
+                    .map(|&j| outros()[j].0.to_owned())
+                    .collect(),
+            };
+            if let Some(dir) = arquivo.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            if let Ok(json) = serde_json::to_vec_pretty(&dados) {
+                let _ = std::fs::write(arquivo, json);
+            }
+        }
+    }
+
+    /// O outro Agente `i` pode entrar na conta: sem executável próprio, ou com ele na pasta
+    /// de teste ou no `PATH`.
+    fn instalado(&self, i: usize) -> bool {
+        let Some(nome) = EXECUTAVEIS_OUTROS[i] else {
+            return true;
+        };
+        self.pasta.as_ref().is_some_and(|p| p.join(nome).is_file())
+            || std::env::var_os("PATH")
+                .is_some_and(|path| std::env::split_paths(&path).any(|d| d.join(nome).is_file()))
+    }
+
+    /// Outros Agentes ativados e instalados: viram cartões na lista Agentes.
+    fn cartoes(&self) -> Vec<usize> {
+        self.ativados
+            .iter()
+            .copied()
+            .filter(|&i| self.instalado(i))
+            .collect()
+    }
+
+    /// Busca os executáveis dos Agentes em `pasta` em vez do `PATH` (testes).
+    pub(super) fn usar_executaveis(&mut self, pasta: PathBuf) {
+        self.pasta = Some(pasta);
     }
 }
 
@@ -614,18 +690,32 @@ impl PrimeiraTela {
         self.marcar_conectados();
         let inicio = topo + 89.;
         let fim_agentes = self.agentes(ui, x, direita, inicio);
+        let cartoes = self.cartoes();
+        let (fim_agentes, mut pedido) =
+            cartoes_ativados(ui, x + LISTA, direita, fim_agentes, &cartoes);
         let lista = x + LISTA;
         let mais = Rect::from_min_size(Pos2::new(lista, fim_agentes), vec2(direita - lista, 40.));
         self.adicionar_mais(ui, mais);
         let mut fim = mais.bottom();
         if self.expandido {
-            fim = grade(ui, lista, direita, fim);
+            // Na grade ficam os que não viraram cartão; ativado sem executável vira "Configurar".
+            let itens: Vec<(usize, bool)> = (0..outros().len())
+                .filter(|i| !cartoes.contains(i))
+                .map(|i| (i, self.ativados.contains(&i)))
+                .collect();
+            let (novo_fim, clique) = grade(ui, lista, direita, fim, &itens);
+            fim = novo_fim;
+            match clique {
+                Some(CliqueGrade::Ativar(i)) => self.ativar(i),
+                Some(CliqueGrade::Configurar) => pedido = Some(Acao::Provedores),
+                None => {}
+            }
         }
         if self.passo.terminal.is_some() {
             fim = self.painel_terminal(ui, lista, direita, fim);
         }
 
-        faixa(
+        pedido.or(faixa(
             ui,
             x,
             direita,
@@ -633,7 +723,7 @@ impl PrimeiraTela {
             prontos,
             ui.data_mut(|d| d.remove_temp::<bool>(egui::Id::new(FOCAR_SEM_AGENTE)))
                 .unwrap_or(false),
-        )
+        ))
     }
 
     fn adicionar_mais(&mut self, ui: &mut egui::Ui, rect: Rect) {
@@ -1483,34 +1573,133 @@ fn caixa_estatisticas(ui: &mut egui::Ui, lista: f32, texto_x: f32, direita: f32,
     );
 }
 
-/// Grade de outros Agentes em duas colunas e a linha do Registro ACP. Devolve a base.
-fn grade(ui: &mut egui::Ui, lista: f32, direita: f32, topo: f32) -> f32 {
+/// Na régua, "Entrar" e "Configurar" são links (`<a>`) com cara de botão.
+fn como_link(ui: &egui::Ui, resposta: &egui::Response) {
+    ui.ctx().accesskit_node_builder(resposta.id, |n| {
+        n.set_role(egui::accesskit::Role::Link);
+    });
+}
+
+/// O que foi clicado na grade de outros Agentes.
+enum CliqueGrade {
+    Ativar(usize),
+    Configurar,
+}
+
+/// Cartões dos outros Agentes ativados e instalados, abaixo dos principais (casca.32 e
+/// casca.34): ícone, nome, "Não autenticado" e o link "Entrar". Devolve a próxima linha e,
+/// com "Entrar", o pedido de abrir Configurações > Provedores.
+fn cartoes_ativados(
+    ui: &mut egui::Ui,
+    lista: f32,
+    direita: f32,
+    topo: f32,
+    cartoes: &[usize],
+) -> (f32, Option<Acao>) {
+    let mut linha = topo;
+    let mut pedido = None;
+    for &i in cartoes {
+        let (nome, icone, _) = &outros()[i];
+        imagem(
+            ui,
+            icone.clone(),
+            Rect::from_min_size(Pos2::new(lista + 1., linha + 14.75), Vec2::splat(18.)),
+            Color32::WHITE,
+        );
+        let entrar = medir(ui, "Entrar", fonte(12., false)).x + 16.;
+        texto_caixa(
+            ui,
+            Rect::from_min_max(
+                Pos2::new(lista + 32., linha + 4.),
+                Pos2::new(direita - entrar - 12., linha + 24.),
+            ),
+            nome,
+            fonte(14., false),
+            TEXTO,
+        );
+        // O Pi diz como entra (" · pi"); os outros, só o estado.
+        let estado = if EXECUTAVEIS_OUTROS[i] == Some("pi") {
+            "Não autenticado · pi"
+        } else {
+            "Não autenticado"
+        };
+        texto(
+            ui,
+            lista + 32.,
+            linha + 33.75,
+            estado,
+            fonte(12., false),
+            FRACO,
+        );
+        let resposta = botao(
+            ui,
+            direita,
+            linha + 12.25,
+            24.,
+            7.,
+            "Entrar",
+            &format!("Entrar: {nome}"),
+            12.,
+            false,
+        );
+        como_link(ui, &resposta);
+        if resposta.clicked() {
+            pedido = Some(Acao::Provedores);
+        }
+        linha += LINHA_AGENTE;
+    }
+    (linha, pedido)
+}
+
+/// Grade dos outros Agentes em duas colunas e a linha do Registro ACP. Cada item é
+/// `(índice, ativado)`: ativado sem executável mostra "Configurar" no lugar de "Ativar".
+fn grade(
+    ui: &mut egui::Ui,
+    lista: f32,
+    direita: f32,
+    topo: f32,
+    itens: &[(usize, bool)],
+) -> (f32, Option<CliqueGrade>) {
     let coluna = (direita - lista - 32.) / 2.;
-    for (i, (nome, icone, _)) in outros().into_iter().enumerate() {
+    let mut clique = None;
+    for (posicao, &(i, ativado)) in itens.iter().enumerate() {
+        let (nome, icone, _) = &outros()[i];
         #[expect(clippy::cast_precision_loss, reason = "Seis Agentes.")]
-        let (linha, col) = ((i / 2) as f32, (i % 2) as f32);
+        let (linha, col) = ((posicao / 2) as f32, (posicao % 2) as f32);
         let esquerda = lista + col * (coluna + 32.);
         let y = topo + linha * LINHA_EXTRA;
         imagem(
             ui,
-            icone,
+            icone.clone(),
             Rect::from_min_size(Pos2::new(esquerda + 2., y + 10.5), Vec2::splat(16.)),
             Color32::WHITE,
         );
         texto(ui, esquerda + 32., y + 18., nome, fonte(14., false), TEXTO);
-        botao(
+        let rotulo = if ativado { "Configurar" } else { "Ativar" };
+        let resposta = botao(
             ui,
             esquerda + coluna,
             y + 6.5,
             24.,
             7.,
-            "Ativar",
-            &format!("Ativar: {nome}"),
+            rotulo,
+            &format!("{rotulo}: {nome}"),
             12.,
             false,
         );
+        if ativado {
+            como_link(ui, &resposta);
+        }
+        if resposta.clicked() {
+            clique = Some(if ativado {
+                CliqueGrade::Configurar
+            } else {
+                CliqueGrade::Ativar(i)
+            });
+        }
     }
-    let y = topo + 3. * LINHA_EXTRA;
+    #[expect(clippy::cast_precision_loss, reason = "Seis Agentes.")]
+    let y = topo + itens.len().div_ceil(2) as f32 * LINHA_EXTRA;
     imagem(
         ui,
         egui::include_image!("../../assets/agentes/acp.svg"),
@@ -1536,7 +1725,7 @@ fn grade(ui: &mut egui::Ui, lista: f32, direita: f32, topo: f32) -> f32 {
         12.,
         false,
     );
-    y + LINHA_EXTRA
+    (y + LINHA_EXTRA, clique)
 }
 
 /// "Passo 2 de 2" e a barra de progresso de dois segmentos, centrados em `centro_y`.

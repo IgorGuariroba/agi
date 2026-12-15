@@ -4855,7 +4855,7 @@
       "controles": [
         {
           "regua": "Add provider",
-          "agi": "Adicionar Agente",
+          "agi": "Adicionar Provedor",
           "texto": [
             "largura"
           ]
