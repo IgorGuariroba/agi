@@ -1159,12 +1159,9 @@ impl Explorar {
                 vec2(largura, PASSO_ALTURA),
             );
             let resposta = ui.interact(r, ui.id().with(("passo", i)), Sense::click());
+            let acessivel = self.nome_acessivel_do_passo(i, nome, i < atual);
             resposta.widget_info(|| {
-                egui::WidgetInfo::labeled(
-                    egui::WidgetType::Button,
-                    true,
-                    format!("{nome}, passo {}", i + 1),
-                )
+                egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &acessivel)
             });
             if resposta.clicked() && i < atual {
                 voltar_a = Some(i);
@@ -1228,6 +1225,29 @@ impl Explorar {
         }
     }
 
+    /// Nome acessível do passo `i`: concluído, leva a escolha feita nele (casca.46–53).
+    fn nome_acessivel_do_passo(&self, i: usize, nome: &str, concluido: bool) -> String {
+        let escolha = match i {
+            0 if self.local => "Comando ACP local".to_owned(),
+            0 if self.manual || self.novo.pendente.is_some() => {
+                self.manual_campos[1].trim().to_owned()
+            }
+            0 => match (&self.novo.agente, self.novo.driver, &self.selecao) {
+                (Some(agente), _, _) => agente.nome.clone(),
+                (None, _, Selecao::Provedor(provedor)) => (*provedor).to_owned(),
+                (None, Some(driver), _) => driver.nome.to_owned(),
+                _ => String::new(),
+            },
+            1 => self.rotulo.trim().to_owned(),
+            _ => String::new(),
+        };
+        if concluido && !escolha.is_empty() {
+            format!("{nome}, passo {}, {escolha}", i + 1)
+        } else {
+            format!("{nome}, passo {}", i + 1)
+        }
+    }
+
     fn corpo(&mut self, ui: &mut egui::Ui, pedido: &mut Option<Pedido>) {
         ui.spacing_mut().item_spacing = vec2(CARTAO_GAP, 8.);
         // Barra fina (6 px), sempre visível e encostada à borda, com polegar cinza.
@@ -1251,7 +1271,12 @@ impl Explorar {
         }
         self.altura_corpo = ui.available_height();
         let mut area = egui::ScrollArea::vertical();
-        if let Some(y) = self.rolar_para.take() {
+        // Com o Registro ainda chegando o corpo é curto e o egui cortaria a rolagem: espera a lista.
+        let chegando = matches!(
+            *self.registro.lock().unwrap_or_else(PoisonError::into_inner),
+            Registro::Nao | Registro::Carregando
+        );
+        if !chegando && let Some(y) = self.rolar_para.take() {
             area = area.vertical_scroll_offset(y);
         }
         area.id_salt("explorar_corpo")
@@ -1530,9 +1555,42 @@ impl Explorar {
                 );
                 texto_linha(ui, "Tente uma busca mais ampla.");
             }
-            for entrada in &lista {
-                self.linha_agente(ui, &ctx, entrada);
+            if !lista.is_empty() {
+                self.linhas_do_registro(ui, &ctx, &lista);
             }
+        });
+        // Padding inferior do corpo da régua: o diálogo rola só ~53 px.
+        ui.add_space(20.);
+    }
+
+    /// Lista virtualizada em área própria de 256 px, com a barra de 6 px por dentro (régua).
+    fn linhas_do_registro(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, lista: &[Entrada]) {
+        ui.scope(|ui| {
+            ui.spacing_mut().scroll = egui::style::ScrollStyle {
+                bar_width: 6.,
+                floating_width: 6.,
+                floating_allocated_width: 0.,
+                bar_outer_margin: 1.,
+                dormant_background_opacity: 0.,
+                active_background_opacity: 0.,
+                interact_background_opacity: 0.,
+                // Em repouso o polegar fica oculto, como na régua.
+                foreground_color: false,
+                dormant_handle_opacity: 0.,
+                active_handle_opacity: 0.,
+                interact_handle_opacity: 1.,
+                ..egui::style::ScrollStyle::floating()
+            };
+            egui::ScrollArea::vertical()
+                .id_salt("explorar_registro")
+                .max_height(256.)
+                .min_scrolled_height(256.)
+                .auto_shrink([false, true])
+                .show_rows(ui, 62., lista.len(), |ui, linhas| {
+                    for entrada in &lista[linhas] {
+                        self.linha_agente(ui, ctx, entrada);
+                    }
+                });
         });
     }
 

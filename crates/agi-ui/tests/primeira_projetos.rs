@@ -166,6 +166,16 @@ fn conferir_inicio_e_toast(h: &mut Harness<'static, AppUi<TransporteMemoria>>) {
         "texto do toast em {texto:?}"
     );
     let dispensar = h.get_by_label("Dispensar");
+    let centro = dispensar.rect().center();
+    let x = h.output().shapes.iter().any(|s| match &s.shape {
+        egui::Shape::Rect(r) => {
+            r.fill == egui::Color32::from_gray(161)
+                && (r.rect.size() - egui::vec2(12., 12.)).length() < 0.6
+                && r.rect.center().distance(centro) < 1.
+        }
+        _ => false,
+    });
+    assert!(x, "X de dispensar não tem 12 px em cinza neutro");
     assert!(
         dispensar.accesskit_node().value().is_none(),
         "Dispensar com texto visível"

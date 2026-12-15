@@ -684,11 +684,22 @@ impl<T: TransporteDaemon> AppUi<T> {
                         egui::vec2(26., 26.),
                     )
                 };
-                dispensar = ui
-                    .put(x_rect, |ui: &mut egui::Ui| {
-                        Icone::Limpar.botao(ui, "Dispensar")
-                    })
-                    .clicked();
+                // X de 12 px (traço visível de ~7,5 px) no cinza neutro da régua.
+                let resposta = ui.interact(
+                    x_rect,
+                    egui::Id::new("toast_importacao_dispensar"),
+                    egui::Sense::click(),
+                );
+                visual::rotulo(&resposta, "Dispensar");
+                let cor = if resposta.hovered() { 245 } else { 161 };
+                lucide::Icone::Limpar
+                    .imagem(12.)
+                    .tint(egui::Color32::from_gray(cor))
+                    .paint_at(
+                        ui,
+                        egui::Rect::from_center_size(x_rect.center(), egui::vec2(12., 12.)),
+                    );
+                dispensar = resposta.on_hover_text("Dispensar").clicked();
             });
         if dispensar {
             self.toast_importacao = None;

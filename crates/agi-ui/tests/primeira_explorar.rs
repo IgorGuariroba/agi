@@ -951,3 +951,173 @@ fn grok_build_com_id_cursor_vira_cartao_e_sai_da_grade() {
         "Grok Build fora da grade"
     );
 }
+
+fn confere(h: &Harness<'static, AppUi<TransporteMemoria>>, nomes: &[&str]) {
+    for nome in nomes {
+        assert!(h.query_by_label(nome).is_some(), "falta {nome:?}");
+    }
+}
+
+/// casca.46/48/49: os passos concluídos dizem a escolha no nome acessível.
+#[test]
+fn stepper_nomeia_o_provedor_e_o_rotulo_concluidos() {
+    let pasta = tempfile::tempdir().unwrap();
+    let mut h = harness(app_instalavel(pasta.path(), InstaladorFalso::default()));
+    h.run();
+    abrir_instalavel(&mut h);
+    h.get_by_role_and_label(Role::Button, "Grok Build").click();
+    h.run();
+    confere(&h, &["Provedor, passo 1", "Identidade, passo 2"]);
+    h.get_by_label("Próximo").click();
+    h.run();
+    confere(
+        &h,
+        &["Provedor, passo 1, Grok Build", "Identidade, passo 2"],
+    );
+    preencher(&mut h, "Rótulo", "Grok extra");
+    preencher(&mut h, "ID da instância", "grok_extra");
+    h.get_by_label("Próximo").click();
+    h.run();
+    confere(
+        &h,
+        &[
+            "Provedor, passo 1, Grok Build",
+            "Identidade, passo 2, Grok extra",
+            "Configuração, passo 3",
+        ],
+    );
+}
+
+/// casca.50/51: com Agente do Registro, o passo 1 leva o nome do Agente.
+#[test]
+fn stepper_nomeia_o_agente_do_registro() {
+    let pasta = tempfile::tempdir().unwrap();
+    let mut h = harness(app_instalavel(pasta.path(), InstaladorFalso::default()));
+    h.run();
+    abrir_instalavel(&mut h);
+    h.get_by_label("Adicionar Nova").click();
+    assert!(esperar(&mut h, "Continuar para entrar"));
+    confere(&h, &["Provedor, passo 1, Nova", "Identidade, passo 2"]);
+    h.get_by_label("Continuar para entrar").click();
+    h.run();
+    confere(
+        &h,
+        &["Provedor, passo 1, Nova", "Identidade, passo 2, Nova"],
+    );
+}
+
+/// casca.52: "Comando ACP local" é a escolha do passo 1.
+#[test]
+fn stepper_nomeia_o_comando_acp_local() {
+    let pasta = tempfile::tempdir().unwrap();
+    let mut h = harness(app_instalavel(pasta.path(), InstaladorFalso::default()));
+    h.run();
+    abrir_instalavel(&mut h);
+    h.get_by_label("Comando ACP local").click();
+    h.run();
+    preencher(&mut h, "Executável", "dsh");
+    h.get_by_label("Próximo").click();
+    h.run();
+    confere(
+        &h,
+        &[
+            "Provedor, passo 1, Comando ACP local",
+            "Identidade, passo 2",
+        ],
+    );
+}
+
+/// casca.53: o passo 1 leva o ID digitado; com o Rótulo vazio o passo 2 fica sem sufixo.
+#[test]
+fn stepper_nomeia_o_id_manual_e_omite_o_rotulo_vazio() {
+    let pasta = tempfile::tempdir().unwrap();
+    let mut h = harness(app_instalavel(pasta.path(), InstaladorFalso::default()));
+    h.run();
+    abrir_instalavel(&mut h);
+    h.get_by_label("Inserir manualmente").click();
+    h.run();
+    preencher(&mut h, "ID do agente no Registro", "nova");
+    h.get_by_label("Próximo").click();
+    h.run();
+    confere(&h, &["Provedor, passo 1, nova", "Identidade, passo 2"]);
+    h.get_by_label("Continuar para entrar").click();
+    h.run();
+    confere(&h, &["Provedor, passo 1, nova", "Identidade, passo 2"]);
+    assert!(
+        h.query_all_by_label_contains("Identidade, passo 2,")
+            .next()
+            .is_none()
+    );
+}
+
+/// casca.37/39/53: a lista do Registro rola em área própria de 256 px; o corpo do diálogo
+/// não cresce com o número de agentes.
+#[test]
+fn lista_do_registro_rola_em_area_propria() {
+    let agentes: Vec<String> = (0..38)
+        .map(|i| format!(r#"{{"id":"a{i}","name":"Agente {i:02}","description":"d"}}"#))
+        .collect();
+    let json = format!(
+        r#"{{"version":"1","agents":[{{"id":"kilo","name":"Kilo","description":"k"}},{}]}}"#,
+        agentes.join(",")
+    );
+    let pasta = tempfile::tempdir().unwrap();
+    let mut h = harness(
+        AppUi::new(
+            TransporteMemoria::new(true),
+            MapaAtalhos::default(),
+            Some(pasta.path().join("atalhos.json")),
+        )
+        .com_executaveis_de_agentes(pasta.path().join("sem-agentes"))
+        .com_registro_acp_fixo(&json),
+    );
+    h.run();
+    abrir(&mut h);
+    // show_rows: só as linhas visíveis existem (256 px / 62 px, mais a parcial).
+    assert!(h.query_by_label("Adicionar Agente 00").is_some());
+    assert!(h.query_by_label("Adicionar Agente 20").is_none());
+}
+
+/// casca.53: depois de "Buscar no Registro" e de "Próximo" sem agente, o corpo segue rolado 53 px.
+#[test]
+fn buscar_no_registro_mantem_a_rolagem_do_formulario() {
+    let agentes: Vec<String> = (0..38)
+        .map(|i| format!(r#"{{"id":"a{i}","name":"Agente {i:02}","description":"d"}}"#))
+        .collect();
+    let json = format!(
+        r#"{{"version":"1","agents":[{{"id":"kilo","name":"Kilo","description":"k"}},{}]}}"#,
+        agentes.join(",")
+    );
+    let pasta = tempfile::tempdir().unwrap();
+    let mut h = harness(
+        AppUi::new(
+            TransporteMemoria::new(true),
+            MapaAtalhos::default(),
+            Some(pasta.path().join("atalhos.json")),
+        )
+        .com_executaveis_de_agentes(pasta.path().join("sem-agentes"))
+        .com_registro_acp_fixo(&json),
+    );
+    h.run();
+    abrir(&mut h);
+    let topo = h.get_by_label("Buscar agentes…").rect().top();
+    h.get_by_label("Inserir manualmente").click();
+    h.run();
+    h.run();
+    h.get_by_label("Buscar no Registro").click();
+    h.run();
+    h.run();
+    let rolado = h.get_by_label("Buscar agentes…").rect().top();
+    assert!(
+        (topo - rolado - 53.).abs() < 2.,
+        "após buscar: {topo} → {rolado}"
+    );
+    h.get_by_label("Próximo").click();
+    h.run();
+    h.run();
+    let depois = h.get_by_label("Buscar agentes…").rect().top();
+    assert!(
+        (topo - depois - 53.).abs() < 2.,
+        "após próximo: {topo} → {depois}"
+    );
+}

@@ -6345,17 +6345,7 @@
         "Clicar em 'Import 3 projects and start'.",
         "Esperar o app abrir e medir o cabeçalho, o título central e o toast."
       ],
-      "esperado": "A primeira tela some e o app abre num Thread novo do Projeto 'alfa' (o mais recente, pela sessão do Codex de 2026-12-13): migalhas 'AA alfa / New thread' no topo, título central 'What should we build in alfa?' (30px, 'alfa' é um seletor de Projeto) e 'or start without a project'. A barra lateral mostra o grupo 'Settled' com contagem '2' (os 2 Threads importados). Surge o toast 'Imported 2 threads' (360x46, canto superior direito, com botão de dispensar).",
-      "controles": [
-        {
-          "regua": "Imported 2 threads",
-          "agi": "2 conversas importadas"
-        },
-        {
-          "regua": "New thread in alfa",
-          "agi": "Nova conversa em alfa"
-        }
-      ]
+      "esperado": "A primeira tela some e o app abre num Thread novo do Projeto 'alfa' (o mais recente, pela sessão do Codex de 2026-12-13): migalhas 'AA alfa / New thread' no topo, título central 'What should we build in alfa?' (30px, 'alfa' é um seletor de Projeto) e 'or start without a project'. A barra lateral mostra o grupo 'Settled' com contagem '2' (os 2 Threads importados). Surge o toast 'Imported 2 threads' (360x46, canto superior direito, com botão de dispensar)."
     },
     "estados": [
       "App aberto no Projeto 'alfa' com toast de importação"
