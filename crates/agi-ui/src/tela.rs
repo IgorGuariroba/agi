@@ -564,6 +564,7 @@ impl<T: TransporteDaemon> AppUi<T> {
         // caixa cresce (casca.47). Sucesso: "+" verde à esquerda do título.
         let fonte = egui::FontId::new(14., egui::FontFamily::Name(primeira::SANS.into()));
         let largura_texto = 360. - 39. - 50.;
+        let largura_corpo = 360. - 2. * 15.;
         let canto = ctx.content_rect().right_top() + egui::vec2(-32. - 360., 84.);
         let mut dispensar = false;
         egui::Area::new(egui::Id::new("toast_importacao"))
@@ -575,7 +576,7 @@ impl<T: TransporteDaemon> AppUi<T> {
                         c.clone(),
                         fonte.clone(),
                         egui::Color32::from_rgb(161, 161, 161),
-                        largura_texto,
+                        largura_corpo,
                     )
                 });
                 let altura = match &corpo {
@@ -622,15 +623,25 @@ impl<T: TransporteDaemon> AppUi<T> {
                     egui::vec2(largura_texto, 20.),
                 );
                 // Título do toast: heading de nível 2, como o `h2` da régua.
-                let titulo = ui.put(
-                    texto_rect,
-                    egui::Label::new(
-                        egui::RichText::new(&texto)
-                            .font(fonte.clone())
-                            .color(egui::Color32::from_rgb(245, 245, 245)),
+                // À esquerda: o `put` centralizaria o título na caixa (casca.47).
+                let titulo = ui
+                    .scope_builder(
+                        egui::UiBuilder::new()
+                            .max_rect(texto_rect)
+                            .layout(egui::Layout::top_down(egui::Align::LEFT)),
+                        |ui| {
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(&texto)
+                                        .font(fonte.clone())
+                                        .line_height(Some(20.))
+                                        .color(egui::Color32::from_rgb(245, 245, 245)),
+                                )
+                                .wrap(),
+                            )
+                        },
                     )
-                    .wrap(),
-                );
+                    .inner;
                 ui.ctx().accesskit_node_builder(titulo.id, |n| {
                     n.set_role(egui::accesskit::Role::Heading);
                     n.set_level(2);
@@ -641,8 +652,8 @@ impl<T: TransporteDaemon> AppUi<T> {
                     ui.scope_builder(
                         egui::UiBuilder::new()
                             .max_rect(egui::Rect::from_min_size(
-                                caixa_rect.min + egui::vec2(39., 35.),
-                                egui::vec2(largura_texto, altura - 48.),
+                                caixa_rect.min + egui::vec2(15., 35.),
+                                egui::vec2(largura_corpo, altura - 48.),
                             ))
                             .layout(egui::Layout::top_down(egui::Align::LEFT)),
                         |ui| {
@@ -657,10 +668,22 @@ impl<T: TransporteDaemon> AppUi<T> {
                         },
                     );
                 }
-                let x_rect = egui::Rect::from_min_size(
-                    egui::pos2(caixa_rect.max.x - 12. - 26., caixa_rect.min.y + 10.),
-                    egui::vec2(26., 26.),
-                );
+                // Com texto, a régua põe o X num círculo sobre o canto da caixa (casca.47).
+                let x_rect = if toast.texto.is_some() {
+                    let centro = caixa_rect.right_top() + egui::vec2(-7., 7.);
+                    ui.painter().circle(
+                        centro,
+                        11.5,
+                        egui::Color32::from_rgb(15, 15, 15),
+                        egui::Stroke::new(1_f32, egui::Color32::from_rgb(30, 30, 30)),
+                    );
+                    egui::Rect::from_center_size(centro, egui::vec2(23., 23.))
+                } else {
+                    egui::Rect::from_min_size(
+                        egui::pos2(caixa_rect.max.x - 12. - 26., caixa_rect.min.y + 10.),
+                        egui::vec2(26., 26.),
+                    )
+                };
                 dispensar = ui
                     .put(x_rect, |ui: &mut egui::Ui| {
                         Icone::Limpar.botao(ui, "Dispensar")

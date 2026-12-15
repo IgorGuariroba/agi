@@ -68,8 +68,10 @@ const PASSO_ALTURA: f32 = 36.;
 const RODAPE_ALTURA: f32 = 28.;
 const RODAPE_BASE: f32 = 17.;
 const CARTAO_GAP: f32 = 12.;
+/// A régua rola 53 px ao abrir "Inserir manualmente" ou "Comando ACP local" (casca.52/53).
+const ROLAGEM_DO_FORMULARIO: f32 = 53.;
 /// Polegar da barra de rolagem do diálogo (cinza escuro, como na régua).
-const POLEGAO: Color32 = Color32::from_rgb(0x3f, 0x3f, 0x46);
+const POLEGAO: Color32 = Color32::from_gray(96);
 
 /// Fonte do Registro ACP: a rede em produção, JSON fixo nos testes.
 pub(super) trait FonteRegistro: Send + Sync + Debug {
@@ -420,6 +422,8 @@ pub(super) struct Explorar {
     registro: Arc<Mutex<Registro>>,
     /// Logos já baixados (SVG com `currentColor` pintado), por URL; preenchido em segundo plano.
     icones: Arc<Mutex<HashMap<String, Arc<[u8]>>>>,
+    /// Rolagem a aplicar no próximo quadro ("Buscar no Registro" mantém a do formulário).
+    rolar_para: Option<f32>,
     /// Altura do corpo entre os divisores do diálogo, medida a cada quadro (casca.46).
     altura_corpo: f32,
     /// Concluir instala o agente pendente e grava a instância quando a instalação termina.
@@ -452,6 +456,7 @@ impl Default for Explorar {
             fonte: Arc::new(Cdn),
             registro: Arc::new(Mutex::new(Registro::Nao)),
             icones: Arc::new(Mutex::new(HashMap::new())),
+            rolar_para: None,
             altura_corpo: 0.,
             concluindo: false,
             concluido: None,
@@ -939,6 +944,10 @@ impl Explorar {
         self.aberto = false;
         if let Some(id) = self.retorno.take() {
             ctx.memory_mut(|m| m.request_focus(id));
+            // O diálogo foi usado com o ponteiro: o foco devolvido não mostra anel.
+            if !ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+                super::foco_sem_anel(ctx, id);
+            }
         }
     }
 
@@ -1013,16 +1022,15 @@ impl Explorar {
                 self.cabecalho(ui, dialogo, &mut fechar);
                 self.passos(ui, dialogo);
                 // Separadores: abaixo da faixa de passos e acima do rodapé (60 px).
-                ui.painter().hline(
-                    dialogo.left() + MARGEM..=dialogo.right() - MARGEM,
-                    dialogo.top() + 144.,
-                    Stroke::new(1_f32, BORDA),
+                let entre = Rect::from_min_max(
+                    Pos2::new(dialogo.left() + 1., dialogo.top() + 144.),
+                    Pos2::new(dialogo.right() - 1., dialogo.bottom() - 60.),
                 );
-                ui.painter().hline(
-                    dialogo.left() + MARGEM..=dialogo.right() - MARGEM,
-                    dialogo.bottom() - 60.,
-                    Stroke::new(1_f32, BORDA),
-                );
+                let p = ui.painter();
+                p.rect_filled(entre, CornerRadius::ZERO, Color32::from_white_alpha(5));
+                let linha = Stroke::new(1_f32, Color32::from_white_alpha(12));
+                p.hline(entre.x_range(), entre.top(), linha);
+                p.hline(entre.x_range(), entre.bottom(), linha);
                 let corpo = Rect::from_min_max(
                     Pos2::new(dialogo.left() + MARGEM, dialogo.top() + 145.),
                     Pos2::new(dialogo.right(), dialogo.bottom() - 61.),
@@ -1105,10 +1113,10 @@ impl Explorar {
             Rect::from_min_size(Pos2::new(d.left() + MARGEM, d.top() + 88.), vec2(718., 44.));
         ui.painter().rect(
             faixa,
-            CornerRadius::same(8),
-            Color32::from_gray(10),
-            Stroke::new(1_f32, BORDA),
-            StrokeKind::Inside,
+            CornerRadius::same(12),
+            Color32::from_white_alpha(10),
+            Stroke::new(1_f32, Color32::from_white_alpha(13)),
+            StrokeKind::Outside,
         );
         // Com "Comando ACP local" o stepper tem dois passos; com "Inserir manualmente" o
         // terceiro se chama "Entrar" (régua).
@@ -1118,7 +1126,12 @@ impl Explorar {
             vec![
                 "Provedor",
                 "Identidade",
-                if self.novo.agente.is_some() || self.novo.pendente.is_some() || self.manual {
+                if self.novo.agente.is_some()
+                    || self.novo.pendente.is_some()
+                    || self.manual
+                    || (self.etapa == Etapa::Provedor
+                        && !matches!(self.selecao, Selecao::Provedor(_)))
+                {
                     "Entrar"
                 } else {
                     "Configuração"
@@ -1168,18 +1181,23 @@ impl Explorar {
                     StrokeKind::Inside,
                 );
             }
-            let centro = Pos2::new(r.left() + 19., r.center().y);
+            let centro = Pos2::new(r.left() + 20., r.center().y);
             // Concluído: círculo azul com check; ativo: círculo escuro com número azul;
             // pendente: círculo escuro com número cinza.
-            p.circle_filled(
-                centro,
-                9.,
-                if concluido {
-                    PRIMARIA
-                } else {
-                    Color32::from_gray(30)
-                },
-            );
+            let primaria = |alfa| {
+                Color32::from_rgba_unmultiplied(PRIMARIA.r(), PRIMARIA.g(), PRIMARIA.b(), alfa)
+            };
+            let (fundo, anel) = if concluido {
+                (PRIMARIA, PRIMARIA)
+            } else if ativo {
+                (primaria(26), primaria(77))
+            } else {
+                (Color32::from_white_alpha(13), Color32::from_white_alpha(26))
+            };
+            p.circle_filled(centro, 10., fundo);
+            if !concluido {
+                p.circle_stroke(centro, 10.5, Stroke::new(1_f32, anel));
+            }
             if concluido {
                 let traco = Stroke::new(1.5_f32, Color32::WHITE);
                 p.line_segment([centro + vec2(-4., 0.), centro + vec2(-1., 3.)], traco);
@@ -1189,12 +1207,12 @@ impl Explorar {
                     centro,
                     egui::Align2::CENTER_CENTER,
                     (i + 1).to_string(),
-                    fonte(10., false),
+                    fonte(12., false),
                     if ativo { PRIMARIA } else { FRACO },
                 );
             }
             p.text(
-                Pos2::new(r.left() + 36., r.center().y),
+                Pos2::new(r.left() + 38., r.center().y),
                 egui::Align2::LEFT_CENTER,
                 *nome,
                 fonte(14., false),
@@ -1220,6 +1238,8 @@ impl Explorar {
             ..egui::style::ScrollStyle::solid()
         };
         let visuais = ui.visuals_mut();
+        // Sem trilho, como na régua.
+        visuais.extreme_bg_color = Color32::TRANSPARENT;
         for w in [
             &mut visuais.widgets.inactive,
             &mut visuais.widgets.hovered,
@@ -1230,8 +1250,11 @@ impl Explorar {
             w.corner_radius = CornerRadius::same(3);
         }
         self.altura_corpo = ui.available_height();
-        egui::ScrollArea::vertical()
-            .id_salt("explorar_corpo")
+        let mut area = egui::ScrollArea::vertical();
+        if let Some(y) = self.rolar_para.take() {
+            area = area.vertical_scroll_offset(y);
+        }
+        area.id_salt("explorar_corpo")
             .auto_shrink([false, false])
             .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
             .show(ui, |ui| {
@@ -1287,13 +1310,12 @@ impl Explorar {
         divisor(ui, "Ou escolha no Registro ACP");
         // Os formulários (casca.52 e 53) trocam a barra e a lista do Registro pelo seu cabeçalho.
         if self.local {
-            ui.add_space(4.);
+            ui.add_space(6.5);
             self.formulario_local(ui);
             return;
         }
         if self.manual {
-            // A régua abre o formulário manual 21,5 px abaixo do local (mesmo rolamento).
-            ui.add_space(32.5);
+            ui.add_space(6.5);
             self.formulario_manual(ui);
             return;
         }
@@ -1311,21 +1333,25 @@ impl Explorar {
         resposta.widget_info(|| {
             egui::WidgetInfo::selected(egui::WidgetType::Button, true, ativo, nome)
         });
-        let cor_borda = if ativo { PRIMARIA } else { BORDA };
+        let cor_borda = if ativo {
+            PRIMARIA
+        } else {
+            Color32::from_white_alpha(13)
+        };
         // Selecionado: azul primário a ~12% de opacidade (casca.37).
         let fundo = if ativo {
             Color32::from_rgba_unmultiplied(PRIMARIA.r(), PRIMARIA.g(), PRIMARIA.b(), 31)
         } else if resposta.hovered() {
             BOTAO_HOVER
         } else {
-            BOTAO
+            Color32::from_white_alpha(8)
         };
         let p = ui.painter();
         p.rect(
             rect,
             CornerRadius::same(8),
             fundo,
-            Stroke::new(1_f32, cor_borda),
+            Stroke::new(if ativo { 2_f32 } else { 1. }, cor_borda),
             StrokeKind::Inside,
         );
         let icone = Rect::from_min_size(
@@ -1346,9 +1372,9 @@ impl Explorar {
         );
         if let Some(texto) = badge {
             // Selo âmbar à direita do cartão, com fundo translúcido da mesma cor (como na régua).
-            let largura = medir(ui, texto, fonte(10., false)).x + 12.;
+            let largura = medir(ui, texto, fonte(10., false)).x + 8.;
             let caixa_badge = Rect::from_min_size(
-                Pos2::new(rect.right() - 14. - largura, rect.center().y - 10.5),
+                Pos2::new(rect.right() - 12. - largura, rect.center().y - 8.),
                 vec2(largura, 16.),
             );
             let p = ui.painter();
@@ -1368,9 +1394,9 @@ impl Explorar {
                 .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, texto));
         }
         if ativo {
-            let c = Pos2::new(rect.right() - 14., rect.center().y);
+            let c = Pos2::new(rect.right() - 22., rect.center().y);
             let p = ui.painter();
-            p.circle_filled(c, 8., PRIMARIA);
+            p.circle_filled(c, 10., PRIMARIA);
             let branco = Stroke::new(1.5_f32, Color32::WHITE);
             p.line_segment([c + vec2(-3.5, 0.), c + vec2(-1., 2.8)], branco);
             p.line_segment([c + vec2(-1., 2.8), c + vec2(3.5, -2.8)], branco);
@@ -1389,7 +1415,6 @@ impl Explorar {
         let comando = "Comando ACP local";
         let largura_comando = medir(ui, comando, fonte(14., false)).x + 2. * 9. + 2.;
         ui.add_enabled_ui(!ocupando, |ui| {
-            // Como a régua: o clique centraliza o botão na rolagem (o formulário abre sob ele).
             // Botões de 28 px, centralizados na barra de 26 px (régua: y=560,5).
             let resposta = botao(
                 ui,
@@ -1404,7 +1429,7 @@ impl Explorar {
             );
             if resposta.clicked() {
                 self.entrar_formulario(false);
-                ui.scroll_to_rect(resposta.rect, Some(egui::Align::Center));
+                ui.scroll_with_delta(vec2(0., -ROLAGEM_DO_FORMULARIO));
             }
             let resposta = fantasma(
                 ui,
@@ -1416,7 +1441,7 @@ impl Explorar {
             );
             if resposta.clicked() {
                 self.entrar_formulario(true);
-                ui.scroll_to_rect(resposta.rect, Some(egui::Align::Center));
+                ui.scroll_with_delta(vec2(0., -ROLAGEM_DO_FORMULARIO));
             }
             // A caixa começa no x dos cartões e termina 8 px antes de "Inserir manualmente"
             // (casca.37): sem sobreposição.
@@ -1428,13 +1453,7 @@ impl Explorar {
                 r.left_top(),
                 vec2((inserir_esq - 8. - r.left()).max(120.), 26.),
             );
-            ui.painter().rect(
-                busca,
-                CornerRadius::same(8),
-                Color32::TRANSPARENT,
-                Stroke::new(1_f32, BORDA),
-                StrokeKind::Inside,
-            );
+            moldura(ui.painter(), busca.expand(1.));
             imagem(
                 ui,
                 Icone::Busca.fonte_publica(),
@@ -1456,7 +1475,8 @@ impl Explorar {
                         bottom: 0,
                     })
                     .vertical_align(egui::Align::Center)
-                    .hint_text("Buscar agentes…")
+                    .text_color(TEXTO)
+                    .hint_text(egui::RichText::new("Buscar agentes…").color(FRACO))
                     .font(fonte(14., false))
                     .desired_width(busca.width()),
             );
@@ -1632,6 +1652,7 @@ impl Explorar {
         self.local = false;
         self.erro = None;
         self.selecao = Selecao::Nenhuma;
+        self.rolar_para = Some(ROLAGEM_DO_FORMULARIO);
     }
 
     /// Seletor "Origem do ACP" (casca.52/53): menu com "Registro ACP" e "Comando local".
@@ -1642,14 +1663,33 @@ impl Explorar {
             "Registro ACP"
         };
         let mut escolha = atual;
-        ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
-            egui::ComboBox::from_id_salt("origem_acp")
-                .width(rect.width())
-                .selected_text(egui::RichText::new(atual).font(fonte(14., false)))
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut escolha, "Registro ACP", "Registro ACP");
-                    ui.selectable_value(&mut escolha, "Comando local", "Comando local");
-                });
+        let resposta = ui
+            .interact(rect, ui.id().with("origem_acp"), Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        resposta.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, true, "Origem do ACP")
+        });
+        moldura(ui.painter(), rect);
+        ui.painter().text(
+            Pos2::new(rect.left() + 10., rect.center().y),
+            egui::Align2::LEFT_CENTER,
+            atual,
+            fonte(14., false),
+            TEXTO,
+        );
+        imagem(
+            ui,
+            Icone::SetaBaixo.fonte_publica(),
+            Rect::from_center_size(
+                Pos2::new(rect.right() - 17., rect.center().y),
+                vec2(14., 14.),
+            ),
+            FRACO,
+        );
+        egui::Popup::menu(&resposta).width(rect.width()).show(|ui| {
+            for opcao in ["Registro ACP", "Comando local"] {
+                ui.selectable_value(&mut escolha, opcao, opcao);
+            }
         });
         if escolha == atual {
             return;
@@ -1681,7 +1721,7 @@ impl Explorar {
             fonte(12., false),
             FRACO,
         );
-        if fantasma(ui, r.right(), r.top(), 24., "Buscar no Registro", 14.).clicked() {
+        if buscar_no_registro(ui, r).clicked() {
             self.voltar_ao_registro();
         }
         titulo_no(
@@ -1721,8 +1761,7 @@ impl Explorar {
 
     /// "Comando ACP local" (casca.52): executável, argumentos e variáveis no lugar da lista.
     /// Os blocos ficam nas posições da régua, a partir do topo do formulário (`r`); cada linha de
-    /// argumento ou de variável empurra o bloco seguinte 32 px. O clique no botão da barra rola a
-    /// lista até ele (centralizado), como a régua; o limite de rolagem vem do próprio formulário.
+    /// argumento ou de variável empurra o bloco seguinte 32 px.
     fn formulario_local(&mut self, ui: &mut egui::Ui) {
         let argumentos = self.novo.argumentos.len();
         let variaveis = self.novo.variaveis.len();
@@ -1746,7 +1785,7 @@ impl Explorar {
             fonte(12., false),
             FRACO,
         );
-        if fantasma(ui, r.right(), r.top(), 24., "Buscar no Registro", 14.).clicked() {
+        if buscar_no_registro(ui, r).clicked() {
             self.voltar_ao_registro();
         }
         // Origem do ACP: rótulo à esquerda e seletor fixo à direita.
@@ -1792,12 +1831,7 @@ impl Explorar {
         }
         for (i, argumento) in self.novo.argumentos.iter_mut().enumerate() {
             let rect = Rect::from_min_size(em(16., 240. + linha_de(i)), vec2(686., RODAPE_ALTURA));
-            let mut caixa = ui.new_child(UiBuilder::new().max_rect(rect));
-            let resposta = caixa.add(
-                egui::TextEdit::singleline(argumento)
-                    .font(fonte(14., false))
-                    .desired_width(686.),
-            );
+            let resposta = caixa_de_texto(ui, rect, argumento, "");
             resposta.widget_info(|| {
                 egui::WidgetInfo::labeled(
                     egui::WidgetType::TextEdit,
@@ -1842,15 +1876,11 @@ impl Explorar {
         }
         for (i, par) in self.novo.variaveis.iter_mut().enumerate() {
             let y = 306. + deslocamento + linha_de(i);
-            let mut nome_caixa = ui.new_child(
-                UiBuilder::new()
-                    .max_rect(Rect::from_min_size(em(16., y), vec2(220., RODAPE_ALTURA))),
-            );
-            let nome = nome_caixa.add(
-                egui::TextEdit::singleline(&mut par[0])
-                    .hint_text("NOME")
-                    .font(fonte(14., false))
-                    .desired_width(220.),
+            let nome = caixa_de_texto(
+                ui,
+                Rect::from_min_size(em(16., y), vec2(220., RODAPE_ALTURA)),
+                &mut par[0],
+                "NOME",
             );
             nome.widget_info(|| {
                 egui::WidgetInfo::labeled(
@@ -1859,15 +1889,11 @@ impl Explorar {
                     format!("Nome da variável {}", i + 1),
                 )
             });
-            let mut valor_caixa = ui.new_child(
-                UiBuilder::new()
-                    .max_rect(Rect::from_min_size(em(244., y), vec2(458., RODAPE_ALTURA))),
-            );
-            let valor = valor_caixa.add(
-                egui::TextEdit::singleline(&mut par[1])
-                    .hint_text("valor")
-                    .font(fonte(14., false))
-                    .desired_width(458.),
+            let valor = caixa_de_texto(
+                ui,
+                Rect::from_min_size(em(244., y), vec2(458., RODAPE_ALTURA)),
+                &mut par[1],
+                "valor",
             );
             valor.widget_info(|| {
                 egui::WidgetInfo::labeled(
@@ -1991,7 +2017,7 @@ impl Explorar {
                 ui,
                 Rect::from_min_size(r.min + vec2(16., 36.), vec2(591., 18.)),
                 "Entre em omarchy-desk.",
-                fonte(14., false),
+                fonte(12., false),
                 FRACO,
             );
             if botao(
@@ -2167,6 +2193,7 @@ fn seletor_cor(ui: &mut egui::Ui, cor: &mut String) {
     // Rótulo e ajuda à esquerda; "+" de 28x28 à direita. As cores abrem num popup (casca.51).
     let botao = ui
         .horizontal(|ui| {
+            ui.add_space(16.);
             ui.vertical(|ui| {
                 ui.label(
                     egui::RichText::new("Cor de destaque")
@@ -2176,6 +2203,7 @@ fn seletor_cor(ui: &mut egui::Ui, cor: &mut String) {
                 texto_linha(ui, "Marcador opcional mostrado no seletor.");
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.add_space(16.);
                 botao_cor(ui, cor)
             })
             .inner
@@ -2217,13 +2245,9 @@ fn botao_cor(ui: &mut egui::Ui, cor: &str) -> egui::Response {
         egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Escolher cor de destaque")
     });
     let p = ui.painter();
-    p.rect(
-        rect,
-        CornerRadius::same(8),
-        Color32::TRANSPARENT,
-        Stroke::new(1_f32, BORDA),
-        StrokeKind::Inside,
-    );
+    if resposta.hovered() {
+        p.rect_filled(rect, CornerRadius::same(8), BOTAO_HOVER);
+    }
     if let Some((_, valor)) = CORES.iter().find(|(hex, _)| *hex == cor) {
         p.circle_filled(rect.center(), 7., *valor);
     } else {
@@ -2377,20 +2401,24 @@ fn botao_com_mais(ui: &mut egui::Ui, direita: f32, topo: f32, rotulo: &str) -> e
         topo,
         largura,
         RODAPE_ALTURA,
-        rotulo,
+        "",
         rotulo,
         tamanho,
         false,
     );
     let centro = resposta.rect.center();
+    ui.painter().text(
+        centro + vec2(10., 0.),
+        egui::Align2::CENTER_CENTER,
+        rotulo,
+        fonte(tamanho, false),
+        TEXTO,
+    );
     imagem(
         ui,
         Icone::Mais.fonte_publica(),
-        Rect::from_center_size(
-            Pos2::new(centro.x - texto / 2. - 12., centro.y),
-            vec2(16., 16.),
-        ),
-        TEXTO,
+        Rect::from_center_size(Pos2::new(centro.x - texto / 2., centro.y), vec2(14., 14.)),
+        FRACO,
     );
     resposta
 }
@@ -2421,6 +2449,29 @@ fn fantasma(
         rotulo,
         fonte(tamanho, false),
         cor,
+    );
+    resposta
+}
+
+/// "Buscar no Registro": fantasma de 24 px, 12 px e texto claro (régua).
+fn buscar_no_registro(ui: &mut egui::Ui, r: Rect) -> egui::Response {
+    let rotulo = "Buscar no Registro";
+    let largura = medir(ui, rotulo, fonte(12., false)).x + 16.;
+    let rect = Rect::from_min_size(Pos2::new(r.right() - largura, r.top()), vec2(largura, 24.));
+    let resposta = ui
+        .interact(rect, ui.id().with(("fantasma", rotulo)), Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    resposta.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, rotulo));
+    let p = ui.painter();
+    if resposta.hovered() {
+        p.rect_filled(rect, CornerRadius::same(8), BOTAO_HOVER);
+    }
+    p.text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        rotulo,
+        fonte(12., false),
+        TEXTO,
     );
     resposta
 }
@@ -2463,6 +2514,39 @@ fn linha_de(i: usize) -> f32 {
     32. * f32::from(u16::try_from(i).unwrap_or(u16::MAX))
 }
 
+/// Moldura dos campos e do seletor da régua: branco 3,5%, borda branca 11%, raio 8.
+fn moldura(pintor: &egui::Painter, rect: Rect) {
+    pintor.rect(
+        rect,
+        CornerRadius::same(8),
+        Color32::from_white_alpha(9),
+        Stroke::new(1_f32, Color32::from_white_alpha(28)),
+        StrokeKind::Inside,
+    );
+}
+
+/// Campo de texto da régua: moldura em `rect` e o texto a 9 px da borda interna.
+fn caixa_de_texto(ui: &mut egui::Ui, rect: Rect, valor: &mut String, dica: &str) -> egui::Response {
+    moldura(ui.painter(), rect);
+    let dentro = rect.shrink(1.);
+    // Filho com o retângulo da caixa: `ui.put` mexe no cursor e empurra os campos seguintes.
+    let mut caixa = ui.new_child(
+        UiBuilder::new()
+            .id_salt(("caixa_de_texto", dentro.min.x.to_bits(), dica))
+            .max_rect(dentro),
+    );
+    caixa.add_sized(
+        dentro.size(),
+        egui::TextEdit::singleline(valor)
+            .frame(false)
+            .margin(egui::Margin::symmetric(9, 0))
+            .vertical_align(egui::Align::Center)
+            .text_color(TEXTO)
+            .hint_text(egui::RichText::new(dica).color(FRACO))
+            .font(fonte(14., false)),
+    )
+}
+
 /// Campo do passo de configuração: rótulo e ajuda à esquerda (x=377), caixa de 222 px à direita
 /// (x=840). A ajuda quebra em 430 px; cada linha a mais acrescenta 18 px ao bloco, como na régua.
 /// Um bloco de uma linha ocupa 70 px de passo (a caixa fica 6 px abaixo do rótulo).
@@ -2503,15 +2587,11 @@ fn campo_em(
     let resposta_ajuda = ui.interact(ajuda_rect, ui.id().with(("ajuda", rotulo)), Sense::hover());
     resposta_ajuda.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, ajuda));
     ui.painter().galley(ajuda_rect.min, galeria, FRACO);
-    // Filho com o retângulo da caixa: `ui.put` mexe no cursor e empurra os campos seguintes.
-    let mut caixa = ui.new_child(UiBuilder::new().max_rect(Rect::from_min_size(
-        origem + vec2(479., 6.),
-        vec2(222., 26.),
-    )));
-    let resposta = caixa.add(
-        egui::TextEdit::singleline(valor)
-            .hint_text(dica)
-            .font(fonte(14., false)),
+    let resposta = caixa_de_texto(
+        ui,
+        Rect::from_min_size(origem + vec2(478., 5.), vec2(224., 28.)),
+        valor,
+        dica,
     );
     resposta.widget_info(|| {
         egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, format!("Campo: {rotulo}"))

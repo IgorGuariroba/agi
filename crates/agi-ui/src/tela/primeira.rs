@@ -643,12 +643,17 @@ fn foco_do_clique(ui: &egui::Ui, resposta: &egui::Response) -> bool {
     let chave = egui::Id::new("primeira_foco_do_clique");
     if resposta.clicked() {
         resposta.request_focus();
-        ui.data_mut(|d| d.insert_temp(chave, resposta.id));
+        foco_sem_anel(ui.ctx(), resposta.id);
     }
     if ui.input(|i| i.key_pressed(egui::Key::Tab)) {
         ui.data_mut(|d| d.remove::<egui::Id>(chave));
     }
     resposta.has_focus() && ui.data(|d| d.get_temp::<egui::Id>(chave)) != Some(resposta.id)
+}
+
+/// Marca `id` como focado pelo ponteiro: sem anel até o próximo Tab.
+fn foco_sem_anel(ctx: &egui::Context, id: egui::Id) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new("primeira_foco_do_clique"), id));
 }
 
 /// Na régua, Esc não muda o foco; o egui o solta. Devolve o foco ao último controle.

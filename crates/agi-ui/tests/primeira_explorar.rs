@@ -542,6 +542,7 @@ fn comando_acp_local_exige_executavel_e_grava_argumentos_e_variaveis() {
     h.get_by_label("Adicionar variável").click();
     h.run();
     h.run();
+    rolar_ate_o_fim(&mut h);
     preencher_nome(&mut h, "Nome da variável 1", "API_KEY");
     preencher_nome(&mut h, "Valor da variável 1", "segredo");
     h.get_by_label("Próximo").click();
