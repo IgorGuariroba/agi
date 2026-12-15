@@ -19,7 +19,8 @@
           "passos": { "$ref": "#/$defs/lista", "minItems": 1 },
           "esperado": { "$ref": "#/$defs/texto" },
           "cliques": { "type": "array", "items": { "$ref": "#/$defs/par" } },
-          "controles": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/par" } }
+          "controles": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/par" } },
+          "agi_registro": { "enum": ["nova-stakpak"] }
         }
       },
       "estados": { "$ref": "#/$defs/lista", "minItems": 1 },

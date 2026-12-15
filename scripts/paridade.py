@@ -100,8 +100,8 @@ def processo(comando, raiz, log):
                 pass
 
 
-def aguardar(condicao, descricao, proc=None):
-    limite = time.monotonic() + 30
+def aguardar(condicao, descricao, proc=None, segundos=30):
+    limite = time.monotonic() + segundos
     while time.monotonic() < limite:
         if proc and proc.poll() is not None:
             raise RuntimeError(f"{descricao}: processo terminou com {proc.returncode}")
@@ -160,21 +160,36 @@ class Pagina:
             raise RuntimeError(dados["exceptionDetails"]["text"])
         return dados["result"].get("value")
 
-    def clicar(self, seletor):
-        """`seletor` é CSS; com o prefixo `texto=`, o botão cujo texto visível é exatamente esse."""
+    @staticmethod
+    def consulta(seletor):
+        """Nós candidatos: CSS; com `texto=`, o botão ou a opção (`role="radio"`, como os
+        Provedores do passo 1) cujo texto visível é exatamente esse."""
         if seletor.startswith("texto="):
-            consulta = (f"[...document.querySelectorAll('button')].filter(b => "
-                        f"b.innerText.trim() === {json.dumps(seletor[6:])})")
-        else:
-            consulta = f"document.querySelectorAll({json.dumps(seletor)})"
+            return (f"[...document.querySelectorAll('button, [role=radio]')].filter(b => "
+                    f"b.innerText.trim() === {json.dumps(seletor[6:])})")
+        return f"document.querySelectorAll({json.dumps(seletor)})"
+
+    def clicar(self, seletor):
         ponto = aguardar(lambda: self.avaliar(f"""(() => {{
-            const alvos = {consulta};
+            const alvos = {self.consulta(seletor)};
             if (alvos.length !== 1) return null;
+            // Rola até o controle (a lista do Registro é longa): sem isso, o clique cai fora da
+            // janela e fecha o diálogo.
+            alvos[0].scrollIntoView({{block: 'center'}});
             const r = alvos[0].getBoundingClientRect();
             return r.width && r.height && {{x:r.x+r.width/2, y:r.y+r.height/2}};
         }})()"""), f"controle único e visível: {seletor}")
         for tipo in ["mousePressed", "mouseReleased"]:
             self.cdp("Input.dispatchMouseEvent", type=tipo, button="left", clickCount=1, **ponto)
+        self.estabilizar()
+
+    def esperar(self, seletor):
+        """Espera um controle único e visível aparecer, sem clicar (fluxo que instala em segundo
+        plano, como o Agente do Registro: npm leva ~46 s). Use `espera=<seletor>` no roteiro."""
+        aguardar(lambda: self.avaliar(f"""(() => {{
+            const alvos = {self.consulta(seletor)};
+            return alvos.length === 1 && alvos[0].getBoundingClientRect().width > 0;
+        }})()"""), f"controle único e visível: {seletor}", segundos=240)
         self.estabilizar()
 
     def estabilizar(self):
@@ -248,7 +263,10 @@ def capturar_web(destino, largura, altura, tema, cliques):
             pagina.estabilizar()
             pagina.avaliar("window.open = () => null")
             for seletor in cliques:
-                pagina.clicar(seletor)
+                if seletor.startswith("espera="):
+                    pagina.esperar(seletor[len("espera="):])
+                else:
+                    pagina.clicar(seletor)
                 # Cada clique pode carregar o passo seguinte em etapas: o próximo espera.
                 aquietar(pagina)
             if pagina.avaliar("[innerWidth,innerHeight,devicePixelRatio]") != [largura, altura, 1]:
@@ -357,14 +375,19 @@ def medir(destino, medida, roteiro):
         return [f"tema requer medição manual: {tema}"]
     _, cliques, controles = etapa(medida, roteiro)
     capturar_web(destino, largura, altura, tema, [c["regua"] for c in cliques])
+    # `agi_registro` troca o Registro ACP por um fixo, sem rede (casca.50–51).
+    opcoes = [f"--registro={roteiro['agi_registro']}"] if "agi_registro" in roteiro else []
     comando = ["cargo", "run", "--quiet", "--locked", "-p", "agi-ui", "--example", "paridade",
-               "--", destino, str(largura), str(altura), tema, *(c["agi"] for c in cliques)]
+               "--", destino, str(largura), str(altura), tema, *opcoes,
+               *(c["agi"] for c in cliques)]
     resultado = subprocess.run(comando, env=dict(os.environ, TMPDIR=str(BASE)), timeout=600)
     if resultado.returncode == 3:
         return [f"tema ausente no AGI: {tema}"]
     resultado.check_returncode()
     dom = json.loads((destino / "dom.json").read_text())
-    agi = json.loads((destino / "agi.json").read_text())
+    # `TextRun` é o texto interno de um Label do egui: o mesmo nome aparece duas vezes.
+    agi = [no for no in json.loads((destino / "agi.json").read_text())
+           if no["papel"] != "TextRun"]
     pontos = [amostra if isinstance(amostra, list) else relativa(amostra, dom, agi)
               for amostra in medida.get("amostras", [])]
     erros = compor(destino, (largura, altura), pontos)
