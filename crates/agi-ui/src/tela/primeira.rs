@@ -51,7 +51,7 @@ const FALHA_AO_ABRIR: &str =
     "Não foi possível abrir a página de login. Copie o link e abra no seu navegador.";
 const DESABILITADO: f32 = 0.64;
 /// Opacidade dos ícones da linha recolhida: pico #999999 sobre o fundo, como a régua.
-const ICONE_RECOLHIDO: f32 = 0.57;
+const ICONE_RECOLHIDO: f32 = 0.60;
 
 const LARGURA: f32 = 720.;
 const MARGEM: f32 = 24.;
