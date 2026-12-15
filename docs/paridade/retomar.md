@@ -33,7 +33,8 @@ Cada rodada de juiz ou de subagente custa caro. Nenhuma etapa passa adiante sem 
 8. **Testes focados.** O implementador itera com `cargo test -p agi-ui --test <arquivo da fatia>`; a suíte inteira e o `verificar_rapido.sh` só no fim.
 9. **Temporários em disco.** `verificar_rapido.sh` e `verificar_ci.sh` usam `TMPDIR=~/.cache/agi-testes` (ou `AGI_TMPDIR`); subagentes, fora do sandbox, rodam `cargo test` com o mesmo `TMPDIR` (dentro do sandbox essa pasta é somente leitura: lá use o `TMPDIR` padrão). O `/tmp` é tmpfs com cota e travou a sessão em 2026-12-15.
 10. **Olho no lado a lado.** O `comparar` só mede posição e tamanho. Antes de entregar, o implementador abre cada `lado-a-lado.png` da fatia e corrige cor, ícones, estados selecionados, barras de rolagem e textos; a entrega lista o que ficou diferente e por quê. O juiz recebe as decisões do usuário que dispensam divergências (ex.: aviso de telemetria omitido, `casca.11`).
-11. **Tempo medido.** Cada rodada (implementação, juiz) entra em `docs/paridade/metricas.md` com início, fim, ids e resultado. Meta: juiz uma vez por item, rodada de juiz abaixo de 10 min.
+11. **Escada de modelos (decisão do usuário, 2026-12-15).** Uma tentativa é uma rodada de implementação de um item que termina sem passar no portão ou no juiz. O item tem 3 tentativas no modelo pequeno (Haiku); depois, 3 no médio (Sonnet); depois, 3 no grande (Opus). Se as 9 falharem, o orquestrador para e escala ao usuário com o item, as divergências que restam e o que já foi tentado. O contador de cada item fica em `metricas.md`.
+12. **Tempo medido.** Cada rodada (implementação, juiz) entra em `docs/paridade/metricas.md` com início, fim, ids e resultado. Meta: juiz uma vez por item, rodada de juiz abaixo de 10 min.
 
 ## Regras
 

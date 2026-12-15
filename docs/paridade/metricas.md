@@ -22,3 +22,10 @@ Tempo por rodada, para medir se os portões de `retomar.md` aceleram o ciclo. Ho
 Antes dos portões: 2 rodadas de juiz e 0 itens aprovados em ~1h20 de fatia.
 
 Lição de 17:30: o juiz caiu de ~17 para ~5 min, mas o `comparar` só mede posição e tamanho dos controles. Cor, ícones, estado selecionado, barra de rolagem e passos do stepper passam por ele e só o juiz vê. Portão novo: o implementador abre cada `lado-a-lado.png` da fatia e lista as diferenças visuais antes de entregar.
+
+## Escada de modelos
+
+| Itens | Haiku | Sonnet | Opus | Situação |
+| --- | --- | --- | --- | --- |
+| casca.37–39 | 3+ (esgotado) | 1 em andamento | — | subiu ao Sonnet em 2026-12-15 |
+| casca.46–53 | 3 (esgotado) | 1 em andamento | — | subiu ao Sonnet em 2026-12-15 |
