@@ -17,15 +17,22 @@ const FRACO: Color32 = Color32::from_rgb(0xa1, 0xa1, 0xa1);
 const APAGADO: Color32 = Color32::from_rgb(0x60, 0x60, 0x60);
 const LINHA: Color32 = Color32::from_rgb(0x14, 0x14, 0x14);
 const BOTAO: Color32 = Color32::from_rgb(0x09, 0x09, 0x09);
-const BORDA: Color32 = Color32::from_rgb(0x1c, 0x1c, 0x1c);
+const BOTAO_HOVER: Color32 = Color32::from_rgb(0x12, 0x12, 0x12);
+/// Borda dos botões secundários: lados e base, e a linha de cima mais clara.
+const BORDA: Color32 = Color32::from_rgb(0x24, 0x24, 0x24);
+const BORDA_TOPO: Color32 = Color32::from_rgb(0x31, 0x31, 0x31);
 const PRIMARIA: Color32 = Color32::from_rgb(0x34, 0x6b, 0xf1);
-/// Fundo do botão "Cancelar" do cartão em andamento (branco a 7%).
-const CANCELAR: Color32 = Color32::from_rgb(0x12, 0x12, 0x12);
+/// Primária a 90% no hover, brilho interno de cima e sombra de baixo do botão primário.
+const PRIMARIA_HOVER: Color32 = Color32::from_rgb(0x2f, 0x60, 0xd9);
+const BRILHO: Color32 = Color32::from_rgb(0x54, 0x83, 0xf3);
+const SOMBRA: Color32 = Color32::from_rgb(0x08, 0x13, 0x2a);
 /// Passo concluído: check e segmento da barra de progresso.
 const CONCLUIDO: Color32 = Color32::from_rgb(0x00, 0xd4, 0x92);
 const SEGMENTO_FEITO: Color32 = Color32::from_rgb(0x00, 0xbc, 0x7d);
 /// Opacidade dos botões desabilitados na régua.
 const DESABILITADO: f32 = 0.64;
+/// Opacidade dos ícones da linha recolhida: pico #999999 sobre o fundo, como a régua.
+const ICONE_RECOLHIDO: f32 = 0.57;
 
 const LARGURA: f32 = 720.;
 const MARGEM: f32 = 24.;
@@ -63,6 +70,8 @@ pub(super) struct PrimeiraTela {
     /// Versão de cada Agente principal, lida do executável instalado.
     versoes: Arc<Mutex<[Option<String>; 3]>>,
     versoes_lidas: bool,
+    /// "Configurar todos": os outros Agentes esperam a vez ("Instalado · a seguir").
+    fila: bool,
 }
 
 struct Agente {
@@ -184,17 +193,35 @@ fn medir(ui: &egui::Ui, texto: &str, fonte: FontId) -> Vec2 {
     ui.fonts_mut(|f| f.layout_no_wrap(texto.to_owned(), fonte, TEXTO).size())
 }
 
-/// Texto com nó de acessibilidade, com a caixa de linha centrada em `centro_y`.
+/// Caixa de linha da régua para cada tamanho de fonte (`line-height` do CSS).
+fn caixa(tamanho: f32) -> f32 {
+    if tamanho <= 12. {
+        19.5
+    } else {
+        tamanho * 10. / 7.
+    }
+}
+
+/// Texto com nó de acessibilidade, com a caixa de linha da régua centrada em `centro_y`.
 fn texto(ui: &mut egui::Ui, x: f32, centro_y: f32, conteudo: &str, fonte: FontId, cor: Color32) {
-    let tamanho = medir(ui, conteudo, fonte.clone());
-    let rect = Rect::from_min_size(Pos2::new(x, centro_y - tamanho.y / 2.), tamanho);
-    ui.put(
-        rect,
-        egui::Label::new(egui::RichText::new(conteudo).font(fonte).color(cor)).selectable(false),
+    let altura = caixa(fonte.size);
+    texto_linha(ui, x, centro_y, conteudo, fonte, cor, altura);
+}
+
+/// Texto alinhado à esquerda numa caixa fixa, com nó de acessibilidade do tamanho da caixa.
+fn texto_caixa(ui: &mut egui::Ui, rect: Rect, conteudo: &str, fonte: FontId, cor: Color32) {
+    let resposta = ui.interact(rect, ui.id().with(("texto", conteudo)), Sense::hover());
+    resposta.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, conteudo));
+    ui.painter().text(
+        rect.left_center(),
+        egui::Align2::LEFT_CENTER,
+        conteudo,
+        fonte,
+        cor,
     );
 }
 
-/// Texto com a caixa de linha da régua (`altura`), centrado verticalmente em `centro_y`.
+/// Texto com a caixa de linha `altura`, centrado verticalmente em `centro_y`.
 fn texto_linha(
     ui: &mut egui::Ui,
     x: f32,
@@ -203,16 +230,17 @@ fn texto_linha(
     fonte: FontId,
     cor: Color32,
     altura: f32,
-) -> f32 {
+) -> egui::Response {
     let largura = medir(ui, conteudo, fonte.clone()).x;
     ui.put(
         Rect::from_center_size(Pos2::new(x + largura / 2., centro_y), vec2(largura, altura)),
         egui::Label::new(egui::RichText::new(conteudo).font(fonte).color(cor)).selectable(false),
-    );
-    largura
+    )
 }
 
 /// Botão da régua: altura fixa, padding horizontal e raio de 8 px, alinhado à direita em `direita`.
+/// Desenhado à mão para ter hover, borda de duas cores, brilho e sombra do primário e o anel
+/// de foco da régua; num `Ui` desabilitado, o pintor o deixa a 64% de opacidade e sem interação.
 #[expect(clippy::too_many_arguments, reason = "Cada medida vem da régua.")]
 fn botao(
     ui: &mut egui::Ui,
@@ -227,38 +255,71 @@ fn botao(
 ) -> egui::Response {
     let largura = medir(ui, rotulo, fonte(tamanho, false)).x + 2. * padding + 2.;
     let rect = Rect::from_min_size(Pos2::new(direita - largura, topo), vec2(largura, altura));
-    let (fundo, cor) = if primario {
-        (PRIMARIA, Color32::WHITE)
-    } else if rotulo == "Cancelar" {
-        (CANCELAR, TEXTO)
+    let ativo = ui.is_enabled();
+    let resposta = ui
+        .interact(rect, ui.id().with(("botao", nome)), Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    resposta.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, ativo, nome));
+    // Num `Ui` desabilitado o próprio pintor esmaece tudo a `disabled_alpha` (64%).
+    let cor = |c: Color32| c;
+    let pintor = ui.painter();
+    let raio = CornerRadius::same(8);
+    let cima = (rect.left() + 8.)..=(rect.right() - 8.);
+    if primario {
+        let fundo = if resposta.hovered() {
+            PRIMARIA_HOVER
+        } else {
+            PRIMARIA
+        };
+        pintor.hline(
+            cima.clone(),
+            rect.bottom() + 0.5,
+            Stroke::new(1_f32, cor(SOMBRA)),
+        );
+        pintor.rect_filled(rect, raio, cor(fundo));
+        pintor.hline(cima, rect.top() + 1.5, Stroke::new(1_f32, cor(BRILHO)));
     } else {
-        (BOTAO, TEXTO)
-    };
-    let resposta = ui.put(
-        rect,
-        egui::Button::new(
-            egui::RichText::new(rotulo)
-                .font(fonte(tamanho, false))
-                .color(cor),
-        )
-        .fill(fundo)
-        .stroke(Stroke::new(1_f32, if primario { PRIMARIA } else { BORDA }))
-        .corner_radius(8),
+        let fundo = if resposta.hovered() {
+            BOTAO_HOVER
+        } else {
+            BOTAO
+        };
+        pintor.rect_filled(rect, raio, cor(fundo));
+        pintor.rect_stroke(
+            rect,
+            raio,
+            Stroke::new(1_f32, cor(BORDA)),
+            egui::StrokeKind::Inside,
+        );
+        pintor.hline(cima, rect.top() + 0.5, Stroke::new(1_f32, cor(BORDA_TOPO)));
+    }
+    pintor.text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        rotulo,
+        fonte(tamanho, false),
+        cor(if primario { Color32::WHITE } else { TEXTO }),
     );
-    super::visual::rotulo(&resposta, nome);
     if resposta.has_focus() {
-        anel(ui, rect, 3., 8.);
+        anel(ui, rect, 8.);
     }
     resposta
 }
 
-/// Anel de foco interno na cor primária.
-fn anel(ui: &egui::Ui, rect: Rect, espessura: f32, raio: f32) {
-    ui.painter().rect_stroke(
-        rect.shrink(espessura / 2.),
-        CornerRadius::from(raio),
-        Stroke::new(espessura, PRIMARIA.gamma_multiply(0.5)),
-        egui::StrokeKind::Middle,
+/// Anel de foco da régua: 1 px na cor do fundo e 2 px na cor primária, dentro da borda.
+fn anel(ui: &egui::Ui, rect: Rect, raio: f32) {
+    let pintor = ui.painter();
+    pintor.rect_stroke(
+        rect.shrink(1.),
+        CornerRadius::from(raio - 1.),
+        Stroke::new(1_f32, FUNDO),
+        egui::StrokeKind::Inside,
+    );
+    pintor.rect_stroke(
+        rect.shrink(2.),
+        CornerRadius::from(raio - 2.),
+        Stroke::new(2_f32, PRIMARIA),
+        egui::StrokeKind::Inside,
     );
 }
 
@@ -295,6 +356,10 @@ impl PrimeiraTela {
                 estilo.visuals.selection.stroke = Stroke::NONE;
                 estilo.visuals.disabled_alpha = DESABILITADO;
                 acao = self.conteudo(ui);
+                ui.ctx().accesskit_node_builder(ui.id(), |n| {
+                    n.set_role(egui::accesskit::Role::Main);
+                    n.set_label("Boas-vindas");
+                });
             });
         acao
     }
@@ -306,7 +371,11 @@ impl PrimeiraTela {
         let direita = x + largura;
         let topo = janela.top() + TOPO;
 
-        let topo = cabecalho(ui, x, direita, topo);
+        let (topo, todos) = cabecalho(ui, x, direita, topo, !self.fila);
+        if todos {
+            self.fila = true;
+            self.configurando = Some(0);
+        }
         let inicio = topo + 89.;
         let fim_agentes = self.agentes(ui, x, direita, inicio);
         let lista = x + LISTA;
@@ -364,7 +433,7 @@ impl PrimeiraTela {
                         Pos2::new(rect.left() + 44. + largura + deslocamento, rect.top() + 13.),
                         Vec2::splat(14.),
                     ),
-                    Color32::WHITE.gamma_multiply(0.6),
+                    Color32::WHITE.gamma_multiply(ICONE_RECOLHIDO),
                 );
             }
             imagem(
@@ -374,7 +443,7 @@ impl PrimeiraTela {
                     Pos2::new(rect.left() + 44. + largura + 132., rect.top() + 13.),
                     Vec2::splat(14.),
                 ),
-                Color32::WHITE.gamma_multiply(0.6),
+                Color32::WHITE.gamma_multiply(ICONE_RECOLHIDO),
             );
         }
         let seta = if self.expandido {
@@ -392,7 +461,12 @@ impl PrimeiraTela {
             FRACO,
         );
         if resposta.has_focus() {
-            anel(ui, rect, 2., 6.);
+            ui.painter().rect_stroke(
+                rect,
+                CornerRadius::same(6),
+                Stroke::new(2_f32, PRIMARIA),
+                egui::StrokeKind::Inside,
+            );
         }
     }
 
@@ -401,7 +475,20 @@ impl PrimeiraTela {
     fn agentes(&mut self, ui: &mut egui::Ui, x: f32, direita: f32, inicio: f32) -> f32 {
         ui.painter()
             .hline(x..=direita, inicio - 16.5, Stroke::new(1_f32, LINHA));
-        texto(ui, x, inicio + 20., "Agentes", fonte(14., false), FRACO);
+        let titulo = texto_linha(
+            ui,
+            x,
+            inicio + 20.,
+            "Agentes",
+            fonte(14., false),
+            FRACO,
+            40.,
+        );
+        ui.ctx().accesskit_node_builder(titulo.id, |n| {
+            n.set_role(egui::accesskit::Role::Heading);
+            n.set_level(2);
+            n.set_label("Agentes");
+        });
         let lista = x + LISTA;
         let mut linha = inicio;
         for (i, agente) in principais().into_iter().enumerate() {
@@ -412,41 +499,37 @@ impl PrimeiraTela {
                 Rect::from_min_size(Pos2::new(lista + 1., linha + 14.75), Vec2::splat(18.)),
                 Color32::WHITE,
             );
-            texto(
+            // Como o flex da régua, o nome ocupa a linha até 12 px antes do botão.
+            let na_fila = !em_andamento && self.fila && self.configurando.is_some();
+            let botao_largura = match (em_andamento, na_fila) {
+                (true, _) => medir(ui, "Cancelar", fonte(12., false)).x + 16. + 12.,
+                (false, true) => 0.,
+                (false, false) => medir(ui, "Configurar", fonte(12., false)).x + 16. + 12.,
+            };
+            texto_caixa(
                 ui,
-                lista + 32.,
-                linha + 14.,
+                Rect::from_min_max(
+                    Pos2::new(lista + 32., linha + 4.),
+                    Pos2::new(direita - botao_largura, linha + 24.),
+                ),
                 agente.nome,
                 fonte(14., false),
                 TEXTO,
             );
-            if em_andamento {
-                progresso(ui, lista + 32., linha + 33.75);
-                let nome = format!("Cancelar configuração: {}", agente.nome);
-                let cancelar = botao(
-                    ui,
-                    direita,
-                    linha + 12.25,
-                    24.,
-                    7.,
-                    "Cancelar",
-                    &nome,
-                    12.,
-                    false,
-                );
-                if cancelar.clicked() {
-                    self.configurando = None;
-                }
-                let versao = self.versoes.lock().map_or(None, |v| v[i].clone());
-                passos(
+            if na_fila {
+                texto(
                     ui,
                     lista + 32.,
-                    direita,
-                    linha + PASSOS,
-                    &agente,
-                    versao.as_deref(),
+                    linha + 33.75,
+                    "Instalado · a seguir",
+                    fonte(12., false),
+                    FRACO,
                 );
-                linha += LINHA_AGENTE + LISTA_PASSOS + DEPOIS_PASSOS;
+                linha += LINHA_AGENTE;
+                continue;
+            }
+            if em_andamento {
+                linha = self.em_andamento(ui, lista, direita, linha, i, &agente);
                 continue;
             }
             texto(
@@ -476,26 +559,72 @@ impl PrimeiraTela {
         }
         linha
     }
+
+    /// Cartão em andamento: progresso, "Cancelar" e a lista de passos. Devolve a próxima linha.
+    fn em_andamento(
+        &mut self,
+        ui: &mut egui::Ui,
+        lista: f32,
+        direita: f32,
+        linha: f32,
+        i: usize,
+        agente: &Agente,
+    ) -> f32 {
+        progresso(ui, lista + 32., linha + 33.75);
+        let nome = format!("Cancelar configuração: {}", agente.nome);
+        let cancelar = botao(
+            ui,
+            direita,
+            linha + 12.25,
+            24.,
+            7.,
+            "Cancelar",
+            &nome,
+            12.,
+            false,
+        );
+        if cancelar.clicked() {
+            self.configurando = None;
+            self.fila = false;
+        }
+        let versao = self.versoes.lock().map_or(None, |v| v[i].clone());
+        passos(
+            ui,
+            lista + 32.,
+            direita,
+            linha + PASSOS,
+            agente,
+            versao.as_deref(),
+        );
+        linha + LINHA_AGENTE + LISTA_PASSOS + DEPOIS_PASSOS
+    }
 }
 
-/// Título em duas cores e "Configurar todos". Devolve o topo deslocado pelas linhas extras.
-fn cabecalho(ui: &mut egui::Ui, x: f32, direita: f32, topo: f32) -> f32 {
+/// Título em duas cores e "Configurar todos". Devolve o topo deslocado pelas linhas extras e
+/// se "Configurar todos" foi clicado.
+fn cabecalho(ui: &mut egui::Ui, x: f32, direita: f32, topo: f32, todos_ativo: bool) -> (f32, bool) {
     // Título em duas cores e "Configurar todos". O título quebra em linhas de 32 px
     // quando não cabe ao lado do botão, como o flex da régua.
-    let todos = botao(
-        ui,
-        direita,
-        topo + 2.,
-        28.,
-        9.,
-        "Configurar todos",
-        "Configurar todos",
-        14.,
-        false,
-    );
+    let todos = ui
+        .add_enabled_ui(todos_ativo, |ui| {
+            botao(
+                ui,
+                direita,
+                topo + 2.,
+                28.,
+                9.,
+                "Configurar todos",
+                "Configurar todos",
+                14.,
+                false,
+            )
+        })
+        .inner;
     let mut job = egui::text::LayoutJob::default();
     let formato = |cor| egui::TextFormat {
         line_height: Some(32.),
+        // Tracking apertado do título da régua (-0,025em).
+        extra_letter_spacing: -0.6,
         ..egui::TextFormat::simple(fonte(24., true), cor)
     };
     job.append(TITULO, 0., formato(TEXTO));
@@ -512,7 +641,7 @@ fn cabecalho(ui: &mut egui::Ui, x: f32, direita: f32, topo: f32) -> f32 {
         n.set_level(1);
         n.set_label(format!("{TITULO}{SUBTITULO}"));
     });
-    topo + altura - 32.
+    (topo + altura - 32., todos.clicked())
 }
 
 /// Linha de baixo da seção e a faixa com "Iniciar sem Agente" e "Iniciar".
@@ -530,24 +659,15 @@ fn faixa(ui: &mut egui::Ui, x: f32, direita: f32, fim: f32) -> Option<Acao> {
         fonte(14., false),
         APAGADO,
     );
-    let iniciar_largura = medir(ui, "Iniciar", fonte(14., false)).x + 24.;
-    let iniciar = Rect::from_min_size(
-        Pos2::new(direita - iniciar_largura, faixa),
-        vec2(iniciar_largura, 32.),
-    );
-    ui.add_enabled_ui(false, |ui| {
-        ui.put(
-            iniciar,
-            egui::Button::new(
-                egui::RichText::new("Iniciar")
-                    .font(fonte(14., false))
-                    .color(Color32::WHITE),
+    // Desabilitado: o botão inteiro a 64% de opacidade, texto incluído.
+    let iniciar = ui
+        .add_enabled_ui(false, |ui| {
+            botao(
+                ui, direita, faixa, 32., 11., "Iniciar", "Iniciar", 14., true,
             )
-            .fill(PRIMARIA)
-            .stroke(Stroke::new(1_f32, PRIMARIA))
-            .corner_radius(8),
-        );
-    });
+        })
+        .inner
+        .rect;
     let sem = "Iniciar sem Agente";
     let tamanho = medir(ui, sem, fonte(16., false));
     let sem_rect = Rect::from_min_size(
@@ -635,7 +755,9 @@ fn grade(ui: &mut egui::Ui, lista: f32, direita: f32, topo: f32) -> f32 {
 /// "Passo 2 de 2" e a barra de progresso de dois segmentos, centrados em `centro_y`.
 fn progresso(ui: &mut egui::Ui, x: f32, centro_y: f32) {
     let rotulo = "Passo 2 de 2";
-    let largura = texto_linha(ui, x, centro_y, rotulo, fonte(12., false), FRACO, 19.5);
+    let largura = texto_linha(ui, x, centro_y, rotulo, fonte(12., false), FRACO, 19.5)
+        .rect
+        .width();
     let inicio = x + largura + 12.;
     for (i, cor) in [SEGMENTO_FEITO, TEXTO].into_iter().enumerate() {
         #[expect(clippy::cast_precision_loss, reason = "Dois segmentos.")]
@@ -734,21 +856,25 @@ fn passos(
     );
     let outras = "Outras formas de entrar";
     let tamanho = medir(ui, outras, fonte(14., false));
+    // Link sem moldura: a caixa é a linha de 20 px do texto.
+    let rect = Rect::from_min_size(
+        Pos2::new(abrir.rect.right() + 12., acoes + 2.),
+        vec2(tamanho.x, 20.),
+    );
     let resposta = ui
-        .put(
-            Rect::from_min_size(
-                Pos2::new(abrir.rect.right() + 12., acoes + 2.),
-                vec2(tamanho.x, 20.),
-            ),
-            egui::Button::new(
-                egui::RichText::new(outras)
-                    .font(fonte(14., false))
-                    .color(FRACO),
-            )
-            .frame(false),
-        )
+        .interact(rect, ui.id().with("outras_formas"), Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand);
-    super::visual::rotulo(&resposta, outras);
+    resposta.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, outras));
+    ui.painter().text(
+        rect.left_center(),
+        egui::Align2::LEFT_CENTER,
+        outras,
+        fonte(14., false),
+        FRACO,
+    );
+    if resposta.has_focus() {
+        anel(ui, rect.expand(2.), 4.);
+    }
 }
 
 /// Lê a versão do Agente instalado sem travar a tela (`<executável> --version`).

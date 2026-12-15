@@ -9,7 +9,8 @@ Fonte única do "onde estamos". Atualize ao concluir cada passo de uma etapa e a
 - **Login real do Claude feito com o usuário** (2026-12-14), em raiz isolada já apagada. Os estados viraram `casca.25–29` (link vencido, falha no retorno, código pelo terminal, Agente pronto, faixa Projetos com Agente pronto), todos `somente_fonte`; o gerador é `target/paridade/explorar/casca/build3.py`.
 - **`casca.13` implementado** em `crates/agi-ui/src/tela/primeira.rs`: "Configurar Claude" abre o cartão em "Passo 2 de 2" (barra de progresso, "Instalado · versão", "Entrar em claude.com", "Abrir claude.com", "Outras formas de entrar") e "Cancelar" volta. `comparar casca.13` sem divergências. Os botões do passo 2 ainda não agem (casca.14–17).
 - **Juiz de `casca.1–13` (2026-12-14): 12 reprovados** (`vereditos.jsonl`). Divergências recorrentes: botões sem hover (o `fill` do egui anula o hover), sem cursor pointer, anel de foco em primária a 50% em vez de 2 px sólido, bordas #1c1c1c em vez de #313131/#242424, sem sombra no primário, textos com caixa de 16 px em vez de 20 px, título sem tracking, "Agentes" sem papel de heading, sem região "Welcome". Funcionais: "Configurar todos", "Ativar", "Explorar" e os botões do passo 2 sem efeito. O juiz também cobrou o tema claro, que o usuário adiou para a Etapa 3.
-- **Próximo passo:** corrigir as divergências visuais comuns no `botao()` e no `texto()` de `primeira.rs`, decidir com o usuário como tratar as medidas do tema claro nos itens `casca.1–10` (o juiz as conta) e dar efeito aos botões; depois, juiz de novo.
+- **Correções do juiz aplicadas** (visual comum, "Configurar todos" em fila, tema claro fora das medidas): `comparar` de `casca.1–10` e `casca.13` sem divergências, exceto a amostra de `casca.9`, que cai sobre glifos do texto traduzido (o juiz já aceitou).
+- **Próximo passo:** dar efeito a "Abrir claude.com" e "Outras formas de entrar" (`casca.14–17`) e a "Ativar"/"Explorar" (precisam de inventário próprio); depois, juiz de novo em `casca.1–17` e PR (o push espera `sx unlock`).
 
 ## Fila de etapas
 
@@ -28,6 +29,7 @@ Fonte única do "onde estamos". Atualize ao concluir cada passo de uma etapa e a
 | 2026-12-14 | A primeira tela mostra os mesmos Agentes do T3 Code (Claude, Codex, Antigravity e a lista expandida). |
 | 2026-12-14 | "Configurar" faz o mesmo que no T3 Code: abre o fluxo de configuração do Agente (Etapa 2). |
 | 2026-12-14 | O usuário revisa antes do merge: abra o PR e espere o "pode mesclar". |
+| 2026-12-14 | Medidas do tema claro saem de `casca.1–11` até a Etapa 3, para o juiz não cobrá-las agora. Recupere-as de `14628ec:docs/paridade/inventario/casca.json`. |
 
 ## Armadilhas da bancada
 

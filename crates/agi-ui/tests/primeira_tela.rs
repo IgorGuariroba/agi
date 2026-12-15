@@ -256,3 +256,60 @@ fn configurar_claude_abre_o_cartao_no_passo_2_e_cancelar_volta() {
     assert!(h.query_by_label("Passo 2 de 2").is_none());
     assert_eq!(h.query_all_by_label("Não configurado").count(), 3);
 }
+
+#[test]
+fn configurar_todos_poe_os_agentes_em_fila_e_se_desabilita() {
+    let pasta = tempfile::tempdir().unwrap();
+    let mut h = harness(app(Some(pasta.path())));
+    h.run();
+    h.get_by_label("Configurar todos").click();
+    h.run();
+    assert!(h.query_by_label("Cancelar configuração: Claude").is_some());
+    assert_eq!(h.query_all_by_label("Instalado · a seguir").count(), 2);
+    assert!(h.query_by_label("Configurar Codex").is_none());
+    assert!(h.query_by_label("Configurar Antigravity").is_none());
+    assert!(
+        h.get_by_label("Configurar todos")
+            .accesskit_node()
+            .is_disabled()
+    );
+
+    h.get_by_label("Cancelar configuração: Claude").click();
+    h.run();
+    assert_eq!(h.query_all_by_label("Não configurado").count(), 3);
+    assert!(
+        !h.get_by_label("Configurar todos")
+            .accesskit_node()
+            .is_disabled()
+    );
+}
+
+#[test]
+fn papeis_de_acessibilidade_e_caixas_de_linha_seguem_a_regua() {
+    use egui::accesskit::Role;
+    let pasta = tempfile::tempdir().unwrap();
+    let mut h = harness(app(Some(pasta.path())));
+    h.run();
+    assert_eq!(
+        h.get_by_label("Agentes").accesskit_node().role(),
+        Role::Heading
+    );
+    let agentes = h.get_by_label("Agentes").rect();
+    perto(agentes.min.y, 169., 1., "Agentes y");
+    perto(agentes.height(), 40., 1., "Agentes altura");
+    assert_eq!(
+        h.get_by_label("Boas-vindas").accesskit_node().role(),
+        Role::Main
+    );
+    for nome in ["Claude", "Codex", "Antigravity"] {
+        perto(h.get_by_label(nome).rect().height(), 20., 0.5, nome);
+    }
+    perto(
+        h.get_by_label("Projetos · depois do primeiro Agente pronto")
+            .rect()
+            .height(),
+        20.,
+        0.5,
+        "faixa Projetos",
+    );
+}
