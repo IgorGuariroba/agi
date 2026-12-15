@@ -14,6 +14,7 @@ use super::login_agente::{self, EstadoInstalacao, Fase, Login};
 use super::lucide::Icone;
 
 mod achados;
+mod explorar;
 
 const FUNDO: Color32 = Color32::from_rgb(0, 0, 0);
 const TEXTO: Color32 = Color32::from_rgb(0xf5, 0xf5, 0xf5);
@@ -130,6 +131,8 @@ pub(super) struct PrimeiraTela {
     ativados: Vec<usize>,
     /// Onde os ativados persistem (`agentes.json`).
     arquivo_agentes: Option<PathBuf>,
+    /// Diálogo "Adicionar Provedor" (casca.37–39), aberto por "Explorar".
+    explorar: explorar::Explorar,
 }
 
 /// Executável de cada um de [`outros`], buscado no `PATH` ao ativar. O Grok Build entra pela
@@ -219,6 +222,12 @@ impl PrimeiraTela {
     /// Lê o histórico dos Agentes em `home` em vez do `$HOME` (testes).
     pub(super) fn usar_historico(&mut self, home: PathBuf) {
         self.historico = Some(home);
+    }
+
+    /// Lê o Registro ACP deste JSON em vez da rede (testes).
+    pub(super) fn usar_registro_fixo(&mut self, json: String) {
+        self.explorar
+            .usar_fonte(std::sync::Arc::new(explorar::Fixo(json)));
     }
 }
 
@@ -687,6 +696,12 @@ impl PrimeiraTela {
                     n.set_label("Boas-vindas");
                 });
             });
+        // "Entrar no Codex" faz o que o "Configurar" do Codex faz na lista.
+        if self.explorar.desenhar(ctx) == Some(explorar::Pedido::EntrarCodex)
+            && let Some(i) = principais().iter().position(|a| a.nome == "Codex")
+        {
+            self.configurando = Some(i);
+        }
         acao
     }
 
@@ -736,6 +751,10 @@ impl PrimeiraTela {
                 Some(CliqueGrade::Ativar(i)) => self.ativar(i),
                 Some(CliqueGrade::Configurar(i)) => {
                     pedido = Some(Acao::Provedores(outros()[i].0.to_owned()));
+                }
+                Some(CliqueGrade::Explorar) => {
+                    let retorno = ui.id().with(("botao", "Explorar"));
+                    self.explorar.abrir(ui.ctx(), retorno);
                 }
                 None => {}
             }
@@ -1671,6 +1690,7 @@ fn como_link(ui: &egui::Ui, resposta: &egui::Response) {
 enum CliqueGrade {
     Ativar(usize),
     Configurar(usize),
+    Explorar,
 }
 
 /// Cartões dos outros Agentes ativados e instalados, abaixo dos principais (casca.32 e
@@ -1796,7 +1816,7 @@ fn grade(
         fonte(14., false),
         FRACO,
     );
-    botao(
+    if botao(
         ui,
         direita,
         y + 6.,
@@ -1806,7 +1826,11 @@ fn grade(
         "Explorar",
         12.,
         false,
-    );
+    )
+    .clicked()
+    {
+        clique = Some(CliqueGrade::Explorar);
+    }
     (y + LINHA_EXTRA, clique)
 }
 

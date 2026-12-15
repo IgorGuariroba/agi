@@ -91,6 +91,13 @@ impl<T: TransporteDaemon> AppUi<T> {
         self
     }
 
+    /// Lê o Registro ACP deste JSON em vez da rede (testes do diálogo "Adicionar Provedor").
+    #[must_use]
+    pub fn com_registro_acp_fixo(mut self, json: &str) -> Self {
+        self.primeira.usar_registro_fixo(json.to_owned());
+        self
+    }
+
     /// Cria a interface com o transporte, mapa de atalhos e caminho opcional de
     /// persistência em disco.
     #[must_use]
