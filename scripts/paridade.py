@@ -80,7 +80,11 @@ def processo(comando, raiz, log):
     ambiente = dict(PATH="/usr/bin:/bin", HOME=str(raiz), USER=os.environ["USER"],
                     LANG="C.UTF-8", T3CODE_HOME=str(raiz / "home"),
                     T3CODE_TELEMETRY_ENABLED="false", DO_NOT_TRACK="1",
-                    GIT_CEILING_DIRECTORIES=str(raiz))
+                    GIT_CEILING_DIRECTORIES=str(raiz),
+                    # Chromium e Electron deixam `.org.chromium.Chromium.*` no TMPDIR a cada
+                    # execução; na raiz descartável eles somem com ela (61 mil em /tmp, 2026-12-15).
+                    TMPDIR=str(raiz / "tmp"))
+    (raiz / "tmp").mkdir(exist_ok=True)
     with (raiz / log).open("w") as saida:
         # Grupo próprio: o servidor deixa filhos (login de Agente, terminal) que precisam cair juntos.
         proc = subprocess.Popen(comando, cwd=raiz / "projeto", env=ambiente,
