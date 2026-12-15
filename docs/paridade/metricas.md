@@ -17,6 +17,7 @@ Tempo por rodada, para medir se os portões de `retomar.md` aceleram o ciclo. Ho
 | 2026-12-15 | `comparar` em lote (-j 4) | casca.37–53 | 17:22 | 17:25 | ~3 | 10 ok; casca.37 ok sozinho (Registro lento sob carga) |
 | 2026-12-15 | Juiz Sonnet (portão verde) | casca.37–53 | 17:25 | 17:30 | ~5 | 11 reprovados: cor, ícones e comportamento que o `comparar` não mede |
 | 2026-12-15 | Haiku: vereditos (10 pontos) | casca.37–53 | 17:31 | 17:46 | ~15 | parcial: 4 de 10 pontos; lote ok |
+| 2026-12-15 | Haiku: 6 pontos restantes | casca.37–53 | 17:47 | 18:00 | ~13 | 6 pontos feitos; 37 (régua lenta), 47 (rótulo) e 53 (conflito meu) abertos |
 
 Antes dos portões: 2 rodadas de juiz e 0 itens aprovados em ~1h20 de fatia.
 
