@@ -723,11 +723,30 @@ fn inserir_manualmente_procura_o_id_no_registro_e_instala() {
     );
     preencher(&mut h, "ID do agente no Registro", "nova");
     h.get_by_label("Próximo").click();
+    h.run();
+    // Passo 2 sem baixar nada (casca.53): Rótulo vazio e ID 'acpRegistry_custom'.
     assert!(
-        esperar(&mut h, "Continuar para entrar"),
-        "instalado como Adicionar"
+        h.query_by_label("Continuar para entrar").is_some(),
+        "passo 2 do agente achado"
     );
-    assert!(h.query_by_label("v1.1.71 · npx").is_some());
+    assert!(
+        !pasta.path().join("agentes.json").exists(),
+        "nada gravado ainda"
+    );
+    // Concluir: instala e grava a instância.
+    h.get_by_label("Continuar para entrar").click();
+    h.run();
+    h.get_by_label("Adicionar instância").click();
+    h.run();
+    toast_de_instancia(
+        &mut h,
+        "Instância ACP Registry 'acpRegistry_custom' foi adicionada.",
+    );
+    let dados = agentes_json(pasta.path());
+    assert_eq!(
+        dados["instancias"]["acpRegistry_custom"]["config"]["agentId"],
+        "nova"
+    );
 }
 
 #[test]

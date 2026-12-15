@@ -324,7 +324,7 @@ enum Plano {
 }
 
 /// Substitutos informados em "Inserir manualmente".
-#[derive(Default)]
+#[derive(Debug, Default, Clone)]
 struct Sobrescritas {
     executavel: Option<String>,
     autenticacao: Option<String>,
@@ -339,6 +339,10 @@ struct Novo {
     campos: Vec<Campo>,
     /// Agente do Registro (passos 2 e 3 do fluxo "Adicionar" do Registro).
     agente: Option<Agente>,
+    /// "Inserir manualmente" (casca.53): agente encontrado pelo ID, ainda não instalado. A
+    /// instalação só começa ao concluir o assistente.
+    pendente: Option<Entrada>,
+    sobrescritas: Sobrescritas,
     /// "Comando ACP local".
     comando_local: bool,
     executavel: String,
@@ -418,6 +422,10 @@ pub(super) struct Explorar {
     icones: Arc<Mutex<HashMap<String, Arc<[u8]>>>>,
     /// Altura do corpo entre os divisores do diálogo, medida a cada quadro (casca.46).
     altura_corpo: f32,
+    /// Concluir instala o agente pendente e grava a instância quando a instalação termina.
+    concluindo: bool,
+    /// Toast de "Adicionar instância" feito fora do quadro (instalação em segundo plano).
+    concluido: Option<Pedido>,
     /// Marcação de Provedor antes de abrir um formulário; volta ao "Buscar no Registro" (casca.39).
     anterior: Option<Selecao>,
 }
@@ -447,6 +455,8 @@ impl Default for Explorar {
             registro: Arc::new(Mutex::new(Registro::Nao)),
             icones: Arc::new(Mutex::new(HashMap::new())),
             altura_corpo: 0.,
+            concluindo: false,
+            concluido: None,
             anterior: None,
         }
     }
@@ -518,8 +528,25 @@ impl Explorar {
             std::mem::take(&mut *op)
         };
         match estado {
+            Operacao::Pronta(agente) if self.concluindo => {
+                self.concluindo = false;
+                self.novo.pendente = None;
+                self.novo.agente = Some(agente);
+                match self.gravar() {
+                    Ok(id) => {
+                        self.concluido = Some(Pedido::Adicionada {
+                            titulo: "Instância de Provedor adicionada".to_owned(),
+                            texto: format!("Instância ACP Registry '{id}' foi adicionada."),
+                        });
+                    }
+                    Err(erro) => self.erro = Some(erro),
+                }
+            }
             Operacao::Pronta(agente) => self.receber(agente),
-            Operacao::Falhou(erro) => self.erro = Some(erro),
+            Operacao::Falhou(erro) => {
+                self.concluindo = false;
+                self.erro = Some(erro);
+            }
             Operacao::Nenhuma | Operacao::Instalando(..) => {}
         }
     }
@@ -626,6 +653,10 @@ impl Explorar {
         self.erro = None;
         match self.etapa {
             Etapa::Provedor => self.proximo_provedor(ctx),
+            Etapa::Identidade if self.novo.pendente.is_some() => match self.validar() {
+                Ok(()) => self.etapa = Etapa::Configuracao,
+                Err(erro) => self.erro = Some(erro),
+            },
             Etapa::Identidade if self.novo.agente.is_some() => match self.gravar() {
                 Ok(_) => self.etapa = Etapa::Configuracao,
                 Err(erro) => self.erro = Some(erro),
@@ -653,7 +684,7 @@ impl Explorar {
             return;
         }
         if self.manual {
-            self.buscar_manual(ctx);
+            self.buscar_manual();
             return;
         }
         match self.selecao.clone() {
@@ -672,7 +703,7 @@ impl Explorar {
     }
 
     /// "Inserir manualmente" + "Próximo": procura o ID no Registro carregado e instala como "Adicionar".
-    fn buscar_manual(&mut self, ctx: &egui::Context) {
+    fn buscar_manual(&mut self) {
         let id = self.manual_campos[1].trim().to_owned();
         if id.is_empty() {
             self.erro = Some("Informe o ID do agente no Registro.".to_owned());
@@ -691,11 +722,28 @@ impl Explorar {
                     executavel: opcional(&self.manual_campos[2]),
                     autenticacao: opcional(&self.manual_campos[3]),
                 };
-                self.instalar(ctx, &entrada, sobrescritas);
+                self.pendente(entrada, sobrescritas);
             }
             Ok(None) => self.erro = Some(format!("Nenhum agente com o ID '{id}' no Registro.")),
             Err(erro) => self.erro = Some(erro),
         }
+    }
+
+    /// Passo 2 de um agente achado pelo ID no Registro: sem baixar nada, ID `acpRegistry_custom`.
+    fn pendente(&mut self, entrada: Entrada, sobrescritas: Sobrescritas) {
+        self.erro = None;
+        self.manual = false;
+        self.local = false;
+        self.rotulo.clear();
+        self.novo = Novo {
+            driver: Some(ACP),
+            pendente: Some(entrada),
+            sobrescritas,
+            ..Novo::default()
+        };
+        self.instancia = instancia::livre("acpRegistry_custom", |c| self.ocupado(c));
+        self.cor.clear();
+        self.etapa = Etapa::Identidade;
     }
 
     fn entrada(&self, id: &str) -> Option<Entrada> {
@@ -796,7 +844,20 @@ impl Explorar {
     }
 
     /// "Adicionar instância": grava e pede o toast e o fechamento do diálogo.
-    fn adicionar(&mut self) -> Option<Pedido> {
+    fn adicionar(&mut self, ctx: &egui::Context) -> Option<Pedido> {
+        if let Some(entrada) = self.novo.pendente.clone() {
+            if let Err(erro) = self.validar() {
+                self.erro = Some(erro);
+                return None;
+            }
+            if self.ocupando() {
+                return None;
+            }
+            let sobrescritas = self.novo.sobrescritas.clone();
+            self.instalar(ctx, &entrada, sobrescritas);
+            self.concluindo = self.ocupando();
+            return None;
+        }
         match self.gravar() {
             Ok(id) => {
                 let nome = self.novo.driver.map_or("", |d| d.nome);
@@ -833,7 +894,7 @@ impl Explorar {
             Acao::Entrar => *pedido = Some(Pedido::EntrarCodex),
             Acao::Proximo => self.proximo(ctx),
             Acao::Voltar => self.voltar(),
-            Acao::Adicionar => *pedido = self.adicionar(),
+            Acao::Adicionar => *pedido = self.adicionar(ctx),
         }
     }
 
@@ -933,7 +994,7 @@ impl Explorar {
                 }
             });
 
-        let mut pedido = None;
+        let mut pedido = self.concluido.take();
         egui::Area::new(egui::Id::new("explorar_dialogo"))
             .order(egui::Order::Foreground)
             .fixed_pos(dialogo.min)
@@ -1056,7 +1117,7 @@ impl Explorar {
             vec![
                 "Provedor",
                 "Identidade",
-                if self.novo.agente.is_some() || self.manual {
+                if self.novo.agente.is_some() || self.novo.pendente.is_some() || self.manual {
                     "Entrar"
                 } else {
                     "Configuração"
@@ -1904,6 +1965,10 @@ impl Explorar {
 
     /// Passo 3: campos do driver, ou "Entrar" de um Agente do Registro (casca.50).
     fn passo_configuracao(&mut self, ui: &mut egui::Ui, pedido: &mut Option<Pedido>) {
+        if self.novo.pendente.is_some() {
+            // Ainda não instalado: o passo 3 só mostra o botão de concluir.
+            return;
+        }
         if let Some(agente) = self.novo.agente.clone() {
             // Cartão "Conta" de 66 px, 19,5 px abaixo do topo do corpo (régua): título de nível 3,
             // texto e o "Entrar" alinhado à direita, centralizado na vertical.
@@ -1999,6 +2064,14 @@ impl Explorar {
             (Etapa::Provedor, _) => vec![
                 ("Cancelar", false, Acao::Cancelar),
                 ("Próximo", true, Acao::Proximo),
+            ],
+            (Etapa::Identidade, _) if self.novo.pendente.is_some() => vec![
+                ("Voltar", false, Acao::Voltar),
+                ("Continuar para entrar", true, Acao::Proximo),
+            ],
+            (Etapa::Configuracao, _) if self.novo.pendente.is_some() => vec![
+                ("Voltar", false, Acao::Voltar),
+                ("Adicionar instância", true, Acao::Adicionar),
             ],
             (Etapa::Identidade, _) if self.novo.comando_local => vec![
                 ("Voltar", false, Acao::Voltar),
