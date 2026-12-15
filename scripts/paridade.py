@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Captura as duas interfaces em isolamento. Somente o juiz emite vereditos."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import base64
 from contextlib import closing, contextmanager
 import json
@@ -377,8 +378,7 @@ def medir(destino, medida, roteiro):
     capturar_web(destino, largura, altura, tema, [c["regua"] for c in cliques])
     # `agi_registro` troca o Registro ACP por um fixo, sem rede (casca.50–51).
     opcoes = [f"--registro={roteiro['agi_registro']}"] if "agi_registro" in roteiro else []
-    comando = ["cargo", "run", "--quiet", "--locked", "-p", "agi-ui", "--example", "paridade",
-               "--", destino, str(largura), str(altura), tema, *opcoes,
+    comando = [*EXEMPLO, destino, str(largura), str(altura), tema, *opcoes,
                *(c["agi"] for c in cliques)]
     resultado = subprocess.run(comando, env=dict(os.environ, TMPDIR=str(BASE)), timeout=600)
     if resultado.returncode == 3:
@@ -406,6 +406,64 @@ def medir(destino, medida, roteiro):
     return erros
 
 
+# Comando do exemplo `paridade`; `lote` troca pelo binário já compilado.
+EXEMPLO = ["cargo", "run", "--quiet", "--locked", "-p", "agi-ui", "--example", "paridade", "--"]
+
+
+def compilar_exemplo():
+    """Compila o exemplo uma vez e passa a chamar o binário direto (medições em paralelo)."""
+    saida = subprocess.run(["cargo", "build", "--quiet", "--locked", "-p", "agi-ui", "--example",
+                            "paridade", "--message-format=json"], check=True, text=True,
+                           capture_output=True).stdout
+    for linha in saida.splitlines():
+        msg = json.loads(linha)
+        if msg.get("reason") == "compiler-artifact" and msg["target"]["name"] == "paridade":
+            EXEMPLO[:] = [msg["executable"]]
+            return
+    raise RuntimeError("binário do exemplo paridade não encontrado")
+
+
+def expandir(ids, itens):
+    """`casca.46-53` vira casca.46…casca.53; ids sem faixa passam direto."""
+    saida = []
+    for pedido in ids:
+        faixa = re.fullmatch(r"(\w+)\.(\d+)-(\d+)", pedido)
+        if faixa:
+            area, ini, fim = faixa.group(1), int(faixa.group(2)), int(faixa.group(3))
+            saida += [f"{area}.{n}" for n in range(ini, fim + 1)]
+        else:
+            saida.append(pedido)
+    for chave in saida:
+        if chave not in itens:
+            raise ValueError(f"item desconhecido: {chave}")
+    return saida
+
+
+def lote(chaves, itens, paralelo):
+    """Compara vários itens em paralelo e resume um código por item."""
+    compilar_exemplo()
+
+    def um(chave):
+        inicio = time.monotonic()
+        # Uma falha de medição (porta, navegador, binário recompilado) ganha uma nova tentativa.
+        for _ in range(2):
+            try:
+                codigo = comparar(chave, itens[chave])
+                break
+            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError,
+                    websocket.WebSocketException) as erro:
+                print(f"{chave}: falha de medição: {erro}", flush=True)
+                codigo = 2
+        return chave, codigo, time.monotonic() - inicio
+
+    with ThreadPoolExecutor(max_workers=paralelo) as fila:
+        resultados = list(fila.map(um, chaves))
+    print("\nResumo:")
+    for chave, codigo, segundos in resultados:
+        print(f"  {chave}: {('ok', 'divergências', 'falha')[codigo]} ({segundos:.0f} s)")
+    return max((r[1] for r in resultados), default=0)
+
+
 def comparar(chave, item):
     roteiro = item["roteiro"]
     if not roteiro.get("controles") or not item["medidas"]:
@@ -421,7 +479,7 @@ def comparar(chave, item):
         erros = medir(destino, medida, roteiro)
         salvar(destino / "divergencias.json", erros)
         falhas[nome] = erros
-        print(destino, *erros, sep="\n  ")
+        print(f"{chave} {destino}", *erros, sep="\n  ", flush=True)
     return int(any(falhas.values()))
 
 
@@ -429,7 +487,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     comandos = parser.add_subparsers(required=True, dest="comando")
     comandos.add_parser("desktop").add_argument("pid", type=int)
-    comandos.add_parser("comparar").add_argument("id")
+    comparar_p = comandos.add_parser("comparar", help="Um ou mais ids; faixas como casca.46-53.")
+    comparar_p.add_argument("id", nargs="+")
+    comparar_p.add_argument("-j", type=int, default=4, help="Itens medidos em paralelo (lote).")
     comandos.add_parser("ensaio", help="Confere a primeira tela sem aprovar itens.")
     args = parser.parse_args()
     BASE.mkdir(parents=True, exist_ok=True)
@@ -442,9 +502,10 @@ def main():
                     medidas=[dict(largura=1280, tema="escuro", amostras=[[10, 10]])])
         return comparar("ensaio", item)
     itens = inventario()
-    if args.id not in itens:
-        raise ValueError(f"item desconhecido: {args.id}")
-    return comparar(args.id, itens[args.id])
+    chaves = expandir(args.id, itens)
+    if len(chaves) == 1:
+        return comparar(chaves[0], itens[chaves[0]])
+    return lote(chaves, itens, args.j)
 
 
 if __name__ == "__main__":

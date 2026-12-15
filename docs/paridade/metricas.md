@@ -12,5 +12,6 @@ Tempo por rodada, para medir se os portões de `retomar.md` aceleram o ciclo. Ho
 | 2026-12-15 | Haiku: lacunas | casca.46–53 | 14:55 | 15:01 | ~6 | entregue |
 | 2026-12-15 | Juiz Sonnet | casca.37–53 | 15:01 | 15:18 | ~17 | 11 reprovados (8 por roteiro não executável) |
 | 2026-12-15 | Haiku: roteiros e visual (com portões) | casca.37–53 | 15:19 | 16:20 | ~61 | 7 de 11 com `comparar` zerado; 38, 39, 52, 53 abertos |
+| 2026-12-15 | `comparar` em lote (-j 6) | casca.46–51 | — | — | ~2,5 | 5 ok de primeira, 1 falha transitória; antes ~2–3 min por item em série |
 
 Antes dos portões: 2 rodadas de juiz e 0 itens aprovados em ~1h20 de fatia.

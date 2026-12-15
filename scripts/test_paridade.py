@@ -283,3 +283,13 @@ class Medicao(unittest.TestCase):
             erros = json.loads((saida / "divergencias.json").read_text())
             self.assertEqual(processo.returncode, int(bool(erros)))
             self.assertNotIn("especificação:", str(erros))
+
+
+class Lote(unittest.TestCase):
+    def test_expandir_faixa_e_ids_soltos(self):
+        from scripts.paridade import expandir
+        itens = {f"casca.{n}": {} for n in range(1, 60)}
+        self.assertEqual(expandir(["casca.46-48", "casca.37"], itens),
+                         ["casca.46", "casca.47", "casca.48", "casca.37"])
+        with self.assertRaises(ValueError):
+            expandir(["casca.99"], itens)
