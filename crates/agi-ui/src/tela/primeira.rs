@@ -229,9 +229,9 @@ impl PrimeiraTela {
     }
 
     /// Lê o Registro ACP deste JSON em vez da rede (testes).
-    pub(super) fn usar_registro_fixo(&mut self, json: String) {
+    pub(super) fn usar_registro_fixo(&mut self, json: String, svg: Option<Vec<u8>>) {
         self.explorar
-            .usar_fonte(std::sync::Arc::new(explorar::Fixo(json)));
+            .usar_fonte(std::sync::Arc::new(explorar::Fixo(json, svg)));
     }
 
     /// Instala os Agentes do Registro com `falso` em vez de npm e da rede (testes).

@@ -18,7 +18,7 @@ const REGISTRO: &str = r#"{
   "agents": [
     {"id": "codex-acp", "name": "Codex ACP", "description": "Nativo", "repository": "https://example.com/codex"},
     {"id": "kilo", "name": "Kilo", "description": "Agente de código aberto", "repository": "https://example.com/kilo", "website": "https://kilo.example.com"},
-    {"id": "amp-acp", "name": "Amp", "description": "Assistente de terminal", "repository": "https://example.com/amp"},
+    {"id": "amp-acp", "name": "Amp", "description": "Assistente de terminal", "repository": "https://example.com/amp", "icon": "https://cdn.example.com/amp-acp.svg"},
     {"id": "auggie", "name": "Auggie CLI", "description": "Ferramenta de linha de comando", "repository": "https://example.com/auggie"}
   ]
 }"#;
@@ -707,4 +707,36 @@ fn buscar_no_registro_volta_a_lista_do_formulario_manual() {
         h.query_by_label("Adicionar Nova").is_some(),
         "lista de volta"
     );
+}
+
+/// SVG de teste: o retângulo usa `currentColor`, como os logos reais do Registro.
+const SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="currentColor"/></svg>"#;
+
+#[test]
+fn linha_do_registro_desenha_o_logo_injetado_e_sem_logo_mantem_a_inicial() {
+    let pasta = tempfile::tempdir().unwrap();
+    let app = AppUi::new(
+        TransporteMemoria::new(true),
+        MapaAtalhos::default(),
+        Some(pasta.path().join("atalhos.json")),
+    )
+    .com_executaveis_de_agentes(pasta.path().join("sem-agentes"))
+    .com_registro_acp_fixo_com_logo(REGISTRO, SVG);
+    let mut h = harness(app);
+    h.run();
+    abrir(&mut h);
+
+    // O logo chega em segundo plano: espera o quadro que o desenha.
+    let mut desenhado = false;
+    for _ in 0..500 {
+        h.run();
+        if h.query_by_label("Logo de Amp").is_some() {
+            desenhado = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(desenhado, "o logo do Amp não foi desenhado");
+    // Kilo não tem `icon` no Registro: continua com a inicial.
+    assert!(h.query_by_label("Logo de Kilo").is_none());
 }

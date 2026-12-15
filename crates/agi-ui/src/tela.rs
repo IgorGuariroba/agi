@@ -108,8 +108,18 @@ impl<T: TransporteDaemon> AppUi<T> {
 
     /// Lê o Registro ACP deste JSON em vez da rede (testes do diálogo "Adicionar Provedor").
     #[must_use]
-    pub fn com_registro_acp_fixo(mut self, json: &str) -> Self {
-        self.primeira.usar_registro_fixo(json.to_owned());
+    pub fn com_registro_acp_fixo(self, json: &str) -> Self {
+        self.com_registro_acp_fixo_e_logo(json, None)
+    }
+
+    /// Como `com_registro_acp_fixo`, mas todo logo do Registro vem deste SVG.
+    #[must_use]
+    pub fn com_registro_acp_fixo_com_logo(self, json: &str, svg: &[u8]) -> Self {
+        self.com_registro_acp_fixo_e_logo(json, Some(svg.to_vec()))
+    }
+
+    fn com_registro_acp_fixo_e_logo(mut self, json: &str, svg: Option<Vec<u8>>) -> Self {
+        self.primeira.usar_registro_fixo(json.to_owned(), svg);
         self
     }
 

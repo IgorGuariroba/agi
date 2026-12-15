@@ -9,6 +9,7 @@ pub use instalacao::InstaladorFalso;
 mod instancia;
 
 use std::collections::BTreeMap;
+use std::collections::HashMap;
 use std::fmt::Debug;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -65,10 +66,25 @@ const PASSO_ALTURA: f32 = 36.;
 const RODAPE_ALTURA: f32 = 28.;
 const RODAPE_BASE: f32 = 17.;
 const CARTAO_GAP: f32 = 12.;
+/// Polegar da barra de rolagem do diálogo (cinza escuro, como na régua).
+const POLEGAO: Color32 = Color32::from_rgb(0x3f, 0x3f, 0x46);
 
 /// Fonte do Registro ACP: a rede em produção, JSON fixo nos testes.
 pub(super) trait FonteRegistro: Send + Sync + Debug {
     fn json(&self) -> Result<String, String>;
+    /// Bytes do SVG do logo (`icon` do Registro).
+    fn icone(&self, url: &str) -> Result<Vec<u8>, String>;
+}
+
+/// Baixa `url` pela rede (catálogo e logos).
+fn baixar(url: &str) -> Result<Vec<u8>, String> {
+    let agente = ureq::Agent::new_with_config(
+        ureq::config::Config::builder()
+            .timeout_global(Some(Duration::from_secs(20)))
+            .build(),
+    );
+    let mut resposta = agente.get(url).call().map_err(|e| e.to_string())?;
+    resposta.body_mut().read_to_vec().map_err(|e| e.to_string())
 }
 
 /// Lê o catálogo de `URL_REGISTRO` pela rede.
@@ -77,26 +93,25 @@ pub(super) struct Cdn;
 
 impl FonteRegistro for Cdn {
     fn json(&self) -> Result<String, String> {
-        let agente = ureq::Agent::new_with_config(
-            ureq::config::Config::builder()
-                .timeout_global(Some(Duration::from_secs(20)))
-                .build(),
-        );
-        let mut resposta = agente.get(URL_REGISTRO).call().map_err(|e| e.to_string())?;
-        resposta
-            .body_mut()
-            .read_to_string()
-            .map_err(|e| e.to_string())
+        String::from_utf8(baixar(URL_REGISTRO)?).map_err(|e| e.to_string())
+    }
+
+    fn icone(&self, url: &str) -> Result<Vec<u8>, String> {
+        baixar(url)
     }
 }
 
-/// JSON fixo, para os testes.
+/// JSON e, opcionalmente, um SVG para todo logo: para os testes.
 #[derive(Debug)]
-pub(super) struct Fixo(pub(super) String);
+pub(super) struct Fixo(pub(super) String, pub(super) Option<Vec<u8>>);
 
 impl FonteRegistro for Fixo {
     fn json(&self) -> Result<String, String> {
         Ok(self.0.clone())
+    }
+
+    fn icone(&self, _url: &str) -> Result<Vec<u8>, String> {
+        self.1.clone().ok_or_else(|| "sem logo fixo".to_owned())
     }
 }
 
@@ -119,6 +134,8 @@ struct Registrado {
     website: Option<String>,
     #[serde(default)]
     repository: Option<String>,
+    #[serde(default)]
+    icon: Option<String>,
 }
 
 /// Agente do Registro ACP que ainda não é Provedor nativo.
@@ -135,6 +152,8 @@ pub(super) struct Entrada {
     /// Site do Agente ("Docs") e repositório ("Source"), como o Registro traz.
     docs: Option<String>,
     codigo: Option<String>,
+    /// URL do SVG do logo, se o Registro trouxer.
+    icone: Option<String>,
 }
 
 /// Lista os compatíveis do catálogo JSON, na ordem do Registro.
@@ -161,6 +180,7 @@ fn compativeis(json: &str) -> Result<Vec<Entrada>, String> {
                 distribuicao: a.distribution,
                 docs,
                 codigo,
+                icone: a.icon.filter(|s| !s.is_empty()),
             }
         })
         .collect())
@@ -390,6 +410,8 @@ pub(super) struct Explorar {
     retorno: Option<egui::Id>,
     fonte: Arc<dyn FonteRegistro>,
     registro: Arc<Mutex<Registro>>,
+    /// Logos já baixados (SVG com `currentColor` pintado), por URL; preenchido em segundo plano.
+    icones: Arc<Mutex<HashMap<String, Arc<[u8]>>>>,
 }
 
 impl Default for Explorar {
@@ -415,6 +437,7 @@ impl Default for Explorar {
             retorno: None,
             fonte: Arc::new(Cdn),
             registro: Arc::new(Mutex::new(Registro::Nao)),
+            icones: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 }
@@ -809,18 +832,35 @@ impl Explorar {
             }
             *estado = Registro::Carregando;
         }
-        let (fonte, registro, ctx) = (
+        let (fonte, registro, icones, ctx) = (
             Arc::clone(&self.fonte),
             Arc::clone(&self.registro),
+            Arc::clone(&self.icones),
             ctx.clone(),
         );
         std::thread::spawn(move || {
-            let estado = match fonte.json().and_then(|json| compativeis(&json)) {
+            let lista = fonte.json().and_then(|json| compativeis(&json));
+            // Os logos vêm depois da lista: ela aparece sem esperar pelas imagens.
+            let urls: Vec<String> = match &lista {
+                Ok(l) => l.iter().filter_map(|e| e.icone.clone()).collect(),
+                Err(_) => Vec::new(),
+            };
+            let estado = match lista {
                 Ok(lista) => Registro::Pronto(lista),
                 Err(_) => Registro::Falhou,
             };
             *registro.lock().unwrap_or_else(PoisonError::into_inner) = estado;
             ctx.request_repaint();
+            for url in urls {
+                if let Ok(svg) = fonte.icone(&url) {
+                    let svg: Arc<[u8]> = pintar_currentcolor(&svg).into();
+                    icones
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .insert(url, svg);
+                    ctx.request_repaint();
+                }
+            }
         });
     }
 
@@ -896,7 +936,7 @@ impl Explorar {
                 );
                 let corpo = Rect::from_min_max(
                     Pos2::new(dialogo.left() + MARGEM, dialogo.top() + 145.),
-                    Pos2::new(dialogo.right() - MARGEM, dialogo.bottom() - 61.),
+                    Pos2::new(dialogo.right(), dialogo.bottom() - 61.),
                 );
                 ui.scope_builder(UiBuilder::new().max_rect(corpo), |ui| {
                     self.corpo(ui, &mut pedido);
@@ -1046,6 +1086,23 @@ impl Explorar {
 
     fn corpo(&mut self, ui: &mut egui::Ui, pedido: &mut Option<Pedido>) {
         ui.spacing_mut().item_spacing = vec2(CARTAO_GAP, 8.);
+        // Barra fina (6 px), sempre visível e encostada à borda, com polegar cinza.
+        ui.spacing_mut().scroll = egui::style::ScrollStyle {
+            bar_width: 6.,
+            bar_inner_margin: 6.,
+            bar_outer_margin: 0.,
+            ..egui::style::ScrollStyle::solid()
+        };
+        let visuais = ui.visuals_mut();
+        for w in [
+            &mut visuais.widgets.inactive,
+            &mut visuais.widgets.hovered,
+            &mut visuais.widgets.active,
+        ] {
+            w.bg_fill = POLEGAO;
+            w.weak_bg_fill = POLEGAO;
+            w.corner_radius = CornerRadius::same(3);
+        }
         egui::ScrollArea::vertical()
             .id_salt("explorar_corpo")
             .auto_shrink([false, false])
@@ -1298,8 +1355,34 @@ impl Explorar {
         if selecionado {
             ui.painter().rect_filled(r, CornerRadius::same(8), BOTAO);
         }
-        let inicial_rect = Rect::from_min_size(Pos2::new(r.left(), r.top() + 15.5), vec2(24., 24.));
-        inicial(ui, inicial_rect, &entrada.nome);
+        let logo = entrada.icone.as_ref().and_then(|url| {
+            let icones = self.icones.lock().unwrap_or_else(PoisonError::into_inner);
+            icones.get(url).map(|svg| (url.clone(), Arc::clone(svg)))
+        });
+        if let Some((url, svg)) = logo {
+            // Logo de 20x20, à esquerda do nome, centrado na linha do nome.
+            let logo_rect =
+                Rect::from_min_size(Pos2::new(r.left() + 2., r.top() + 17.5), vec2(20., 20.));
+            egui::Image::from_bytes(format!("bytes://registro-acp/{url}"), svg)
+                .fit_to_exact_size(logo_rect.size())
+                .paint_at(ui, logo_rect);
+            ui.interact(
+                logo_rect,
+                ui.id().with(("logo", &entrada.id)),
+                Sense::hover(),
+            )
+            .widget_info(|| {
+                egui::WidgetInfo::labeled(
+                    egui::WidgetType::Image,
+                    true,
+                    format!("Logo de {}", entrada.nome),
+                )
+            });
+        } else {
+            let inicial_rect =
+                Rect::from_min_size(Pos2::new(r.left(), r.top() + 15.5), vec2(24., 24.));
+            inicial(ui, inicial_rect, &entrada.nome);
+        }
 
         let ocupando = self.ocupando();
         let estado = match &*self.operacao.lock().unwrap_or_else(PoisonError::into_inner) {
@@ -1826,6 +1909,14 @@ fn divisor(ui: &mut egui::Ui, texto: &str) {
     );
     p.hline(r.left()..=(meio - metade), y, Stroke::new(1_f32, BORDA));
     p.hline((meio + metade)..=r.right(), y, Stroke::new(1_f32, BORDA));
+}
+
+/// Troca `currentColor` pela cor do texto (o logo some se ficar com a cor padrão do SVG).
+fn pintar_currentcolor(svg: &[u8]) -> Vec<u8> {
+    let cor = format!("#{:02x}{:02x}{:02x}", FRACO.r(), FRACO.g(), FRACO.b());
+    String::from_utf8_lossy(svg)
+        .replace("currentColor", &cor)
+        .into_bytes()
 }
 
 /// Inicial do nome, num círculo: ícone de Agentes sem arte própria.
