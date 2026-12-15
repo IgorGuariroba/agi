@@ -124,8 +124,10 @@ fn adicionar_mais_agentes_alterna_a_lista_pelo_teclado() {
     h.key_press(egui::Key::Escape);
     h.run();
     assert!(h.query_by_label("Ativar: fx").is_some(), "Esc não recolhe");
-    h.get_by_label("Adicionar mais Agentes").focus();
-    h.run();
+    assert!(
+        h.get_by_label("Adicionar mais Agentes").is_focused(),
+        "Esc tirou o foco"
+    );
     h.key_press(egui::Key::Enter);
     h.run();
     assert!(h.query_by_label("Ativar: fx").is_none());
@@ -151,6 +153,14 @@ fn tab_percorre_os_controles_na_ordem_da_regua() {
             "foco esperado em {nome:?}"
         );
     }
+    // Depois do último controle, o Tab sai para o corpo da página; o seguinte recomeça.
+    h.key_press(egui::Key::Tab);
+    h.run();
+    assert!(!h.get_by_label("Iniciar sem Agente").is_focused());
+    assert!(!h.get_by_label("Configurar todos").is_focused());
+    h.key_press(egui::Key::Tab);
+    h.run();
+    assert!(h.get_by_label("Configurar todos").is_focused());
 }
 
 #[test]

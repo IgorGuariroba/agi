@@ -511,6 +511,21 @@ fn foco_do_clique(ui: &egui::Ui, resposta: &egui::Response) -> bool {
     resposta.has_focus() && ui.data(|d| d.get_temp::<egui::Id>(chave)) != Some(resposta.id)
 }
 
+/// Na régua, Esc não muda o foco; o egui o solta. Devolve o foco ao último controle.
+fn manter_foco_no_esc(ui: &egui::Ui) {
+    let chave = egui::Id::new("primeira_ultimo_foco");
+    let focado = ui.memory(egui::Memory::focused);
+    if let Some(id) = focado {
+        ui.data_mut(|d| d.insert_temp(chave, id));
+    } else if ui.input(|i| i.key_pressed(egui::Key::Escape))
+        && let Some(id) = ui.data(|d| d.get_temp::<egui::Id>(chave))
+    {
+        ui.memory_mut(|m| m.request_focus(id));
+    } else {
+        ui.data_mut(|d| d.remove::<egui::Id>(chave));
+    }
+}
+
 fn anel(ui: &egui::Ui, rect: Rect, raio: f32) {
     let pintor = ui.painter();
     pintor.rect_stroke(
@@ -578,6 +593,7 @@ impl PrimeiraTela {
         let direita = x + largura;
         let topo = janela.top() + TOPO;
 
+        manter_foco_no_esc(ui);
         let (topo, todos) = cabecalho(ui, x, direita, topo, !self.fila);
         if todos {
             self.fila = true;
@@ -1171,6 +1187,16 @@ fn faixa(ui: &mut egui::Ui, x: f32, direita: f32, fim: f32, focar_sem: bool) -> 
         .on_hover_cursor(egui::CursorIcon::PointingHand);
     if focar_sem {
         resposta.request_focus();
+    }
+    // Depois do último controle, o Tab vai ao corpo da página (nada focado), e não de
+    // volta a "Configurar todos": um alvo invisível recebe o foco e o devolve na hora.
+    let corpo = ui.interact(
+        Rect::from_min_size(sem_rect.right_bottom(), Vec2::ZERO),
+        egui::Id::new("primeira_corpo"),
+        Sense::focusable_noninteractive(),
+    );
+    if corpo.has_focus() {
+        corpo.surrender_focus();
     }
     if resposta.has_focus() {
         ui.painter().rect_stroke(
