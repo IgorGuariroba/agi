@@ -49,9 +49,14 @@ enum PopoverBarra {
 }
 
 #[derive(Debug)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "Uma flag por prateleira da barra lateral."
+)]
 struct PrateleirasAbertas {
     trabalhando: bool,
     adiadas: bool,
+    importadas: bool,
     concluidas: bool,
 }
 
@@ -60,6 +65,7 @@ impl Default for PrateleirasAbertas {
         Self {
             trabalhando: true,
             adiadas: false,
+            importadas: true,
             concluidas: false,
         }
     }
@@ -420,6 +426,11 @@ impl BarraLateral {
             .into_iter()
             .map(|t| montar_resumo(estado, t, agora_s))
             .collect();
+        let importadas: Vec<ResumoCartao> = estado
+            .threads_importadas()
+            .into_iter()
+            .map(|t| montar_resumo(estado, t, agora_s))
+            .collect();
         let concluidas: Vec<ResumoCartao> = estado
             .threads_concluidas()
             .into_iter()
@@ -494,7 +505,45 @@ impl BarraLateral {
             ui.add_space(4.0);
         }
 
+        self.desenhar_secao_importadas(ui, &importadas, ativa, projetos, agora_s, acoes_cartao);
+
         self.desenhar_secao_concluidas(ui, &concluidas, ativa, projetos, agora_s, acoes_cartao);
+    }
+
+    /// Grupo `Importadas` com a contagem das Threads trazidas do histórico (casca.44).
+    fn desenhar_secao_importadas(
+        &mut self,
+        ui: &mut egui::Ui,
+        importadas: &[ResumoCartao],
+        ativa: Option<&ThreadId>,
+        projetos: &[ProjetoResumo],
+        agora_s: u64,
+        acoes_cartao: &mut Vec<AcaoCartao>,
+    ) {
+        if importadas.is_empty() {
+            return;
+        }
+        if cabecalho_prateleira(
+            ui,
+            "Importadas",
+            importadas.len(),
+            self.prateleiras.importadas,
+        ) {
+            self.prateleiras.importadas = !self.prateleiras.importadas;
+        }
+        if self.prateleiras.importadas {
+            for cartao in importadas {
+                desenhar_linha_compacta(
+                    ui,
+                    cartao,
+                    ativa == Some(&cartao.id),
+                    projetos,
+                    agora_s,
+                    acoes_cartao,
+                );
+            }
+        }
+        ui.add_space(4.0);
     }
 
     fn desenhar_secao_concluidas(

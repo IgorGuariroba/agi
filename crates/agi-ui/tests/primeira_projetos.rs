@@ -126,6 +126,32 @@ fn desabilitado(h: &Harness<'static, AppUi<TransporteMemoria>>, rotulo: &str) ->
     h.get_by_label(rotulo).accesskit_node().is_disabled()
 }
 
+/// casca.44: início no Projeto importado, grupo Importadas e toast de 360x46 dispensável.
+fn conferir_inicio_e_toast(h: &mut Harness<'static, AppUi<TransporteMemoria>>) {
+    // Migalhas e início: botão de nova conversa no Projeto, linha sem Projeto e o grupo
+    // Importadas com as 2 Threads reais.
+    assert!(h.query_by_label("Nova conversa em alfa").is_some());
+    assert!(h.query_by_label("ou comece sem um Projeto").is_some());
+    assert!(h.query_by_label("Importadas (2)").is_some());
+    // Toast de 360x46 no canto superior direito, com botão de dispensar.
+    let toast = h.get_by_label("Notificação: 2 conversas importadas").rect();
+    assert!(
+        (toast.width() - 360.).abs() < 1.5 && (toast.height() - 46.).abs() < 1.5,
+        "toast {toast:?}"
+    );
+    assert!(
+        (toast.max.x - 1408.).abs() < 1.5 && (toast.min.y - 84.).abs() < 1.5,
+        "toast fora do canto {toast:?}"
+    );
+    h.get_by_label("Dispensar").click();
+    h.run_steps(2);
+    assert!(
+        h.query_by_label("Notificação: 2 conversas importadas")
+            .is_none()
+    );
+    assert!(h.query_by_label("Importadas (2)").is_some());
+}
+
 #[test]
 fn encontrar_revisar_marcar_e_importar_os_projetos() {
     let raiz = tempfile::tempdir().unwrap();
@@ -210,7 +236,6 @@ fn encontrar_revisar_marcar_e_importar_os_projetos() {
             ("gama".to_owned(), "s0".to_owned(), "olá gama".to_owned()),
         ]
     );
-    assert!(h.query_by_label("2 Threads importadas").is_some());
     // A primeira tela some e o app abre no Projeto mais recente.
     assert!(h.query_by_label("Revisar os 3").is_none());
     assert!(h.query_by_label("Ocultar").is_none());
@@ -218,6 +243,7 @@ fn encontrar_revisar_marcar_e_importar_os_projetos() {
         h.query_all_by_label("alfa").next().is_some(),
         "Projeto alfa ausente"
     );
+    conferir_inicio_e_toast(&mut h);
     // Os Projetos importados ficam salvos com a barra lateral; o desmarcado, não.
     let salvo = std::fs::read_to_string(raiz.path().join("barra.json")).unwrap();
     let projetos = raiz.path().join("projetos");

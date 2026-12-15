@@ -610,6 +610,8 @@ pub struct EstadoApp {
     pub conexao: EstadoConexao,
     pub avisos: VecDeque<String>,
     pub projetos: Vec<ProjetoResumo>,
+    /// **Threads** importadas do histórico (seção `Importadas`), na ordem de importação.
+    pub(crate) importadas: Vec<ThreadId>,
     pub ordem_threads: Vec<ThreadId>,
     pub threads: HashMap<ThreadId, EstadoThread>,
     pub thread_ativa: Option<ThreadId>,
@@ -655,6 +657,7 @@ impl EstadoApp {
             conexao: EstadoConexao::Conectando,
             avisos: VecDeque::new(),
             projetos: vec![projeto_padrao],
+            importadas: Vec::new(),
             ordem_threads: Vec::new(),
             threads: HashMap::new(),
             thread_ativa: None,
@@ -1126,6 +1129,26 @@ impl EstadoApp {
         lista
     }
 
+    /// Registra localmente uma **Thread** importada no seu **Projeto** (casca.44), antes de o
+    /// daemon anunciar seus eventos.
+    pub(crate) fn registrar_importada(&mut self, thread: ThreadId, pasta: PathBuf) {
+        let projeto = self.incluir_pasta(pasta);
+        self.garantir_thread(&thread);
+        self.associar_thread_projeto(&thread, projeto);
+        if !self.importadas.contains(&thread) {
+            self.importadas.push(thread);
+        }
+    }
+
+    /// **Threads** importadas do histórico (seção `Importadas`, casca.44).
+    #[must_use]
+    pub fn threads_importadas(&self) -> Vec<&EstadoThread> {
+        self.importadas
+            .iter()
+            .filter_map(|id| self.threads.get(id))
+            .collect()
+    }
+
     /// **Threads** marcadas como concluídas na barra lateral (seção `Concluídas`).
     #[must_use]
     pub fn threads_concluidas(&self) -> Vec<&EstadoThread> {
@@ -1134,6 +1157,7 @@ impl EstadoApp {
             .ordem_threads
             .iter()
             .rev()
+            .filter(|id| !self.importadas.contains(id))
             .filter_map(|id| self.threads.get(id))
             .filter(|t| {
                 t.concluida_na_barra
@@ -1782,10 +1806,11 @@ impl EstadoApp {
         pedido: String,
         resposta: Option<String>,
         inicio_unix_s: Option<u64>,
-    ) -> Comando {
-        Comando::ImportarThread {
+    ) -> (ThreadId, Comando) {
+        let thread = self.novo_id_thread();
+        let comando = Comando::ImportarThread {
             comando: self.proximo_comando_id(),
-            thread: self.novo_id_thread(),
+            thread: thread.clone(),
             destino: agi_protocolo::Destino {
                 pasta: Some(pasta),
                 agente: Some(agente),
@@ -1795,7 +1820,8 @@ impl EstadoApp {
             pedido,
             resposta,
             inicio_unix_s,
-        }
+        };
+        (thread, comando)
     }
 
     fn proximo_comando_id(&mut self) -> ComandoId {
