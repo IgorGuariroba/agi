@@ -1107,10 +1107,14 @@ impl Explorar {
             .id_salt("explorar_corpo")
             .auto_shrink([false, false])
             .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
-            .show(ui, |ui| match self.etapa {
-                Etapa::Provedor => self.passo_provedor(ui),
-                Etapa::Identidade => self.passo_identidade(ui),
-                Etapa::Configuracao => self.passo_configuracao(ui, pedido),
+            .show(ui, |ui| {
+                // O conteúdo mantém a margem direita de 24 px; a barra fica fora dele.
+                ui.set_max_width(718.);
+                match self.etapa {
+                    Etapa::Provedor => self.passo_provedor(ui),
+                    Etapa::Identidade => self.passo_identidade(ui),
+                    Etapa::Configuracao => self.passo_configuracao(ui, pedido),
+                }
             });
     }
 
