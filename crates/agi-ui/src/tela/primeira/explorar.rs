@@ -1403,8 +1403,9 @@ impl Explorar {
             vec2(16., 16.),
         );
         // Selecionado, o Codex fica claro como o texto (régua: currentColor).
-        let claro = (ativo && nome == "Codex")
-            .then(|| egui::include_image!("../../../assets/agentes/claro/codex.svg"));
+        let claro = (ativo && nome == "Codex").then_some(egui::include_image!(
+            "../../../assets/agentes/claro/codex.svg"
+        ));
         match claro.or_else(|| icone_do_agente(nome)) {
             Some(fonte_icone) => imagem(ui, fonte_icone, icone, Color32::WHITE),
             None => inicial(ui, icone, nome),
