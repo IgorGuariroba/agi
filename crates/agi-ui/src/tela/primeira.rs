@@ -82,6 +82,25 @@ pub(super) struct PrimeiraTela {
     prontos: [bool; 3],
     /// Pasta dos executáveis dos Agentes no lugar do `PATH` (testes).
     pasta: Option<PathBuf>,
+    /// Agentes que o próprio executável diz estarem com a conta conectada.
+    conectados: Arc<Mutex<[bool; 3]>>,
+    /// Estado do passo de login do cartão em andamento.
+    passo: Passo,
+}
+
+/// Escolhas no passo de login do cartão em andamento; some quando o cartão fecha.
+#[derive(Debug, Default)]
+struct Passo {
+    /// "Outras formas de entrar" abertas.
+    outras_abertas: bool,
+    /// Método escolhido em "Outras formas de entrar" (Console ou SSO).
+    metodo: Option<Metodo>,
+    /// Login interrompido ao abrir o terminal ("Login interrompido.").
+    parado: bool,
+    /// Terminal embutido do login.
+    terminal: Option<login_agente::TerminalLogin>,
+    /// O terminal acabou de abrir e recebe o foco no próximo quadro.
+    focar_terminal: bool,
 }
 
 impl PrimeiraTela {
@@ -102,6 +121,18 @@ struct Agente {
     login: &'static str,
     /// Argumentos do executável para entrar na conta; vazio enquanto o fluxo não existe.
     entrar: &'static [&'static str],
+    /// Argumentos que saem com código 0 quando o Agente já entrou na conta.
+    status: &'static [&'static str],
+    /// Métodos em "Outras formas de entrar".
+    outras: &'static [(&'static str, Metodo)],
+}
+
+/// Outra forma de entrar na conta do Agente.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Metodo {
+    Console,
+    Sso,
+    Terminal,
 }
 
 fn principais() -> [Agente; 3] {
@@ -112,6 +143,12 @@ fn principais() -> [Agente; 3] {
             executavel: "claude",
             login: "claude.com",
             entrar: &["auth", "login"],
+            status: &["auth", "status"],
+            outras: &[
+                ("Anthropic Console", Metodo::Console),
+                ("Login único", Metodo::Sso),
+                ("Usar um terminal", Metodo::Terminal),
+            ],
         },
         Agente {
             nome: "Codex",
@@ -119,6 +156,8 @@ fn principais() -> [Agente; 3] {
             executavel: "codex",
             login: "auth.openai.com",
             entrar: &["login"],
+            status: &["login", "status"],
+            outras: &[("Usar um terminal", Metodo::Terminal)],
         },
         Agente {
             nome: "Antigravity",
@@ -126,6 +165,8 @@ fn principais() -> [Agente; 3] {
             executavel: "agy",
             login: "accounts.google.com",
             entrar: &[],
+            status: &[],
+            outras: &[],
         },
     ]
 }
@@ -370,6 +411,7 @@ impl PrimeiraTela {
                         let caminho =
                             login_agente::executavel(self.pasta.as_deref(), agente.executavel);
                         ler_versao(ctx, &self.versoes, i, caminho);
+                        self.reler(ctx, i);
                     }
                 }
                 let estilo = ui.style_mut();
@@ -403,6 +445,7 @@ impl PrimeiraTela {
             self.fila = true;
             self.configurando = Some(0);
         }
+        self.marcar_conectados();
         let inicio = topo + 89.;
         let fim_agentes = self.agentes(ui, x, direita, inicio);
         let lista = x + LISTA;
@@ -411,6 +454,9 @@ impl PrimeiraTela {
         let mut fim = mais.bottom();
         if self.expandido {
             fim = grade(ui, lista, direita, fim);
+        }
+        if self.passo.terminal.is_some() {
+            fim = self.painel_terminal(ui, lista, direita, fim);
         }
 
         faixa(ui, x, direita, fim)
@@ -527,7 +573,7 @@ impl PrimeiraTela {
                 Color32::WHITE,
             );
             // Como o flex da régua, o nome ocupa a linha até 12 px antes do botão.
-            let pronto = self.prontos[i];
+            let pronto = self.pronto(i);
             // Na fila ficam só os Agentes depois do que está em andamento.
             let na_fila = !pronto && self.fila && self.configurando.is_some_and(|c| i > c);
             let botao_largura = match (em_andamento, na_fila || pronto) {
@@ -619,6 +665,16 @@ impl PrimeiraTela {
         );
         let versao = self.versoes.lock().map_or(None, |v| v[i].clone());
         let fase = self.login.as_ref().map(Login::fase);
+        let vista = Vista {
+            fase: fase.as_ref(),
+            login: if self.passo.metodo == Some(Metodo::Console) {
+                "platform.claude.com"
+            } else {
+                agente.login
+            },
+            parado: self.passo.parado,
+            outras_abertas: self.passo.outras_abertas,
+        };
         let (acao, extra) = passos(
             ui,
             lista + 32.,
@@ -626,10 +682,11 @@ impl PrimeiraTela {
             linha + PASSOS,
             agente,
             versao.as_deref(),
-            fase.as_ref(),
+            vista,
         );
         if cancelar.clicked() {
             self.proximo(i);
+            self.reler(ui.ctx(), i);
         } else if fase == Some(Fase::Pronto) {
             self.prontos[i] = true;
             self.proximo(i);
@@ -642,20 +699,64 @@ impl PrimeiraTela {
     /// Encerra o cartão `i` e, com "Configurar todos", passa ao próximo Agente da fila.
     fn proximo(&mut self, i: usize) {
         self.login = None;
-        let seguinte = (i + 1..3).find(|&j| !self.prontos[j]);
+        self.passo = Passo::default();
+        let seguinte = (i + 1..3).find(|&j| !self.pronto(j));
         self.configurando = if self.fila { seguinte } else { None };
         if self.configurando.is_none() {
             self.fila = false;
         }
     }
 
+    /// O Agente `i` entrou na conta nesta tela ou já estava conectado.
+    fn pronto(&self, i: usize) -> bool {
+        self.prontos[i] || self.conectados.lock().is_ok_and(|c| c[i])
+    }
+
+    /// Pergunta ao executável, sem travar a tela, se o Agente `i` está com a conta conectada.
+    fn reler(&self, ctx: &egui::Context, i: usize) {
+        let Some(agente) = principais().into_iter().nth(i) else {
+            return;
+        };
+        let caminho = login_agente::executavel(self.pasta.as_deref(), agente.executavel);
+        let (ctx, conectados) = (ctx.clone(), Arc::clone(&self.conectados));
+        std::thread::spawn(move || {
+            let sim = login_agente::conectado(&caminho, agente.status);
+            if let Ok(mut c) = conectados.lock() {
+                c[i] = sim;
+            }
+            ctx.request_repaint();
+        });
+    }
+
+    /// Um Agente em andamento que ficou conectado (pelo terminal, por exemplo) fica pronto.
+    fn marcar_conectados(&mut self) {
+        if let Some(i) = self.configurando
+            && self.passo.terminal.is_none()
+            && self.pronto(i)
+        {
+            self.prontos[i] = true;
+            self.proximo(i);
+        }
+    }
+
+    fn iniciar_login(&mut self, ctx: &egui::Context, agente: &Agente) {
+        if agente.entrar.is_empty() {
+            return;
+        }
+        let caminho = login_agente::executavel(self.pasta.as_deref(), agente.executavel);
+        let mut argumentos: Vec<String> = agente.entrar.iter().map(|&a| a.to_owned()).collect();
+        match self.passo.metodo {
+            Some(Metodo::Console) => argumentos.push("--console".to_owned()),
+            Some(Metodo::Sso) => argumentos.push("--sso".to_owned()),
+            _ => {}
+        }
+        self.passo.parado = false;
+        self.login = Some(Login::iniciar(ctx, caminho, argumentos, self.pasta.clone()));
+    }
+
     fn agir(&mut self, ctx: &egui::Context, acao: AcaoPasso, agente: &Agente) {
         match acao {
-            AcaoPasso::Abrir if !agente.entrar.is_empty() => {
-                let caminho = login_agente::executavel(self.pasta.as_deref(), agente.executavel);
-                let argumentos = agente.entrar.iter().map(|&a| a.to_owned()).collect();
-                self.login = Some(Login::iniciar(ctx, caminho, argumentos, self.pasta.clone()));
-            }
+            AcaoPasso::Abrir => self.iniciar_login(ctx, agente),
             AcaoPasso::AbrirDeNovo => {
                 if let Some(login) = &self.login {
                     login.abrir_de_novo();
@@ -666,8 +767,140 @@ impl PrimeiraTela {
                     ctx.copy_text(url);
                 }
             }
-            AcaoPasso::Recomecar => self.login = None,
-            AcaoPasso::Abrir | AcaoPasso::Outras => {}
+            AcaoPasso::Recomecar => {
+                self.login = None;
+                self.passo.parado = false;
+            }
+            AcaoPasso::Outras => self.passo.outras_abertas = true,
+            AcaoPasso::Metodo(metodo) => {
+                self.passo.outras_abertas = false;
+                self.login = None;
+                match metodo {
+                    Metodo::Console => {
+                        self.passo.metodo = Some(metodo);
+                        self.passo.parado = false;
+                    }
+                    Metodo::Sso => {
+                        self.passo.metodo = Some(metodo);
+                        self.iniciar_login(ctx, agente);
+                    }
+                    Metodo::Terminal => {
+                        self.passo.parado = true;
+                        let comando = format!("{} {}", agente.executavel, agente.entrar.join(" "));
+                        self.passo.terminal = login_agente::TerminalLogin::iniciar(
+                            ctx,
+                            &comando,
+                            self.pasta.as_deref(),
+                        )
+                        .ok();
+                        self.passo.focar_terminal = true;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Terminal embutido abaixo da lista: cabeçalho, "Fechar" e a tela do shell. Devolve o fim.
+    fn painel_terminal(&mut self, ui: &mut egui::Ui, lista: f32, direita: f32, fim: f32) -> f32 {
+        let painel = Rect::from_min_max(
+            Pos2::new(lista + 1., fim + 16.),
+            Pos2::new(direita - 1., fim + 16. + 295.),
+        );
+        let pintor = ui.painter();
+        pintor.rect_filled(
+            painel,
+            CornerRadius::same(8),
+            Color32::from_black_alpha(153),
+        );
+        pintor.rect_stroke(
+            painel,
+            CornerRadius::same(8),
+            Stroke::new(1_f32, Color32::from_white_alpha(20)),
+            egui::StrokeKind::Inside,
+        );
+        texto(
+            ui,
+            painel.left() + 12.,
+            painel.top() + 18.,
+            "Revise o comando e pressione Enter para rodá-lo.",
+            fonte(11., false),
+            FRACO,
+        );
+        let fechar = botao(
+            ui,
+            painel.right() - 12.,
+            painel.top() + 6.,
+            24.,
+            7.,
+            "Fechar",
+            "Fechar",
+            12.,
+            false,
+        );
+        let area = Rect::from_min_max(
+            Pos2::new(painel.left() + 12., painel.top() + 40.),
+            Pos2::new(painel.right() - 12., painel.bottom() - 12.),
+        );
+        self.tela_terminal(ui, area);
+        if fechar.clicked() {
+            self.passo.terminal = None;
+            if let Some(i) = self.configurando {
+                self.reler(ui.ctx(), i);
+            }
+        }
+        painel.bottom()
+    }
+
+    /// Tela do shell: mostra o conteúdo e, com foco, envia o teclado ao terminal.
+    fn tela_terminal(&mut self, ui: &mut egui::Ui, area: Rect) {
+        let Some(terminal) = self.passo.terminal.as_mut() else {
+            return;
+        };
+        let id = ui.id().with("terminal_login");
+        let resposta = ui.interact(area, id, Sense::click());
+        let comando = terminal.comando().to_owned();
+        let conteudo = terminal.conteudo();
+        resposta.widget_info(|| {
+            let mut info = egui::WidgetInfo::labeled(
+                egui::WidgetType::TextEdit,
+                true,
+                format!("Entrada do terminal: {comando}"),
+            );
+            info.current_text_value = Some(conteudo.clone());
+            info
+        });
+        if resposta.clicked() || std::mem::take(&mut self.passo.focar_terminal) {
+            resposta.request_focus();
+        }
+        if resposta.has_focus() || ui.memory(|m| m.has_focus(id)) {
+            ui.memory_mut(|m| {
+                m.set_focus_lock_filter(
+                    id,
+                    egui::EventFilter {
+                        tab: true,
+                        horizontal_arrows: true,
+                        vertical_arrows: true,
+                        escape: false,
+                    },
+                );
+            });
+            for evento in ui.input(|i| i.events.clone()) {
+                if let Some(bytes) = bytes_do_evento(&evento) {
+                    terminal.digitar(&bytes);
+                }
+            }
+        }
+        let fonte_mono = FontId::monospace(12.);
+        for (n, linha) in conteudo.lines().enumerate() {
+            #[expect(clippy::cast_precision_loss, reason = "Poucas linhas.")]
+            let y = area.top() + n as f32 * 16.;
+            ui.painter().text(
+                Pos2::new(area.left(), y),
+                egui::Align2::LEFT_TOP,
+                linha,
+                fonte_mono.clone(),
+                TEXTO,
+            );
         }
     }
 }
@@ -868,6 +1101,7 @@ enum AcaoPasso {
     Copiar,
     Outras,
     Recomecar,
+    Metodo(Metodo),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -961,13 +1195,72 @@ struct Conteudo {
     /// Distância do topo do passo até a linha de ações.
     linha_acoes: f32,
     itens: Vec<(Tipo, String, AcaoPasso)>,
+    /// Segunda linha de ações: as "Outras formas de entrar".
+    metodos: Vec<(Tipo, String, AcaoPasso)>,
     erro: bool,
     /// Quanto a lista cresce (ou encolhe) em relação ao passo inicial.
     extra: f32,
 }
 
-fn conteudo_passo(agente: &Agente, fase: Option<&Fase>) -> Conteudo {
-    let login = agente.login;
+/// O que o passo de login mostra: fase do processo, domínio do método e "Outras formas".
+#[derive(Clone, Copy)]
+struct Vista<'a> {
+    fase: Option<&'a Fase>,
+    login: &'a str,
+    parado: bool,
+    outras_abertas: bool,
+}
+
+fn conteudo_passo(agente: &Agente, vista: Vista<'_>) -> Conteudo {
+    let mut conteudo = if vista.parado {
+        interrompido(agente)
+    } else {
+        conteudo_fase(agente, vista)
+    };
+    let outras = |c: &mut Conteudo| c.itens.retain(|(_, _, a)| *a != AcaoPasso::Outras);
+    if agente.outras.is_empty() {
+        outras(&mut conteudo);
+    } else if vista.outras_abertas {
+        outras(&mut conteudo);
+        conteudo.metodos = agente
+            .outras
+            .iter()
+            .map(|&(rotulo, metodo)| {
+                (
+                    Tipo::Secundario,
+                    rotulo.to_owned(),
+                    AcaoPasso::Metodo(metodo),
+                )
+            })
+            .collect();
+        conteudo.extra += 32.;
+    }
+    conteudo
+}
+
+/// Login interrompido ao abrir o terminal.
+fn interrompido(agente: &Agente) -> Conteudo {
+    Conteudo {
+        titulo: format!("Entrar no {}", agente.nome),
+        explicacao: "Login interrompido.".to_owned(),
+        linha_acoes: 50.,
+        itens: vec![
+            (Tipo::Primario, "Recomeçar".to_owned(), AcaoPasso::Recomecar),
+            (
+                Tipo::Link,
+                "Outras formas de entrar".to_owned(),
+                AcaoPasso::Outras,
+            ),
+        ],
+        metodos: Vec::new(),
+        erro: false,
+        extra: -20.,
+    }
+}
+
+fn conteudo_fase(agente: &Agente, vista: Vista<'_>) -> Conteudo {
+    let login = vista.login;
+    let fase = vista.fase;
     let abrir = format!("Abrir {login}");
     let (titulo, explicacao, linha_acoes, itens, erro, extra) = match fase {
         Some(Fase::Falhou) => (
@@ -1053,6 +1346,7 @@ fn conteudo_passo(agente: &Agente, fase: Option<&Fase>) -> Conteudo {
         explicacao,
         linha_acoes,
         itens,
+        metodos: Vec::new(),
         erro,
         extra,
     }
@@ -1067,7 +1361,7 @@ fn passos(
     topo: f32,
     agente: &Agente,
     versao: Option<&str>,
-    fase: Option<&Fase>,
+    vista: Vista<'_>,
 ) -> (Option<AcaoPasso>, f32) {
     let texto_x = lista + 32.;
     imagem(
@@ -1102,9 +1396,10 @@ fn passos(
         explicacao,
         linha_acoes,
         itens,
+        metodos,
         erro,
         extra,
-    } = conteudo_passo(agente, fase);
+    } = conteudo_passo(agente, vista);
     texto_linha(
         ui,
         texto_x,
@@ -1115,7 +1410,8 @@ fn passos(
         20.,
     );
     paragrafo(ui, Pos2::new(texto_x, passo + 22.), largura, explicacao);
-    let acao = acoes(ui, texto_x, passo + linha_acoes, &itens);
+    let acao = acoes(ui, texto_x, passo + linha_acoes, &itens)
+        .or_else(|| acoes(ui, texto_x, passo + linha_acoes + 31.5, &metodos));
     if erro {
         texto_linha(
             ui,
@@ -1128,6 +1424,36 @@ fn passos(
         );
     }
     (acao, extra)
+}
+
+/// Bytes que uma tecla ou texto do egui envia ao terminal.
+fn bytes_do_evento(evento: &egui::Event) -> Option<Vec<u8>> {
+    use egui::Key;
+    match evento {
+        egui::Event::Text(t) | egui::Event::Paste(t) => Some(t.as_bytes().to_vec()),
+        egui::Event::Key {
+            key,
+            pressed: true,
+            modifiers,
+            ..
+        } => {
+            let seq: &[u8] = match key {
+                Key::C if modifiers.ctrl => b"\x03",
+                Key::D if modifiers.ctrl => b"\x04",
+                Key::Enter => b"\r",
+                Key::Backspace => b"\x7f",
+                Key::Tab => b"\t",
+                Key::Escape => b"\x1b",
+                Key::ArrowUp => b"\x1b[A",
+                Key::ArrowDown => b"\x1b[B",
+                Key::ArrowRight => b"\x1b[C",
+                Key::ArrowLeft => b"\x1b[D",
+                _ => return None,
+            };
+            Some(seq.to_vec())
+        }
+        _ => None,
+    }
 }
 
 /// Lê a versão do Agente instalado sem travar a tela (`<executável> --version`).

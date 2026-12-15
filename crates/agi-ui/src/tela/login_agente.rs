@@ -2,7 +2,7 @@
 //!
 //! O processo imprime o link de login e espera o retorno do navegador. A tela abre o link
 //! com `xdg-open`; quando o processo termina com sucesso, o Agente está pronto.
-use std::io::{BufRead as _, BufReader};
+use std::io::{BufRead as _, BufReader, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -135,6 +135,123 @@ fn abrir(pasta: Option<&Path>, url: &str) -> bool {
         .stderr(Stdio::null())
         .status()
         .is_ok_and(|s| s.success())
+}
+
+/// `true` se o Agente já entrou na conta (`claude auth status`, `codex login status`: código 0).
+pub(super) fn conectado(executavel: &Path, argumentos: &[&str]) -> bool {
+    !argumentos.is_empty()
+        && Command::new(executavel)
+            .args(argumentos)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+}
+
+/// Terminal embutido do login: um shell real com o comando de login já digitado. Ele só roda
+/// com Enter, como na régua (revisão obrigatória).
+pub(super) struct TerminalLogin {
+    comando: String,
+    tela: Arc<Mutex<vt100::Parser>>,
+    entrada: Box<dyn std::io::Write + Send>,
+    processo: Box<dyn portable_pty::Child + Send + Sync>,
+}
+
+impl std::fmt::Debug for TerminalLogin {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TerminalLogin").finish_non_exhaustive()
+    }
+}
+
+/// Linhas e colunas do terminal de login.
+pub(super) const LINHAS: u16 = 14;
+pub(super) const COLUNAS: u16 = 80;
+
+impl TerminalLogin {
+    /// Abre o shell em `pasta_de_trabalho` e digita `comando` sem Enter. Com `pasta` (testes), o
+    /// shell é o `/bin/sh` e a `pasta` vem antes no `PATH`.
+    pub(super) fn iniciar(
+        ctx: &egui::Context,
+        comando: &str,
+        pasta: Option<&Path>,
+    ) -> Result<Self, String> {
+        use portable_pty::{CommandBuilder, NativePtySystem, PtySize, PtySystem as _};
+        let pty = NativePtySystem::default()
+            .openpty(PtySize {
+                rows: LINHAS,
+                cols: COLUNAS,
+                ..PtySize::default()
+            })
+            .map_err(|e| e.to_string())?;
+        let shell = match pasta {
+            Some(_) => "/bin/sh".into(),
+            None => std::env::var_os("SHELL").unwrap_or_else(|| "/bin/sh".into()),
+        };
+        let mut cmd = CommandBuilder::new(shell);
+        if let Ok(atual) = std::env::current_dir() {
+            cmd.cwd(atual);
+        }
+        cmd.env("TERM", "xterm-256color");
+        if let Some(pasta) = pasta {
+            let caminho = std::env::var_os("PATH").unwrap_or_default();
+            let mut novo = pasta.as_os_str().to_owned();
+            novo.push(":");
+            novo.push(caminho);
+            cmd.env("PATH", novo);
+        }
+        let mut leitor = pty.master.try_clone_reader().map_err(|e| e.to_string())?;
+        let mut entrada = pty.master.take_writer().map_err(|e| e.to_string())?;
+        let processo = pty.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
+        let tela = Arc::new(Mutex::new(vt100::Parser::new(LINHAS, COLUNAS, 0)));
+        let (parser, ctx) = (Arc::clone(&tela), ctx.clone());
+        std::thread::spawn(move || {
+            let mut buf = [0; 8192];
+            while let Ok(n) = std::io::Read::read(&mut leitor, &mut buf) {
+                if n == 0 {
+                    break;
+                }
+                if let Ok(mut p) = parser.lock() {
+                    p.process(&buf[..n]);
+                }
+                ctx.request_repaint();
+            }
+        });
+        entrada
+            .write_all(comando.as_bytes())
+            .map_err(|e| e.to_string())?;
+        Ok(Self {
+            comando: comando.to_owned(),
+            tela,
+            entrada,
+            processo,
+        })
+    }
+
+    /// Comando de login digitado ao abrir.
+    pub(super) fn comando(&self) -> &str {
+        &self.comando
+    }
+
+    /// Texto da tela, linha a linha.
+    pub(super) fn conteudo(&self) -> String {
+        self.tela
+            .lock()
+            .map_or_else(|_| String::new(), |p| p.screen().contents())
+    }
+
+    /// Envia bytes ao shell, como se digitados.
+    pub(super) fn digitar(&mut self, dados: &[u8]) {
+        let _ = self.entrada.write_all(dados);
+        let _ = self.entrada.flush();
+    }
+}
+
+impl Drop for TerminalLogin {
+    fn drop(&mut self) {
+        let _ = self.processo.kill();
+        let _ = self.processo.wait();
+    }
 }
 
 #[cfg(test)]

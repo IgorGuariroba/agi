@@ -23,10 +23,14 @@ fn escrever(pasta: &Path, nome: &str, script: &str) -> std::io::Result<()> {
 /// Instala `claude`, `codex` e `xdg-open` falsos em `pasta`.
 fn executaveis_falsos(pasta: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(pasta)?;
+    // No terminal (stdin é tty) o login conclui e grava `logado`; pela tela, espera o navegador.
     escrever(
         pasta,
         "claude",
-        "#!/bin/sh\n[ \"$1\" = --version ] && { echo '9.9.9 (Claude Code)'; exit 0; }\n\
+        "#!/bin/sh\nd=$(dirname \"$0\")\n\
+         [ \"$1\" = --version ] && { echo '9.9.9 (Claude Code)'; exit 0; }\n\
+         [ \"$2\" = status ] && { [ -e \"$d/logado\" ]; exit $?; }\n\
+         if [ -t 0 ]; then echo 'Login successful.'; touch \"$d/logado\"; exit 0; fi\n\
          echo 'If the browser did not open, visit:'\n\
          echo 'https://claude.ai/oauth/authorize?z-teste'\nread linha\nexit 1\n",
     )?;
@@ -34,6 +38,7 @@ fn executaveis_falsos(pasta: &Path) -> std::io::Result<()> {
         pasta,
         "codex",
         "#!/bin/sh\n[ \"$1\" = --version ] && { echo 'codex-cli 0.177.4'; exit 0; }\n\
+         [ \"$2\" = status ] && exit 1\n\
          echo 'https://auth.openai.com/oauth/authorize?teste'\nsleep 0.5\nexit 0\n",
     )?;
     escrever(
@@ -110,4 +115,66 @@ fn login_concluido_deixa_o_agente_pronto() {
     assert!(h.query_by_label("Cancelar configuração: Codex").is_none());
     assert!(h.query_by_label("Configurar Codex").is_none());
     assert_eq!(h.query_all_by_label("Não configurado").count(), 2);
+}
+
+#[test]
+fn outras_formas_de_entrar_oferecem_console_sso_e_terminal() {
+    let pasta = tempfile::tempdir().unwrap();
+    executaveis_falsos(&pasta.path().join("bin")).unwrap();
+    let mut h = harness(pasta.path());
+    h.run();
+    h.get_by_label("Configurar Claude").click();
+    h.run();
+    h.get_by_label("Outras formas de entrar").click();
+    h.run();
+    for nome in ["Anthropic Console", "Login único", "Usar um terminal"] {
+        assert!(h.query_by_label(nome).is_some(), "falta {nome:?}");
+    }
+    assert!(h.query_by_label("Outras formas de entrar").is_none());
+    h.get_by_label("Anthropic Console").click();
+    h.run();
+    assert!(h.query_by_label("Entrar em platform.claude.com").is_some());
+    assert!(h.query_by_label("Abrir platform.claude.com").is_some());
+    assert!(h.query_by_label("Outras formas de entrar").is_some());
+}
+
+#[test]
+fn login_pelo_terminal_roda_com_enter_e_deixa_o_agente_pronto() {
+    let pasta = tempfile::tempdir().unwrap();
+    executaveis_falsos(&pasta.path().join("bin")).unwrap();
+    let mut h = harness(pasta.path());
+    h.run();
+    h.get_by_label("Configurar Claude").click();
+    h.run();
+    h.get_by_label("Outras formas de entrar").click();
+    h.run();
+    h.get_by_label("Usar um terminal").click();
+    h.run();
+    for nome in [
+        "Revise o comando e pressione Enter para rodá-lo.",
+        "Fechar",
+        "Entrar no Claude",
+        "Login interrompido.",
+        "Recomeçar",
+    ] {
+        assert!(h.query_by_label(nome).is_some(), "falta {nome:?}");
+    }
+    esperar(&mut h, "Entrada do terminal: claude auth login");
+    h.key_press(egui::Key::Enter);
+    let limite = Instant::now() + Duration::from_secs(5);
+    while !pasta.path().join("bin/logado").exists() {
+        assert!(
+            Instant::now() < limite,
+            "o Enter não rodou o login no terminal"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+        h.run();
+    }
+    h.get_by_label("Fechar").click();
+    h.run();
+    esperar(&mut h, "Pronto");
+    assert!(
+        h.query_by_label("Revise o comando e pressione Enter para rodá-lo.")
+            .is_none()
+    );
 }

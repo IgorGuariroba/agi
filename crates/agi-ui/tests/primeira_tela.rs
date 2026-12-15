@@ -9,12 +9,17 @@ use eframe::egui;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 
+/// Sem executáveis de Agentes (pasta vazia): nada depende do que está instalado na máquina.
 fn app(config: Option<&Path>) -> AppUi<TransporteMemoria> {
-    AppUi::new(
+    let app = AppUi::new(
         TransporteMemoria::new(true),
         MapaAtalhos::default(),
         config.map(|c| c.join("atalhos.json")),
-    )
+    );
+    match config {
+        Some(c) => app.com_executaveis_de_agentes(c.join("sem-agentes")),
+        None => app,
+    }
 }
 
 fn harness(app: AppUi<TransporteMemoria>) -> Harness<'static, AppUi<TransporteMemoria>> {
