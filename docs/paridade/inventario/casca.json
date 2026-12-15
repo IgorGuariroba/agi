@@ -5248,5 +5248,1071 @@
       "target/paridade/explorar/casca/evidencias/13.json"
     ],
     "somente_fonte": "A lista do ACP Registry vem da rede (contagem e textos mudam), e 'Add', 'Sign in to Codex', 'Configure manually' e os links 'About' configuram ou abrem serviços reais; a régua foi explorada só até o passo 'Identity'."
+  },
+  {
+    "id": "casca.40",
+    "titulo": "Depois de 'Find my projects': 'Import projects and their threads' e 'Review all 3'",
+    "roteiro": {
+      "fixture": "Raiz isolada da régua (HOME = raiz, `projeto` vazio) com histórico falso: Claude Code em `~/.claude/projects/<cwd com / e . trocados por ->/<uuid>.jsonl` (uma linha `type:user` com `cwd`) para alfa (2026-12-10) e gama (2026-12-12); Codex em `~/.codex/sessions/AAAA/MM/DD/rollout-*.jsonl` (linha `session_meta` com `payload.cwd`) para beta (2026-12-11) e alfa (2026-12-13). alfa e beta são repositórios git com `origin` `https://github.com/exemplo/alfa.git` e `git@github.com:exemplo/beta.git`; gama não tem git. Janela 1440x900, escala 1, prefers-color-scheme escuro, tela inicial /welcome, stub de window.open. Antigravity pronto exige login real numa conta Google, feito com o usuário em 2026-12-15; a credencial ficou só no HOME isolado da régua, apagado depois.",
+      "passos": [
+        "Abrir a primeira tela com o Antigravity pronto (casca.31).",
+        "Na faixa Projetos (casca.29), clicar em 'Find my projects'.",
+        "Medir a faixa Projetos e o rodapé."
+      ],
+      "esperado": "A faixa troca 'Bring in your projects' por 'Import projects and their threads' (14px/500) e, abaixo, 'From your Claude Code and Codex history' (12px cinza, 1 linha). À direita, o botão 'Review all 3' (97x24, 12px/500). A caixa de estatísticas some. O rodapé sobe para y=473 e mantém só 'Start' (primário, habilitado). O 3 é o número de pastas achadas (alfa, beta, gama).",
+      "controles": [
+        {
+          "regua": "Review all 3",
+          "agi": "Revisar todos (3)",
+          "ancora": "direita",
+          "texto": [
+            "x",
+            "y",
+            "largura",
+            "altura"
+          ]
+        },
+        {
+          "regua": "Start",
+          "agi": "Iniciar",
+          "ancora": "direita"
+        }
+      ]
+    },
+    "estados": [
+      "Agente pronto: Projetos achados, lista recolhida"
+    ],
+    "comportamento": "O clique lê o histórico do Claude Code e do Codex e agrupa por pasta; o botão passa a mostrar o total de pastas. Nada foi importado ainda: 'Start' continua só iniciando. Com 0 resultados (casca.45), a faixa inteira some.",
+    "medidas": [
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "valores": {
+          "projetos": {
+            "x": 360,
+            "y": 388.2,
+            "largura": 50.6,
+            "altura": 40,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "400",
+            "altura_linha": "40px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Projects"
+          },
+          "titulo": {
+            "x": 528,
+            "y": 392.2,
+            "largura": 443.3,
+            "altura": 20,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Import projects and their threads"
+          },
+          "subtitulo": {
+            "x": 528,
+            "y": 412.2,
+            "largura": 443.3,
+            "altura": 16,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "400",
+            "altura_linha": "16px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "From your Claude Code and Codex history"
+          },
+          "revisar": {
+            "x": 983.3,
+            "y": 398.2,
+            "largura": 96.7,
+            "altura": 24,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#f5f5f5",
+            "fundo": "#0a0a0a",
+            "raio": "8px",
+            "padding": "0px 7px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Review all 3"
+          },
+          "iniciar": {
+            "x": 1026.4,
+            "y": 473.2,
+            "largura": 53.6,
+            "altura": 32,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#ffffff",
+            "fundo": "#346bf1",
+            "raio": "8px",
+            "padding": "0px 11px",
+            "borda": "1px #346bf1",
+            "sombra": "oklab(0.999994 0.0000455678 0.0000200868 / 0.16) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0.571 -0.021951 -0.20885 / 0.24) 0px 1px 2px 0px",
+            "nome": "Start"
+          }
+        }
+      }
+    ],
+    "textos": [
+      "Projects",
+      "Import projects and their threads",
+      "From your Claude Code and Codex history",
+      "Review all 3",
+      "Start"
+    ],
+    "atalhos": [],
+    "persistencia": "Nada gravado; a leitura do histórico é só de leitura.",
+    "fontes": [
+      "target/paridade/explorar/casca/evidencias/projetos4-02-clique/regua.png",
+      "target/paridade/explorar/casca/evidencias/projetos4-02-clique/dom.json",
+      "target/paridade/explorar/casca/evidencias/projetos4-02-clique/aria.json"
+    ],
+    "somente_fonte": "Exige login real numa conta Google (serviço externo e credencial do usuário) para o Antigravity chegar a 'Ready' e liberar a faixa Projetos. Observado uma vez com o usuário; a comparação automática não reproduz o estado."
+  },
+  {
+    "id": "casca.41",
+    "titulo": "Revisão das pastas achadas: lista agrupada pelo remoto git, '0 of 3 selected'",
+    "roteiro": {
+      "fixture": "Raiz isolada da régua (HOME = raiz, `projeto` vazio) com histórico falso: Claude Code em `~/.claude/projects/<cwd com / e . trocados por ->/<uuid>.jsonl` (uma linha `type:user` com `cwd`) para alfa (2026-12-10) e gama (2026-12-12); Codex em `~/.codex/sessions/AAAA/MM/DD/rollout-*.jsonl` (linha `session_meta` com `payload.cwd`) para beta (2026-12-11) e alfa (2026-12-13). alfa e beta são repositórios git com `origin` `https://github.com/exemplo/alfa.git` e `git@github.com:exemplo/beta.git`; gama não tem git. Janela 1440x900, escala 1, prefers-color-scheme escuro, tela inicial /welcome, stub de window.open. Antigravity pronto exige login real numa conta Google, feito com o usuário em 2026-12-15; a credencial ficou só no HOME isolado da régua, apagado depois.",
+      "passos": [
+        "Chegar ao estado de casca.40.",
+        "Clicar em 'Review all 3'.",
+        "Medir a caixa de revisão, a barra de seleção e as linhas."
+      ],
+      "esperado": "'Review all 3' vira 'Hide' (57x24, com seta para cima; fundo cinza translúcido porque o ponteiro ficou sobre ele). Uma caixa de seleção geral (desmarcada) aparece à esquerda do título 'Import projects and their threads'. Abre a lista com a barra '0 of 3 selected' (12px cinza, role status) e os botões 'Select all' e 'Select none' (este desabilitado com 0 marcados), alinhados à direita. A lista rola e traz uma linha por repositório, agrupada pelo remoto git: caixa de seleção (desmarcada), nome (14px/500, largura fixa de 47px: 'exemplo/alfa' aparece truncado como 'exe…' e 'exemplo/beta' como 'exem…'), caminho em mono 11px cinza truncado no meio com '…' e a pasta ao fim ('…alfa', '… beta'), ícones das origens (Claude Code, Codex), nº de sessões ('2') e 'now'. Segue 'exemplo/beta' (só o ícone do Codex, '1'). Abaixo, o grupo recolhido 'Other folders' (com caixa de seleção e seta para a direita) e '1 folder'. O 'Start' fica abaixo, à direita. O rodapé desce para y=605 e mostra 'Start'.",
+      "controles": [
+        {
+          "regua": "Hide",
+          "agi": "Ocultar",
+          "ancora": "direita"
+        },
+        {
+          "regua": "Select all",
+          "agi": "Selecionar todos",
+          "ancora": "direita"
+        },
+        {
+          "regua": "Select none",
+          "agi": "Limpar seleção",
+          "ancora": "direita"
+        },
+        {
+          "regua": "Start",
+          "agi": "Iniciar",
+          "ancora": "direita"
+        }
+      ]
+    },
+    "estados": [
+      "Revisão aberta, nada selecionado"
+    ],
+    "comportamento": "Repositórios com remoto git são unidos pelo nome do remoto ('exemplo/alfa' vem de https://github.com/exemplo/alfa.git; 'exemplo/beta' de git@github.com:exemplo/beta.git), somando as sessões de Claude Code e Codex. Pastas sem git ficam no grupo 'Other folders', recolhido. 'Select none' fica desabilitado com 0 marcados. A lista tem rolagem própria; com 3 pastas não houve overflow, então o limite de altura não foi observado.",
+    "medidas": [
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "valores": {
+          "ocultar": {
+            "x": 1023.3,
+            "y": 398.2,
+            "largura": 56.7,
+            "altura": 24,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#f5f5f5",
+            "fundo": "#0a0a0a",
+            "raio": "8px",
+            "padding": "0px 7px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Hide"
+          },
+          "contagem": {
+            "x": 498,
+            "y": 440.2,
+            "largura": 78.1,
+            "altura": 16,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "400",
+            "altura_linha": "16px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "0 of 3 selected"
+          },
+          "todos": {
+            "x": 929.9,
+            "y": 436.2,
+            "largura": 64.7,
+            "altura": 24,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "8px",
+            "padding": "0px 7px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Select all"
+          },
+          "nenhum": {
+            "x": 998.6,
+            "y": 436.2,
+            "largura": 79.4,
+            "altura": 24,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "8px",
+            "padding": "0px 7px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Select none"
+          },
+          "nome_alfa": {
+            "x": 524,
+            "y": 470.2,
+            "largura": 47.1,
+            "altura": 20,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "exemplo/alfa"
+          },
+          "caminho_alfa": {
+            "x": 579.1,
+            "y": 474.2,
+            "largura": 310.5,
+            "altura": 16,
+            "fonte": "ui-monospace, SF Mono, SFMono-Regular, Menlo, Consolas, Liberation Mono, monospace",
+            "tamanho": "11px",
+            "peso": "400",
+            "altura_linha": "16px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "/home/igor/.t3/projects/agi/target/paridade/explorar/casca/raiz-projetos/projetos/"
+          },
+          "sessoes_alfa": {
+            "x": 986,
+            "y": 472.2,
+            "largura": 40,
+            "altura": 16,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "400",
+            "altura_linha": "16px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "2"
+          },
+          "agora_alfa": {
+            "x": 1030,
+            "y": 472.2,
+            "largura": 36,
+            "altura": 16,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "400",
+            "altura_linha": "16px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "now"
+          },
+          "nome_beta": {
+            "x": 524,
+            "y": 504.2,
+            "largura": 49.5,
+            "altura": 20,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "exemplo/beta"
+          },
+          "sessoes_beta": {
+            "x": 986,
+            "y": 506.2,
+            "largura": 40,
+            "altura": 16,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "400",
+            "altura_linha": "16px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "1"
+          },
+          "outras": {
+            "x": 544,
+            "y": 538.2,
+            "largura": 80.9,
+            "altura": 20,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "400",
+            "altura_linha": "20px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Other folders"
+          },
+          "outras_n": {
+            "x": 1026.0,
+            "y": 540.2,
+            "largura": 40.0,
+            "altura": 16,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "400",
+            "altura_linha": "16px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "1 folder"
+          },
+          "iniciar": {
+            "x": 1026.4,
+            "y": 605.2,
+            "largura": 53.6,
+            "altura": 32,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#ffffff",
+            "fundo": "#346bf1",
+            "raio": "8px",
+            "padding": "0px 11px",
+            "borda": "1px #346bf1",
+            "sombra": "oklab(0.999994 0.0000455678 0.0000200868 / 0.16) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0.571 -0.021951 -0.20885 / 0.24) 0px 1px 2px 0px",
+            "nome": "Start"
+          }
+        }
+      }
+    ],
+    "textos": [
+      "Hide",
+      "0 of 3 selected",
+      "Select all",
+      "Select none",
+      "exemplo/alfa",
+      "exemplo/beta",
+      "Other folders",
+      "1 folder",
+      "now",
+      "Start"
+    ],
+    "atalhos": [],
+    "persistencia": "Seleção só na tela.",
+    "fontes": [
+      "target/paridade/explorar/casca/evidencias/projetos4-03-revisar/regua.png",
+      "target/paridade/explorar/casca/evidencias/projetos4-03-revisar/dom.json",
+      "target/paridade/explorar/casca/evidencias/projetos4-03-revisar/aria.json"
+    ],
+    "somente_fonte": "Exige login real numa conta Google (serviço externo e credencial do usuário) para o Antigravity chegar a 'Ready' e liberar a faixa Projetos. Observado uma vez com o usuário; a comparação automática não reproduz o estado."
+  },
+  {
+    "id": "casca.42",
+    "titulo": "'Other folders' expandido: pasta sem git",
+    "roteiro": {
+      "fixture": "Raiz isolada da régua (HOME = raiz, `projeto` vazio) com histórico falso: Claude Code em `~/.claude/projects/<cwd com / e . trocados por ->/<uuid>.jsonl` (uma linha `type:user` com `cwd`) para alfa (2026-12-10) e gama (2026-12-12); Codex em `~/.codex/sessions/AAAA/MM/DD/rollout-*.jsonl` (linha `session_meta` com `payload.cwd`) para beta (2026-12-11) e alfa (2026-12-13). alfa e beta são repositórios git com `origin` `https://github.com/exemplo/alfa.git` e `git@github.com:exemplo/beta.git`; gama não tem git. Janela 1440x900, escala 1, prefers-color-scheme escuro, tela inicial /welcome, stub de window.open. Antigravity pronto exige login real numa conta Google, feito com o usuário em 2026-12-15; a credencial ficou só no HOME isolado da régua, apagado depois.",
+      "passos": [
+        "Chegar ao estado de casca.41.",
+        "Clicar na linha 'Other folders'.",
+        "Medir a linha da pasta sem git e o rodapé."
+      ],
+      "esperado": "O grupo abre (a seta vira para baixo) e mostra a pasta 'gama' sem nome de remoto: caixa de seleção própria (desmarcada) e só o caminho em mono 12px, truncado no meio com '…' e 'gama' ao fim (x=548, recuado em relação aos repositórios), '1' sessão e 'now'. O rodapé desce para y=633. 'Other folders' e '1 folder' ficam onde estavam; '0 of 3 selected' não muda.",
+      "controles": [
+        {
+          "regua": "Other folders",
+          "agi": "Outras pastas"
+        },
+        {
+          "regua": "Start",
+          "agi": "Iniciar",
+          "ancora": "direita"
+        }
+      ]
+    },
+    "estados": [
+      "Revisão aberta, 'Other folders' expandido"
+    ],
+    "comportamento": "Expandir não altera a seleção. Sem remoto git, a linha não tem título: o caminho ocupa o lugar do nome. A linha não mostra ícone de origem, embora gama venha do Claude Code. O clique para recolher de novo não foi capturado.",
+    "medidas": [
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "valores": {
+          "outras": {
+            "x": 544,
+            "y": 538.2,
+            "largura": 80.9,
+            "altura": 20,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "400",
+            "altura_linha": "20px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Other folders"
+          },
+          "outras_n": {
+            "x": 1026.0,
+            "y": 540.2,
+            "largura": 40.0,
+            "altura": 16,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "400",
+            "altura_linha": "16px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "1 folder"
+          },
+          "caminho_gama": {
+            "x": 548,
+            "y": 570.2,
+            "largura": 339.2,
+            "altura": 16,
+            "fonte": "ui-monospace, SF Mono, SFMono-Regular, Menlo, Consolas, Liberation Mono, monospace",
+            "tamanho": "12px",
+            "peso": "400",
+            "altura_linha": "16px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "/home/igor/.t3/projects/agi/target/paridade/explorar/casca/raiz-projetos/projetos/"
+          },
+          "pasta_gama": {
+            "x": 887.2,
+            "y": 570.2,
+            "largura": 28.8,
+            "altura": 16,
+            "fonte": "ui-monospace, SF Mono, SFMono-Regular, Menlo, Consolas, Liberation Mono, monospace",
+            "tamanho": "12px",
+            "peso": "400",
+            "altura_linha": "16px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "gama"
+          },
+          "sessoes_gama": {
+            "x": 986,
+            "y": 570.2,
+            "largura": 40,
+            "altura": 16,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "400",
+            "altura_linha": "16px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "1"
+          },
+          "agora_gama": {
+            "x": 1030,
+            "y": 570.2,
+            "largura": 36,
+            "altura": 16,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "400",
+            "altura_linha": "16px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "now"
+          },
+          "iniciar": {
+            "x": 1026.4,
+            "y": 633.2,
+            "largura": 53.6,
+            "altura": 32,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#ffffff",
+            "fundo": "#346bf1",
+            "raio": "8px",
+            "padding": "0px 11px",
+            "borda": "1px #346bf1",
+            "sombra": "oklab(0.999994 0.0000455678 0.0000200868 / 0.16) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0.571 -0.021951 -0.20885 / 0.24) 0px 1px 2px 0px",
+            "nome": "Start"
+          }
+        }
+      }
+    ],
+    "textos": [
+      "Other folders",
+      "1 folder",
+      "gama",
+      "now",
+      "Start"
+    ],
+    "atalhos": [],
+    "persistencia": "Estado de expansão só na tela.",
+    "fontes": [
+      "target/paridade/explorar/casca/evidencias/projetos4-04-outras/regua.png",
+      "target/paridade/explorar/casca/evidencias/projetos4-04-outras/dom.json",
+      "target/paridade/explorar/casca/evidencias/projetos4-04-outras/aria.json"
+    ],
+    "somente_fonte": "Exige login real numa conta Google (serviço externo e credencial do usuário) para o Antigravity chegar a 'Ready' e liberar a faixa Projetos. Observado uma vez com o usuário; a comparação automática não reproduz o estado."
+  },
+  {
+    "id": "casca.43",
+    "titulo": "'Select all': '3 of 3 selected' e 'Import 3 projects and start'",
+    "roteiro": {
+      "fixture": "Raiz isolada da régua (HOME = raiz, `projeto` vazio) com histórico falso: Claude Code em `~/.claude/projects/<cwd com / e . trocados por ->/<uuid>.jsonl` (uma linha `type:user` com `cwd`) para alfa (2026-12-10) e gama (2026-12-12); Codex em `~/.codex/sessions/AAAA/MM/DD/rollout-*.jsonl` (linha `session_meta` com `payload.cwd`) para beta (2026-12-11) e alfa (2026-12-13). alfa e beta são repositórios git com `origin` `https://github.com/exemplo/alfa.git` e `git@github.com:exemplo/beta.git`; gama não tem git. Janela 1440x900, escala 1, prefers-color-scheme escuro, tela inicial /welcome, stub de window.open. Antigravity pronto exige login real numa conta Google, feito com o usuário em 2026-12-15; a credencial ficou só no HOME isolado da régua, apagado depois.",
+      "passos": [
+        "Chegar ao estado de casca.42.",
+        "Clicar em 'Select all'.",
+        "Medir o título, a contagem e o botão final."
+      ],
+      "esperado": "O título vira 'Import 3 projects and their threads' (14px/500) e a barra mostra '3 of 3 selected'. O primário do rodapé vira 'Import 3 projects and start' (187x32, alinhado à direita, x=893), no lugar de 'Start'. 'Select none' fica habilitado. A caixa geral do título, as de 'exemplo/alfa' e 'exemplo/beta', a de 'Other folders' e a de 'gama' passam a azuis com check branco. 'Hide' perde o fundo cinza.",
+      "controles": [
+        {
+          "regua": "Select all",
+          "agi": "Selecionar todos",
+          "ancora": "direita"
+        },
+        {
+          "regua": "Select none",
+          "agi": "Limpar seleção",
+          "ancora": "direita"
+        },
+        {
+          "regua": "Import 3 projects and start",
+          "agi": "Importar 3 projetos e iniciar",
+          "ancora": "direita",
+          "texto": [
+            "x",
+            "largura"
+          ]
+        }
+      ]
+    },
+    "estados": [
+      "Revisão aberta, 3 de 3 selecionados"
+    ],
+    "comportamento": "O número do título e do botão acompanha a seleção ('3'); com 0 marcados o botão é 'Start'. 'Select all' também marca a pasta do grupo recolhido. A seleção parcial (clicar numa linha) e o texto do botão com 1 ou 2 marcados não foram capturados.",
+    "medidas": [
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "valores": {
+          "titulo": {
+            "x": 528,
+            "y": 392.2,
+            "largura": 483.3,
+            "altura": 20,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Import 3 projects and their threads"
+          },
+          "contagem": {
+            "x": 498,
+            "y": 440.2,
+            "largura": 78.1,
+            "altura": 16,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "400",
+            "altura_linha": "16px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "3 of 3 selected"
+          },
+          "todos": {
+            "x": 929.9,
+            "y": 436.2,
+            "largura": 64.7,
+            "altura": 24,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "8px",
+            "padding": "0px 7px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Select all"
+          },
+          "nenhum": {
+            "x": 998.6,
+            "y": 436.2,
+            "largura": 79.4,
+            "altura": 24,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "8px",
+            "padding": "0px 7px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Select none"
+          },
+          "nome_alfa": {
+            "x": 524,
+            "y": 470.2,
+            "largura": 47.1,
+            "altura": 20,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "exemplo/alfa"
+          },
+          "sessoes_alfa": {
+            "x": 986,
+            "y": 472.2,
+            "largura": 40,
+            "altura": 16,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "400",
+            "altura_linha": "16px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "2"
+          },
+          "pasta_gama": {
+            "x": 887.2,
+            "y": 570.2,
+            "largura": 28.8,
+            "altura": 16,
+            "fonte": "ui-monospace, SF Mono, SFMono-Regular, Menlo, Consolas, Liberation Mono, monospace",
+            "tamanho": "12px",
+            "peso": "400",
+            "altura_linha": "16px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "gama"
+          },
+          "importar": {
+            "x": 893.4,
+            "y": 633.2,
+            "largura": 186.6,
+            "altura": 32,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#ffffff",
+            "fundo": "#346bf1",
+            "raio": "8px",
+            "padding": "0px 11px",
+            "borda": "1px #346bf1",
+            "sombra": "oklab(0.999994 0.0000455678 0.0000200868 / 0.16) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0.571 -0.021951 -0.20885 / 0.24) 0px 1px 2px 0px",
+            "nome": "Import 3 projects and start"
+          }
+        }
+      }
+    ],
+    "textos": [
+      "Import 3 projects and their threads",
+      "3 of 3 selected",
+      "Select all",
+      "Select none",
+      "Import 3 projects and start"
+    ],
+    "atalhos": [],
+    "persistencia": "Seleção só na tela até o botão final.",
+    "fontes": [
+      "target/paridade/explorar/casca/evidencias/projetos4-05-todos/regua.png",
+      "target/paridade/explorar/casca/evidencias/projetos4-05-todos/dom.json",
+      "target/paridade/explorar/casca/evidencias/projetos4-05-todos/aria.json"
+    ],
+    "somente_fonte": "Exige login real numa conta Google (serviço externo e credencial do usuário) para o Antigravity chegar a 'Ready' e liberar a faixa Projetos. Observado uma vez com o usuário; a comparação automática não reproduz o estado."
+  },
+  {
+    "id": "casca.44",
+    "titulo": "'Import 3 projects and start': o app abre no Projeto 'alfa' com o toast 'Imported 2 threads'",
+    "roteiro": {
+      "fixture": "Raiz isolada da régua (HOME = raiz, `projeto` vazio) com histórico falso: Claude Code em `~/.claude/projects/<cwd com / e . trocados por ->/<uuid>.jsonl` (uma linha `type:user` com `cwd`) para alfa (2026-12-10) e gama (2026-12-12); Codex em `~/.codex/sessions/AAAA/MM/DD/rollout-*.jsonl` (linha `session_meta` com `payload.cwd`) para beta (2026-12-11) e alfa (2026-12-13). alfa e beta são repositórios git com `origin` `https://github.com/exemplo/alfa.git` e `git@github.com:exemplo/beta.git`; gama não tem git. Janela 1440x900, escala 1, prefers-color-scheme escuro, tela inicial /welcome, stub de window.open. Antigravity pronto exige login real numa conta Google, feito com o usuário em 2026-12-15; a credencial ficou só no HOME isolado da régua, apagado depois.",
+      "passos": [
+        "Chegar ao estado de casca.43.",
+        "Clicar em 'Import 3 projects and start'.",
+        "Esperar o app abrir e medir o cabeçalho, o título central e o toast."
+      ],
+      "esperado": "A primeira tela some e o app abre num Thread novo do Projeto 'alfa' (o mais recente, pela sessão do Codex de 2026-12-13): migalhas 'AA alfa / New thread' no topo, título central 'What should we build in alfa?' (30px, 'alfa' é um seletor de Projeto) e 'or start without a project'. A barra lateral mostra o grupo 'Settled' com contagem '2' (os 2 Threads importados). Surge o toast 'Imported 2 threads' (360x46, canto superior direito, com botão de dispensar).",
+      "controles": [
+        {
+          "regua": "Imported 2 threads",
+          "agi": "2 conversas importadas"
+        },
+        {
+          "regua": "New thread in alfa",
+          "agi": "Nova conversa em alfa"
+        }
+      ]
+    },
+    "estados": [
+      "App aberto no Projeto 'alfa' com toast de importação"
+    ],
+    "comportamento": "Foram criados 3 Projetos (alfa, beta, gama) e importados 2 Threads (mensagem do toast), contra 4 sessões no histórico: a régua não explica a diferença na tela. O app abre no Projeto 'alfa', não numa conversa importada. A barra lateral mostra só o grupo 'Settled' (2); a lista dos Projetos não foi expandida. Estado final igual na captura posterior (projetos4-07).",
+    "medidas": [
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "valores": {
+          "nova_alfa": {
+            "x": 276,
+            "y": 19,
+            "largura": 42.6,
+            "altura": 14,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "4px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "New thread in alfa"
+          },
+          "titulo_pagina": {
+            "x": 346.5,
+            "y": 15.2,
+            "largura": 977.5,
+            "altura": 21.6,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "New thread"
+          },
+          "pergunta": {
+            "x": 563.5,
+            "y": 312,
+            "largura": 299.6,
+            "altura": 36,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "30px",
+            "peso": "400",
+            "altura_linha": "36px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "What should we build in"
+          },
+          "projeto": {
+            "x": 871.1,
+            "y": 312,
+            "largura": 45.4,
+            "altura": 36,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "30px",
+            "peso": "500",
+            "altura_linha": "36px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "alfa"
+          },
+          "sem_projeto": {
+            "x": 673.3,
+            "y": 358,
+            "largura": 149.4,
+            "altura": 20,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "or start without a project"
+          },
+          "sidebar_grupo": {
+            "x": 10,
+            "y": 816,
+            "largura": 235,
+            "altura": 32,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#a3a3a3",
+            "fundo": "#000000",
+            "raio": "6px",
+            "padding": "0px 8px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Settled\n2"
+          },
+          "toast": {
+            "x": 1048,
+            "y": 84,
+            "largura": 360,
+            "altura": 46,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "16px",
+            "peso": "400",
+            "altura_linha": "24px",
+            "cor": "#f5f5f5",
+            "fundo": "#0f0f0f",
+            "raio": "8px",
+            "padding": "0px",
+            "borda": "1px #181818",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.25) 0px 20px 25px -5px, oklab(0 0 0 / 0.25) 0px 8px 10px -6px",
+            "nome": "Imported 2 threads"
+          },
+          "toast_texto": {
+            "x": 1087,
+            "y": 97,
+            "largura": 117.5,
+            "altura": 20,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Imported 2 threads"
+          }
+        }
+      }
+    ],
+    "textos": [
+      "Code",
+      "Settled",
+      "2",
+      "alfa",
+      "New thread",
+      "What should we build in",
+      "?",
+      "or start without a project",
+      "Imported 2 threads"
+    ],
+    "atalhos": [],
+    "persistencia": "Os Projetos e os Threads importados ficam no estado do servidor da régua (banco do T3 Code no HOME isolado). O toast é efêmero.",
+    "fontes": [
+      "target/paridade/explorar/casca/evidencias/projetos4-06-iniciar/regua.png",
+      "target/paridade/explorar/casca/evidencias/projetos4-06-iniciar/dom.json",
+      "target/paridade/explorar/casca/evidencias/projetos4-06-iniciar/aria.json"
+    ],
+    "somente_fonte": "Exige login real numa conta Google (serviço externo e credencial do usuário) para o Antigravity chegar a 'Ready' e liberar a faixa Projetos. Observado uma vez com o usuário; a comparação automática não reproduz o estado."
+  },
+  {
+    "id": "casca.45",
+    "titulo": "'Find my projects' sem histórico: a faixa Projetos some",
+    "roteiro": {
+      "fixture": "Raiz isolada da régua (HOME = raiz) com `~/.claude` e `~/.codex` vazios e `projeto` vazio; mesma janela e tema de casca.40. Antigravity pronto exige login real numa conta Google, feito com o usuário em 2026-12-15; a credencial ficou só no HOME isolado, apagado depois.",
+      "passos": [
+        "Abrir a primeira tela com o Antigravity pronto (casca.31).",
+        "Na faixa Projetos, clicar em 'Find my projects'.",
+        "Medir o rodapé."
+      ],
+      "esperado": "Com 0 resultados, a faixa inteira (título 'Projects', 'Bring in your projects', botão e caixa de estatísticas) some. Sobra só 'Start' (54x32, x=1026, y=396), primário, logo abaixo de 'Add more agents'.",
+      "controles": [
+        {
+          "regua": "Start",
+          "agi": "Iniciar",
+          "ancora": "direita"
+        }
+      ]
+    },
+    "estados": [
+      "Agente pronto: nada encontrado"
+    ],
+    "comportamento": "Nenhuma mensagem de 'nada encontrado' aparece; a faixa só desaparece. A caixa de estatísticas desaparece junto, então a opção fica sem como ser marcada nesse estado (o valor padrão não foi observado depois do clique).",
+    "medidas": [
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "valores": {
+          "mais_agentes": {
+            "x": 496,
+            "y": 315.2,
+            "largura": 584,
+            "altura": 40,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "16px",
+            "peso": "400",
+            "altura_linha": "24px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "6px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Add more agents"
+          },
+          "iniciar": {
+            "x": 1026.4,
+            "y": 396.2,
+            "largura": 53.6,
+            "altura": 32,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#ffffff",
+            "fundo": "#346bf1",
+            "raio": "8px",
+            "padding": "0px 11px",
+            "borda": "1px #346bf1",
+            "sombra": "oklab(0.999994 0.0000455678 0.0000200868 / 0.16) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0.571 -0.021951 -0.20885 / 0.24) 0px 1px 2px 0px",
+            "nome": "Start"
+          }
+        }
+      }
+    ],
+    "textos": [
+      "Add more agents",
+      "Start"
+    ],
+    "atalhos": [],
+    "persistencia": "Nada gravado.",
+    "fontes": [
+      "target/paridade/explorar/casca/evidencias/projetos-06-encontrar/regua.png",
+      "target/paridade/explorar/casca/evidencias/projetos-06-encontrar/dom.json",
+      "target/paridade/explorar/casca/evidencias/projetos-06-encontrar/aria.json"
+    ],
+    "somente_fonte": "Exige login real numa conta Google (serviço externo e credencial do usuário) para o Antigravity chegar a 'Ready' e liberar a faixa Projetos. Observado uma vez com o usuário; a comparação automática não reproduz o estado."
   }
 ]
