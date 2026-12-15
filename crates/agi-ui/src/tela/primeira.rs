@@ -50,6 +50,8 @@ const ERRO: Color32 = Color32::from_rgb(0xfb, 0x41, 0x4a);
 const FALHA_AO_ABRIR: &str =
     "Não foi possível abrir a página de login. Copie o link e abra no seu navegador.";
 const DESABILITADO: f32 = 0.64;
+/// Texto do botão primário desabilitado, como a régua compõe (#a3a3a3).
+const TEXTO_PRIMARIO_DESABILITADO: Color32 = Color32::from_rgb(0xa3, 0xa3, 0xa3);
 /// Opacidade dos ícones da linha recolhida: pico #999999 sobre o fundo, como a régua.
 const ICONE_RECOLHIDO: f32 = 0.60;
 
@@ -366,22 +368,39 @@ fn botao(
         } else {
             PRIMARIA
         };
-        pintor.hline(
-            cima.clone(),
-            rect.bottom() + 0.5,
-            Stroke::new(1_f32, cor(SOMBRA)),
-        );
+        // Desabilitado, a régua tira a sombra (box-shadow none).
+        if ativo {
+            pintor.hline(
+                cima.clone(),
+                rect.bottom() + 0.5,
+                Stroke::new(1_f32, cor(SOMBRA)),
+            );
+        }
         pintor.rect_filled(rect, raio, cor(fundo));
-        pintor.hline(cima, rect.top() + 1.5, Stroke::new(1_f32, cor(BRILHO)));
+        if ativo {
+            pintor.hline(cima, rect.top() + 1.5, Stroke::new(1_f32, cor(BRILHO)));
+        }
     } else {
         fundo_secundario(pintor, rect, resposta.hovered());
     }
-    pintor.text(
+    // A régua esmaece o botão inteiro já composto: o texto branco desabilitado
+    // vira #a3a3a3 opaco, e não branco translúcido sobre o azul translúcido.
+    let (texto_pintor, cor_texto) = if primario && !ativo {
+        let mut opaco = pintor.clone();
+        opaco.set_opacity(1.);
+        (opaco, TEXTO_PRIMARIO_DESABILITADO)
+    } else {
+        (
+            pintor.clone(),
+            cor(if primario { Color32::WHITE } else { TEXTO }),
+        )
+    };
+    texto_pintor.text(
         rect.center(),
         egui::Align2::CENTER_CENTER,
         rotulo,
         fonte(tamanho, false),
-        cor(if primario { Color32::WHITE } else { TEXTO }),
+        cor_texto,
     );
     if resposta.has_focus() {
         anel(ui, rect, 8.);
