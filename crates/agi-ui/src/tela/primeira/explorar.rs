@@ -416,6 +416,8 @@ pub(super) struct Explorar {
     registro: Arc<Mutex<Registro>>,
     /// Logos já baixados (SVG com `currentColor` pintado), por URL; preenchido em segundo plano.
     icones: Arc<Mutex<HashMap<String, Arc<[u8]>>>>,
+    /// Altura do corpo entre os divisores do diálogo, medida a cada quadro (casca.46).
+    altura_corpo: f32,
 }
 
 impl Default for Explorar {
@@ -442,6 +444,7 @@ impl Default for Explorar {
             fonte: Arc::new(Cdn),
             registro: Arc::new(Mutex::new(Registro::Nao)),
             icones: Arc::new(Mutex::new(HashMap::new())),
+            altura_corpo: 0.,
         }
     }
 }
@@ -1161,6 +1164,7 @@ impl Explorar {
             w.weak_bg_fill = POLEGAO;
             w.corner_radius = CornerRadius::same(3);
         }
+        self.altura_corpo = ui.available_height();
         egui::ScrollArea::vertical()
             .id_salt("explorar_corpo")
             .auto_shrink([false, false])
@@ -1939,12 +1943,14 @@ impl Explorar {
             return;
         }
         if self.novo.campos.is_empty() {
+            // Sem campos, a mensagem fica centralizada entre os divisores do corpo (casca.46).
+            let texto = "Este driver não tem configuração obrigatória. Você pode adicionar a instância agora.";
+            let altura = medir(ui, texto, fonte(14., false)).y;
+            ui.add_space(((self.altura_corpo - altura) / 2.).max(0.));
             ui.label(
-                egui::RichText::new(
-                    "Este driver não tem configuração obrigatória. Você pode adicionar a instância agora.",
-                )
-                .font(fonte(14., false))
-                .color(FRACO),
+                egui::RichText::new(texto)
+                    .font(fonte(14., false))
+                    .color(FRACO),
             );
             return;
         }

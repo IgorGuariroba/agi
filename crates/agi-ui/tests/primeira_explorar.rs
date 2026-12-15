@@ -344,12 +344,16 @@ fn grok_build_sem_configuracao_grava_a_instancia_e_mostra_o_cartao() {
     preencher(&mut h, "ID da instância", "grok_extra");
     h.get_by_label("Próximo").click();
     h.run();
+    let mensagem = h.get_by_label(
+        "Este driver não tem configuração obrigatória. Você pode adicionar a instância agora.",
+    );
+    // Corpo entre os divisores: do topo +145 ao fundo -61 do diálogo centrado na janela
+    // (900 px), ou seja, centro do corpo = centro da janela + 42 px (casca.46).
+    let centro_do_corpo = 450. + 42.;
     assert!(
-        h.query_by_label(
-            "Este driver não tem configuração obrigatória. Você pode adicionar a instância agora."
-        )
-        .is_some(),
-        "passo 3 sem configuração"
+        (mensagem.rect().center().y - centro_do_corpo).abs() <= 2.5,
+        "mensagem fora do centro do corpo: {:?}",
+        mensagem.rect()
     );
     h.get_by_label("Adicionar instância").click();
     h.run();
