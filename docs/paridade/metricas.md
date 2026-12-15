@@ -18,6 +18,9 @@ Tempo por rodada, para medir se os portões de `retomar.md` aceleram o ciclo. Ho
 | 2026-12-15 | Juiz Sonnet (portão verde) | casca.37–53 | 17:25 | 17:30 | ~5 | 11 reprovados: cor, ícones e comportamento que o `comparar` não mede |
 | 2026-12-15 | Haiku: vereditos (10 pontos) | casca.37–53 | 17:31 | 17:46 | ~15 | parcial: 4 de 10 pontos; lote ok |
 | 2026-12-15 | Haiku: 6 pontos restantes | casca.37–53 | 17:47 | 18:00 | ~13 | 6 pontos feitos; 37 (régua lenta), 47 (rótulo) e 53 (conflito meu) abertos |
+| 2026-12-15 | Haiku: casca.37, 47, 53 | casca.37–53 | 18:00 | 18:10 | ~10 | 3 abertos fechados; lote não refeito |
+| 2026-12-15 | Sonnet (escada, tentativa 1) | casca.37–53 | 18:10 | 18:33 | ~23 | 11/11 ok no lote, lado a lado só tradução |
+| 2026-12-15 | Juiz Sonnet (rodada 3) | casca.37–53 + 44 | 18:33 | 18:40 | ~7 | 1 aprovado; 11 reprovados por nome acessível do stepper, X do toast e lista sem rolagem própria |
 
 Antes dos portões: 2 rodadas de juiz e 0 itens aprovados em ~1h20 de fatia.
 
@@ -27,5 +30,5 @@ Lição de 17:30: o juiz caiu de ~17 para ~5 min, mas o `comparar` só mede posi
 
 | Itens | Haiku | Sonnet | Opus | Situação |
 | --- | --- | --- | --- | --- |
-| casca.37–39 | 3+ (esgotado) | 1 em andamento | — | subiu ao Sonnet em 2026-12-15 |
-| casca.46–53 | 3 (esgotado) | 1 em andamento | — | subiu ao Sonnet em 2026-12-15 |
+| casca.37–39 | 3+ (esgotado) | 1 (38 aprovado), 2 em andamento | — | subiu ao Sonnet em 2026-12-15 |
+| casca.46–53 | 3 (esgotado) | 1, 2 em andamento | — | subiu ao Sonnet em 2026-12-15 |
