@@ -1355,6 +1355,8 @@ impl Explorar {
         if self.manual {
             ui.add_space(6.5);
             self.formulario_manual(ui);
+            // Padding inferior do corpo, como em lista_registro.
+            ui.add_space(20.);
             return;
         }
         ui.add_space(7.5);
@@ -1791,7 +1793,7 @@ impl Explorar {
     }
 
     fn formulario_manual(&mut self, ui: &mut egui::Ui) {
-        let (r, _) = ui.allocate_exact_size(vec2(718., 368.), Sense::hover());
+        let (r, _) = ui.allocate_exact_size(vec2(718., 352.), Sense::hover());
         let em = |dx: f32, dy: f32| Pos2::new(r.left() + dx, r.top() + dy);
         titulo_no(
             ui,
