@@ -27,6 +27,8 @@ Tempo por rodada, para medir se os portões de `retomar.md` aceleram o ciclo. Ho
 | 2026-12-15 | Juiz Sonnet (rodada 5) | casca.37–53 + 44 | 19:25 | 19:30 | ~5 | 11 aprovados; casca.53 reprovado (barra em repouso, logo cortado) |
 | 2026-12-15 | Opus (escada, tentativa 1) | casca.53 | 19:31 | 19:48 | ~17 | barra e recorte corrigidos |
 | 2026-12-15 | Juiz Sonnet (rodada 6) | casca.37–53 + 44 | 19:48 | 19:53 | ~5 | 11 aprovados (regressão ok); casca.53 reprovado (posição da mensagem de erro) |
+| 2026-12-15 | Opus (escada, tentativa 2) | casca.53 | 19:53 | 20:02 | ~9 | mensagem como parágrafo no corpo rolável |
+| 2026-12-15 | Juiz Sonnet (rodadas 7–11) | casca.39, 53 + regressão | 20:02 | 20:30 | ~28 | 5 rodadas de ~4–6 min; achados pequenos (altura do formulário, recuo do trilho, cor do Codex) corrigidos pelo orquestrador em ~2 min cada; tudo aprovado |
 
 Antes dos portões: 2 rodadas de juiz e 0 itens aprovados em ~1h20 de fatia.
 
@@ -37,4 +39,6 @@ Lição de 17:30: o juiz caiu de ~17 para ~5 min, mas o `comparar` só mede posi
 | Itens | Haiku | Sonnet | Opus | Situação |
 | --- | --- | --- | --- | --- |
 | casca.37–39 | 3+ (esgotado) | 3 | — | aprovados em 2455309 |
-| casca.46–53 | 3 (esgotado) | 3 (esgotado em casca.53) | 1, 2 em andamento | 46–52 aprovados; casca.53 no Opus |
+| casca.46–53 | 3 (esgotado) | 3 (esgotado em casca.53) | 2 | todos aprovados em 7e48c8c |
+
+Lição de 20:30: a diferença de pixels pegou o polegar da barra e o ícone, mas o resumo ainda dizia 'ok' com região em pixels.json. Achado de juiz que é uma constante vale correção direta do orquestrador (≈2 min) em vez de nova volta na escada.
