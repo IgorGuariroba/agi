@@ -2087,33 +2087,77 @@ fn opcional(texto: &str) -> Option<String> {
 
 /// Seletor de cor de destaque: bolinhas da régua; a escolhida tem anel, e clicar de novo desmarca.
 fn seletor_cor(ui: &mut egui::Ui, cor: &mut String) {
-    ui.label(
-        egui::RichText::new("Cor de destaque")
-            .font(fonte(14., false))
-            .color(TEXTO),
-    );
-    ui.horizontal(|ui| {
-        for (hex, valor) in CORES {
-            let (rect, resposta) = ui.allocate_exact_size(vec2(28., 28.), Sense::click());
-            let resposta = resposta.on_hover_cursor(egui::CursorIcon::PointingHand);
-            resposta.widget_info(|| {
-                egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Cor {hex}"))
+    // Rótulo e ajuda à esquerda; "+" de 28x28 à direita. As cores abrem num popup (casca.51).
+    let botao = ui
+        .horizontal(|ui| {
+            ui.vertical(|ui| {
+                ui.label(
+                    egui::RichText::new("Cor de destaque")
+                        .font(fonte(14., false))
+                        .color(TEXTO),
+                );
+                texto_linha(ui, "Marcador opcional mostrado no seletor.");
             });
-            let p = ui.painter();
-            p.circle_filled(rect.center(), 9., valor);
-            if *cor == hex {
-                p.circle_stroke(rect.center(), 12., Stroke::new(1.5_f32, TEXTO));
-            }
-            if resposta.clicked() {
-                *cor = if *cor == hex {
-                    String::new()
-                } else {
-                    hex.to_owned()
-                };
-            }
-        }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                botao_cor(ui, cor)
+            })
+            .inner
+        })
+        .inner;
+    egui::Popup::menu(&botao)
+        .align(egui::RectAlign::BOTTOM_END)
+        .show(|ui| {
+            ui.horizontal(|ui| {
+                for (hex, valor) in CORES {
+                    let (rect, resposta) = ui.allocate_exact_size(vec2(28., 28.), Sense::click());
+                    let resposta = resposta.on_hover_cursor(egui::CursorIcon::PointingHand);
+                    resposta.widget_info(|| {
+                        egui::WidgetInfo::labeled(
+                            egui::WidgetType::Button,
+                            true,
+                            format!("Cor {hex}"),
+                        )
+                    });
+                    let p = ui.painter();
+                    p.circle_filled(rect.center(), 9., valor);
+                    if *cor == hex {
+                        p.circle_stroke(rect.center(), 12., Stroke::new(1.5_f32, TEXTO));
+                    }
+                    if resposta.clicked() {
+                        *cor = hex.to_owned();
+                        ui.close();
+                    }
+                }
+            });
+        });
+}
+
+/// Botão "+" de 28x28; com cor escolhida, mostra a bolinha dessa cor no lugar do "+".
+fn botao_cor(ui: &mut egui::Ui, cor: &str) -> egui::Response {
+    let (rect, resposta) = ui.allocate_exact_size(vec2(28., 28.), Sense::click());
+    let resposta = resposta.on_hover_cursor(egui::CursorIcon::PointingHand);
+    resposta.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Escolher cor de destaque")
     });
-    texto_linha(ui, "Marcador opcional mostrado no seletor.");
+    let p = ui.painter();
+    p.rect(
+        rect,
+        CornerRadius::same(8),
+        Color32::TRANSPARENT,
+        Stroke::new(1_f32, BORDA),
+        StrokeKind::Inside,
+    );
+    if let Some((_, valor)) = CORES.iter().find(|(hex, _)| *hex == cor) {
+        p.circle_filled(rect.center(), 7., *valor);
+    } else {
+        imagem(
+            ui,
+            Icone::Mais.fonte_publica(),
+            Rect::from_center_size(rect.center(), vec2(16., 16.)),
+            if resposta.hovered() { TEXTO } else { FRACO },
+        );
+    }
+    resposta
 }
 
 /// Deslocamento horizontal da coluna `col` (0 ou 1) na grade de cartões.

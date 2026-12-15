@@ -497,8 +497,19 @@ fn cor_de_destaque_do_passo_2_vai_para_o_arquivo() {
     h.run();
     h.get_by_label("Próximo").click();
     h.run();
+    // As cores ficam num popup aberto pelo "+" (casca.51).
+    assert!(
+        h.query_by_label("Cor #00d492").is_none(),
+        "cores só no popup"
+    );
+    h.get_by_label("Escolher cor de destaque").click();
+    h.run();
     h.get_by_label("Cor #00d492").click();
     h.run();
+    assert!(
+        h.query_by_label("Cor #fb414a").is_none(),
+        "popup fecha ao escolher"
+    );
     h.get_by_label("Próximo").click();
     h.run();
     h.get_by_label("Adicionar instância").click();
