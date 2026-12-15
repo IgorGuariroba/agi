@@ -50,6 +50,10 @@ const ERRO: Color32 = Color32::from_rgb(0xfb, 0x41, 0x4a);
 const FALHA_AO_ABRIR: &str =
     "Não foi possível abrir a página de login. Copie o link e abra no seu navegador.";
 const DESABILITADO: f32 = 0.64;
+/// Pedido de foco para "Iniciar sem Agente" no próximo quadro (depois de "Fechar").
+const FOCAR_SEM_AGENTE: &str = "primeira_focar_sem_agente";
+/// Cursor de bloco do terminal embutido, como o da régua.
+const CURSOR_TERMINAL: Color32 = Color32::from_rgb(0xb4, 0xcb, 0xff);
 /// Texto do botão primário desabilitado, como a régua compõe (#a3a3a3).
 const TEXTO_PRIMARIO_DESABILITADO: Color32 = Color32::from_rgb(0xa3, 0xa3, 0xa3);
 /// Opacidade dos ícones da linha recolhida: pico #999999 sobre o fundo, como a régua.
@@ -357,6 +361,7 @@ fn botao(
         .interact(rect, ui.id().with(("botao", nome)), Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand);
     resposta.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, ativo, nome));
+    let mostrar_anel = foco_do_clique(ui, &resposta);
     // Num `Ui` desabilitado o próprio pintor esmaece tudo a `disabled_alpha` (64%).
     let cor = |c: Color32| c;
     let pintor = ui.painter();
@@ -402,7 +407,7 @@ fn botao(
         fonte(tamanho, false),
         cor_texto,
     );
-    if resposta.has_focus() {
+    if mostrar_anel {
         anel(ui, rect, 8.);
     }
     resposta
@@ -492,6 +497,20 @@ fn botao_fantasma(ui: &mut egui::Ui, direita: f32, topo: f32, rotulo: &str) -> e
 }
 
 /// Anel de foco da régua: 1 px na cor do fundo e 2 px na cor primária, dentro da borda.
+/// O clique dá foco ao botão, como no navegador, mas o anel só aparece no foco pelo
+/// teclado (`:focus-visible`). Devolve se o anel deve ser pintado.
+fn foco_do_clique(ui: &egui::Ui, resposta: &egui::Response) -> bool {
+    let chave = egui::Id::new("primeira_foco_do_clique");
+    if resposta.clicked() {
+        resposta.request_focus();
+        ui.data_mut(|d| d.insert_temp(chave, resposta.id));
+    }
+    if ui.input(|i| i.key_pressed(egui::Key::Tab)) {
+        ui.data_mut(|d| d.remove::<egui::Id>(chave));
+    }
+    resposta.has_focus() && ui.data(|d| d.get_temp::<egui::Id>(chave)) != Some(resposta.id)
+}
+
 fn anel(ui: &egui::Ui, rect: Rect, raio: f32) {
     let pintor = ui.painter();
     pintor.rect_stroke(
@@ -578,7 +597,14 @@ impl PrimeiraTela {
             fim = self.painel_terminal(ui, lista, direita, fim);
         }
 
-        faixa(ui, x, direita, fim)
+        faixa(
+            ui,
+            x,
+            direita,
+            fim,
+            ui.data_mut(|d| d.remove_temp::<bool>(egui::Id::new(FOCAR_SEM_AGENTE)))
+                .unwrap_or(false),
+        )
     }
 
     fn adicionar_mais(&mut self, ui: &mut egui::Ui, rect: Rect) {
@@ -978,6 +1004,8 @@ impl PrimeiraTela {
         self.tela_terminal(ui, area);
         if fechar.clicked() {
             self.passo.terminal = None;
+            // Devolve o foco a "Iniciar sem Agente", como a régua.
+            ui.data_mut(|d| d.insert_temp(egui::Id::new(FOCAR_SEM_AGENTE), true));
             if let Some(i) = self.configurando {
                 self.reler(ui.ctx(), i);
             }
@@ -1014,7 +1042,8 @@ impl PrimeiraTela {
                         tab: true,
                         horizontal_arrows: true,
                         vertical_arrows: true,
-                        escape: false,
+                        // Esc vai ao shell e o foco fica no terminal, como na régua.
+                        escape: true,
                     },
                 );
             });
@@ -1041,7 +1070,7 @@ impl PrimeiraTela {
         if let Some((linha, coluna)) = terminal.cursor() {
             let canto = area.min + vec2(f32::from(coluna) * celula.x, f32::from(linha) * celula.y);
             ui.painter()
-                .rect_filled(Rect::from_min_size(canto, celula), 0., TEXTO);
+                .rect_filled(Rect::from_min_size(canto, celula), 0., CURSOR_TERMINAL);
         }
     }
 }
@@ -1091,7 +1120,7 @@ fn cabecalho(ui: &mut egui::Ui, x: f32, direita: f32, topo: f32, todos_ativo: bo
 }
 
 /// Linha de baixo da seção e a faixa com "Iniciar sem Agente" e "Iniciar".
-fn faixa(ui: &mut egui::Ui, x: f32, direita: f32, fim: f32) -> Option<Acao> {
+fn faixa(ui: &mut egui::Ui, x: f32, direita: f32, fim: f32, focar_sem: bool) -> Option<Acao> {
     // Faixa de início.
     let linha_fim = fim + 16.5;
     ui.painter()
@@ -1120,17 +1149,29 @@ fn faixa(ui: &mut egui::Ui, x: f32, direita: f32, fim: f32) -> Option<Acao> {
         Pos2::new(iniciar.left() - 12. - tamanho.x, faixa + 4.),
         vec2(tamanho.x, 24.),
     );
+    // Id fixo: o foco sobrevive quando o terminal some e a contagem de widgets muda.
     let resposta = ui
-        .put(
-            sem_rect,
-            egui::Button::new(
-                egui::RichText::new(sem)
-                    .font(fonte(16., false))
-                    .color(FRACO),
-            )
-            .frame(false),
+        .scope_builder(
+            egui::UiBuilder::new()
+                .id_salt("primeira_iniciar_sem_agente")
+                .global_scope(true),
+            |ui| {
+                ui.put(
+                    sem_rect,
+                    egui::Button::new(
+                        egui::RichText::new(sem)
+                            .font(fonte(16., false))
+                            .color(FRACO),
+                    )
+                    .frame(false),
+                )
+            },
         )
+        .inner
         .on_hover_cursor(egui::CursorIcon::PointingHand);
+    if focar_sem {
+        resposta.request_focus();
+    }
     if resposta.has_focus() {
         ui.painter().rect_stroke(
             sem_rect,
