@@ -1292,7 +1292,10 @@ impl Explorar {
         if !chegando && let Some(y) = self.rolar_para.take() {
             area = area.vertical_scroll_offset(y);
         }
+        // Trilho com 3,5 px de recuo em cima e embaixo, como na régua (655,5 px em 662,5).
+        let trilho = ui.available_rect_before_wrap().shrink2(vec2(0., 3.5));
         area.id_salt("explorar_corpo")
+            .scroll_bar_rect(trilho)
             .auto_shrink([false, false])
             .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
             .show(ui, |ui| {
@@ -1355,8 +1358,9 @@ impl Explorar {
         if self.manual {
             ui.add_space(6.5);
             self.formulario_manual(ui);
-            // Padding inferior do corpo, como em lista_registro.
-            ui.add_space(20.);
+            // Padding inferior de 20 px da régua; o espaçamento entre itens (8 px) e os ~2 px a mais
+            // do topo já entram no conteúdo do egui.
+            ui.add_space(10.);
             return;
         }
         ui.add_space(7.5);
@@ -1398,7 +1402,10 @@ impl Explorar {
             Pos2::new(rect.left() + 12., rect.center().y - 8.),
             vec2(16., 16.),
         );
-        match icone_do_agente(nome) {
+        // Selecionado, o Codex fica claro como o texto (régua: currentColor).
+        let claro = (ativo && nome == "Codex")
+            .then(|| egui::include_image!("../../../assets/agentes/claro/codex.svg"));
+        match claro.or_else(|| icone_do_agente(nome)) {
             Some(fonte_icone) => imagem(ui, fonte_icone, icone, Color32::WHITE),
             None => inicial(ui, icone, nome),
         }
