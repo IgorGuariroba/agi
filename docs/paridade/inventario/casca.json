@@ -3300,7 +3300,7 @@
         "Abrir a primeira tela (1440x900, escala 1, tema escuro) com o stub de window.open.",
         "Tentar cada ação que sai da máquina: Open (Claude/Codex/Antigravity), Enter no terminal, 'Finish' da API key, instalador do Antigravity."
       ],
-      "esperado": "Não observado nesta etapa: aba do provedor abrindo de verdade, passo 'Paste the code' com campo, login concluído, Agente pronto (rótulo de status e 'Start' habilitado, faixa 'Projects' preenchida), progresso real e erro do instalador, versão obsoleta. O cartão só avança além de 'Sign in at ...' com credenciais do usuário."
+      "esperado": "Não observado: aba do provedor abrindo de verdade, passo 'Paste the code' com campo do Antigravity, login do Codex e do Antigravity, progresso real e erro do instalador, versão obsoleta. O login real do Claude foi feito com o usuário e está em casca.25 (link vencido), casca.26 (falha no retorno), casca.27 (código pelo terminal), casca.28 (Agente pronto) e casca.29 (faixa Projetos com Agente pronto)."
     },
     "estados": [
       "login concluído",
@@ -3327,5 +3327,629 @@
       "target/paridade/explorar/casca/evidencias/03.json"
     ],
     "somente_fonte": "Exige conta (Claude, OpenAI, Google), serviço externo e instalação por rede. Credenciais do usuário ficam de fora (regra do explorador). Decisão do usuário: como mostrar 'Agente pronto' e 'Paste the code' no AGI sem login real."
+  },
+  {
+    "id": "casca.25",
+    "titulo": "Login vencido: 'Sign-in expired. Start again.'",
+    "roteiro": {
+      "fixture": "Raiz nova da régua (home e pasta de projeto vazias): `t3 serve` isolado, claude 2.1.346 instalado em /usr/bin, janela 1440x900, escala 1, prefers-color-scheme escuro, tela inicial /welcome e stub de window.open. Exige login real numa conta Claude, feito com o usuário em 2026-12-14; a credencial ficou só no HOME isolado da régua, apagado depois.",
+      "passos": [
+        "Abrir a primeira tela (1440x900, escala 1, tema escuro) com o stub de window.open.",
+        "Clicar em 'Set up Claude' e em 'Open claude.com'.",
+        "Não concluir o login no navegador por cerca de 5 minutos."
+      ],
+      "esperado": "Depois de ~5 min sem retorno do navegador, o passo 2 troca 'Sign in at claude.com' por 'Sign in to Claude' (14px/500) e a mensagem cinza 'Sign-in expired. Start again.' (x=560, y=274). A linha de ações fica só com o botão primário 'Start again' (74x24, x=560, y=302) e o link 'Other ways to sign in' (x=646); 'Copy link' e a mensagem vermelha de pop-up somem. 'Start again' volta a 'Sign in at claude.com' com 'Open claude.com'."
+    },
+    "estados": [
+      "login vencido"
+    ],
+    "comportamento": "O prazo é do link de login do Agente (o processo `claude auth login` desiste); o cartão continua em 'Step 2 of 2' com 'Cancel'.",
+    "medidas": [
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "valores": {
+          "titulo": {
+            "x": 560.0,
+            "y": 252.5,
+            "largura": 520.0,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Sign in to Claude"
+          },
+          "mensagem": {
+            "x": 560.0,
+            "y": 274.5,
+            "largura": 520.0,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "400",
+            "altura_linha": "20px",
+            "cor": "#fb414a",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Sign-in expired. Start again."
+          },
+          "reiniciar": {
+            "x": 560.0,
+            "y": 302.5,
+            "largura": 74.0,
+            "altura": 24.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#ffffff",
+            "fundo": "#346bf1",
+            "raio": "8px",
+            "padding": "0px 7px",
+            "borda": "1px #346bf1",
+            "sombra": "oklab(0.999994 0.0000455678 0.0000200868 / 0.16) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0.571 -0.021951 -0.20885 / 0.24) 0px 1px 2px 0px",
+            "nome": "Start again"
+          },
+          "outras": {
+            "x": 646.0,
+            "y": 304.5,
+            "largura": 130.7,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Other ways to sign in"
+          }
+        }
+      }
+    ],
+    "textos": [
+      "Sign in to Claude",
+      "Sign-in expired. Start again.",
+      "Start again"
+    ],
+    "atalhos": [],
+    "persistencia": "A credencial do login fica no HOME do processo do servidor (pasta .claude do Agente), fora das preferências do app. Sem login, o cartão volta a 'Not set up' a cada abertura.",
+    "fontes": [
+      "target/paridade/explorar/casca/evidencias/login-tentativa1/login-05/regua.png",
+      "target/paridade/explorar/casca/evidencias/login-tentativa1/login-05/dom.json",
+      "target/paridade/explorar/casca/evidencias/login-tentativa1/login-05/aria.json"
+    ],
+    "somente_fonte": "Exige login real numa conta Claude (serviço externo e credencial do usuário). Observado uma vez com o usuário; a comparação automática não reproduz o estado."
+  },
+  {
+    "id": "casca.26",
+    "titulo": "Falha no retorno do login: 'Claude Code could not finish sign-in.'",
+    "roteiro": {
+      "fixture": "Raiz nova da régua (home e pasta de projeto vazias): `t3 serve` isolado, claude 2.1.346 instalado em /usr/bin, janela 1440x900, escala 1, prefers-color-scheme escuro, tela inicial /welcome e stub de window.open. Exige login real numa conta Claude, feito com o usuário em 2026-12-14; a credencial ficou só no HOME isolado da régua, apagado depois.",
+      "passos": [
+        "Abrir a primeira tela (1440x900, escala 1, tema escuro) com o stub de window.open.",
+        "Clicar em 'Set up Claude' e em 'Open claude.com'.",
+        "Entrar no navegador, mas sem que o retorno chegue ao endereço local do Agente (ou com um código recusado)."
+      ],
+      "esperado": "O passo 2 passa a 'Sign in to Claude' com a mensagem cinza 'Claude Code could not finish sign-in. Start sign-in again.' (x=560, y=274, uma linha), o botão primário 'Start again' (74x24) e o link 'Other ways to sign in'. Mesmo layout de casca.25; só o texto muda."
+    },
+    "estados": [
+      "falha no login"
+    ],
+    "comportamento": "Erro do processo de login do Agente, mostrado no próprio passo, sem toast.",
+    "medidas": [
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "valores": {
+          "titulo": {
+            "x": 560.0,
+            "y": 252.5,
+            "largura": 520.0,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Sign in to Claude"
+          },
+          "mensagem": {
+            "x": 560.0,
+            "y": 274.5,
+            "largura": 520.0,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "400",
+            "altura_linha": "20px",
+            "cor": "#fb414a",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Claude Code could not finish sign-in. Start sign-in again."
+          },
+          "reiniciar": {
+            "x": 560.0,
+            "y": 302.5,
+            "largura": 74.0,
+            "altura": 24.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#ffffff",
+            "fundo": "#346bf1",
+            "raio": "8px",
+            "padding": "0px 7px",
+            "borda": "1px #346bf1",
+            "sombra": "oklab(0.999994 0.0000455678 0.0000200868 / 0.16) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0.571 -0.021951 -0.20885 / 0.24) 0px 1px 2px 0px",
+            "nome": "Start again"
+          },
+          "outras": {
+            "x": 646.0,
+            "y": 304.5,
+            "largura": 130.7,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Other ways to sign in"
+          }
+        }
+      }
+    ],
+    "textos": [
+      "Claude Code could not finish sign-in. Start sign-in again."
+    ],
+    "atalhos": [],
+    "persistencia": "A credencial do login fica no HOME do processo do servidor (pasta .claude do Agente), fora das preferências do app. Sem login, o cartão volta a 'Not set up' a cada abertura.",
+    "fontes": [
+      "target/paridade/explorar/casca/evidencias/login-tentativa2/login-05/regua.png",
+      "target/paridade/explorar/casca/evidencias/login-tentativa2/login-05/dom.json",
+      "target/paridade/explorar/casca/evidencias/login-tentativa2/login-05/aria.json"
+    ],
+    "somente_fonte": "Exige login real numa conta Claude (serviço externo e credencial do usuário). Observado uma vez com o usuário; a comparação automática não reproduz o estado."
+  },
+  {
+    "id": "casca.27",
+    "titulo": "Login pelo terminal: link curto e 'Paste code here if prompted'",
+    "roteiro": {
+      "fixture": "Raiz nova da régua (home e pasta de projeto vazias): `t3 serve` isolado, claude 2.1.346 instalado em /usr/bin, janela 1440x900, escala 1, prefers-color-scheme escuro, tela inicial /welcome e stub de window.open. Exige login real numa conta Claude, feito com o usuário em 2026-12-14; a credencial ficou só no HOME isolado da régua, apagado depois.",
+      "passos": [
+        "Abrir a primeira tela (1440x900, escala 1, tema escuro) com o stub de window.open.",
+        "Clicar em 'Set up Claude', 'Other ways to sign in' e 'Use a terminal'.",
+        "Pressionar Enter no terminal (roda `claude auth login`)."
+      ],
+      "esperado": "O terminal mostra, em monoespaçada: 'Opening browser to sign in…', 'If the browser didn't open, visit:', um link azul curto 'https://claude.ai/oauth/authorize?z-…' (link OSC 8, quebra em duas linhas) e o prompt 'Paste code here if prompted >'. O cartão acima fica em 'Sign in to Claude' / 'Sign-in stopped.'. Clicar no link chama window.open e a página escreve no documento da nova aba. Colado o código mostrado pelo claude.ai e Enter, o terminal imprime 'Signing in…' e 'Login successful.'."
+    },
+    "estados": [
+      "terminal de login aguardando código",
+      "login concluído no terminal"
+    ],
+    "comportamento": "O texto do terminal é desenhado em canvas: não aparece no DOM nem na árvore de acessibilidade. O caminho do código serve quando o navegador não alcança o endereço local do Agente.",
+    "medidas": [
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "valores": {
+          "cabecalho": {
+            "x": 509.0,
+            "y": 500.5,
+            "largura": 235.4,
+            "altura": 16.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "11px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Review the command, then press Enter to run it."
+          },
+          "fechar": {
+            "x": 1020.3,
+            "y": 496.5,
+            "largura": 46.7,
+            "altura": 24.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "8px",
+            "padding": "0px 7px",
+            "borda": "1px #000000",
+            "sombra": "nenhuma",
+            "nome": "Close"
+          },
+          "titulo": {
+            "x": 560.0,
+            "y": 252.5,
+            "largura": 520.0,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Sign in to Claude"
+          },
+          "mensagem": {
+            "x": 560.0,
+            "y": 274.5,
+            "largura": 520.0,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "400",
+            "altura_linha": "20px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Sign-in stopped."
+          }
+        }
+      }
+    ],
+    "textos": [
+      "Opening browser to sign in…",
+      "If the browser didn't open, visit:",
+      "Paste code here if prompted >",
+      "Signing in…",
+      "Login successful."
+    ],
+    "atalhos": [],
+    "persistencia": "A credencial do login fica no HOME do processo do servidor (pasta .claude do Agente), fora das preferências do app. Sem login, o cartão volta a 'Not set up' a cada abertura.",
+    "fontes": [
+      "target/paridade/explorar/casca/evidencias/login-03-terminal/regua.png",
+      "target/paridade/explorar/casca/evidencias/login-03-terminal/dom.json",
+      "target/paridade/explorar/casca/evidencias/login-03-terminal/aria.json",
+      "target/paridade/explorar/casca/evidencias/login-terminal-saida/regua-recorte-2x.png"
+    ],
+    "somente_fonte": "Exige login real numa conta Claude (serviço externo e credencial do usuário). Observado uma vez com o usuário; a comparação automática não reproduz o estado."
+  },
+  {
+    "id": "casca.28",
+    "titulo": "Agente pronto: título 'You're set.' e cartão 'Ready'",
+    "roteiro": {
+      "fixture": "Raiz nova da régua (home e pasta de projeto vazias): `t3 serve` isolado, claude 2.1.346 instalado em /usr/bin, janela 1440x900, escala 1, prefers-color-scheme escuro, tela inicial /welcome e stub de window.open. Exige login real numa conta Claude, feito com o usuário em 2026-12-14; a credencial ficou só no HOME isolado da régua, apagado depois.",
+      "passos": [
+        "Abrir a primeira tela (1440x900, escala 1, tema escuro) com o stub de window.open.",
+        "Concluir o login do Claude (casca.27).",
+        "Clicar em 'Cancel setup: Claude' para o cartão reler o estado."
+      ],
+      "esperado": "O título vira 'You're set.' (branco) + ' 1 agent ready.' (cinza), 271px de largura em y=80. O cartão do Claude perde 'Step 2 of 2' e 'Cancel': mostra 'Claude' (14px) e abaixo um check verde 14x14 + 'Ready' (12px, verde, x=528, y=195) e '· Claude Pro Subscription' (cinza, x=589). Codex e Antigravity seguem 'Not set up' com 'Set up'; o 'Set up' do Codex vira o botão primário azul. A lista encolhe: 'Add more agents' sobe para y=315."
+    },
+    "estados": [
+      "Agente pronto"
+    ],
+    "comportamento": "O cartão só passa a 'Ready' quando relê o estado (ao cancelar ou reabrir), não sozinho ao fim do login pelo terminal. O texto depois do ponto é o plano da conta.",
+    "medidas": [
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "valores": {
+          "titulo": {
+            "x": 360.0,
+            "y": 80.0,
+            "largura": 270.7,
+            "altura": 32.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "24px",
+            "peso": "600",
+            "altura_linha": "32px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "You're set. 1 agent ready."
+          },
+          "contagem": {
+            "x": 479.5,
+            "y": 82.0,
+            "largura": 151.2,
+            "altura": 27.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "24px",
+            "peso": "600",
+            "altura_linha": "32px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "1 agent ready."
+          },
+          "claude": {
+            "x": 528.0,
+            "y": 173.0,
+            "largura": 540.0,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Claude"
+          },
+          "pronto": {
+            "x": 528.0,
+            "y": 194.8,
+            "largura": 54.7,
+            "altura": 16.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#00d492",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Ready"
+          },
+          "plano": {
+            "x": 588.7,
+            "y": 193.0,
+            "largura": 136.8,
+            "altura": 19.5,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "400",
+            "altura_linha": "19.5px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "· Claude Pro Subscription"
+          },
+          "codex": {
+            "x": 1029.3,
+            "y": 232.5,
+            "largura": 50.7,
+            "altura": 24.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#ffffff",
+            "fundo": "#346bf1",
+            "raio": "8px",
+            "padding": "0px 7px",
+            "borda": "1px #346bf1",
+            "sombra": "oklab(0.999994 0.0000455678 0.0000200868 / 0.16) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0.571 -0.021951 -0.20885 / 0.24) 0px 1px 2px 0px",
+            "nome": "Set up Codex"
+          },
+          "antigravity": {
+            "x": 1029.3,
+            "y": 280.0,
+            "largura": 50.7,
+            "altura": 24.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#f5f5f5",
+            "fundo": "#090909",
+            "raio": "8px",
+            "padding": "0px 7px",
+            "borda": "1px #1c1c1c",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px",
+            "nome": "Set up Antigravity"
+          }
+        },
+        "amostras": [
+          [
+            565,
+            203
+          ],
+          [
+            1054,
+            245
+          ]
+        ]
+      }
+    ],
+    "textos": [
+      "You're set.",
+      "1 agent ready.",
+      "Ready",
+      "· Claude Pro Subscription"
+    ],
+    "atalhos": [],
+    "persistencia": "A credencial do login fica no HOME do processo do servidor (pasta .claude do Agente), fora das preferências do app. Sem login, o cartão volta a 'Not set up' a cada abertura.",
+    "fontes": [
+      "target/paridade/explorar/casca/evidencias/login-05/regua.png",
+      "target/paridade/explorar/casca/evidencias/login-05/dom.json",
+      "target/paridade/explorar/casca/evidencias/login-05/aria.json"
+    ],
+    "somente_fonte": "Exige login real numa conta Claude (serviço externo e credencial do usuário). Observado uma vez com o usuário; a comparação automática não reproduz o estado."
+  },
+  {
+    "id": "casca.29",
+    "titulo": "Faixa Projetos com Agente pronto: 'Find my projects' e 'Start'",
+    "roteiro": {
+      "fixture": "Raiz nova da régua (home e pasta de projeto vazias): `t3 serve` isolado, claude 2.1.346 instalado em /usr/bin, janela 1440x900, escala 1, prefers-color-scheme escuro, tela inicial /welcome e stub de window.open. Exige login real numa conta Claude, feito com o usuário em 2026-12-14; a credencial ficou só no HOME isolado da régua, apagado depois.",
+      "passos": [
+        "Abrir a primeira tela (1440x900, escala 1, tema escuro) com o stub de window.open.",
+        "Chegar ao estado de casca.28.",
+        "Medir a faixa Projetos (y=388..476) e o rodapé de ações (y=517)."
+      ],
+      "esperado": "A faixa 'Projects' troca o texto de espera por um bloco com ícone de pasta, 'Bring in your projects' (14px/500) e 'T3 Code can read your Claude Code and Codex session history to find the folders you worked in, and their git remotes.' (12px cinza, 2 linhas), com o botão secundário 'Find my projects' (123x28, x=957). Abaixo, uma caixa marcada (azul, check branco) com 'Also show my usage stats from these agents, which can read their sign-in to check limits' (12px cinza). 'Start without an agent' some; sobra só 'Start' (54x32, x=1026, y=517), primário e habilitado."
+    },
+    "estados": [
+      "Agente pronto: Projetos"
+    ],
+    "comportamento": "A caixa vem marcada por padrão. 'Find my projects' e 'Start' não foram clicados nesta captura.",
+    "medidas": [
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "valores": {
+          "secao": {
+            "x": 360.0,
+            "y": 388.2,
+            "largura": 50.6,
+            "altura": 40.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "400",
+            "altura_linha": "40px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Projects"
+          },
+          "trazer": {
+            "x": 528.0,
+            "y": 392.2,
+            "largura": 417.3,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Bring in your projects"
+          },
+          "encontrar": {
+            "x": 957.3,
+            "y": 404.2,
+            "largura": 122.7,
+            "altura": 28.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#090909",
+            "raio": "8px",
+            "padding": "0px 9px",
+            "borda": "1px #1c1c1c",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px",
+            "nome": "Find my projects"
+          },
+          "estatisticas": {
+            "x": 496.0,
+            "y": 448.2,
+            "largura": 584.0,
+            "altura": 28.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "400",
+            "altura_linha": "16px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "4px 0px 4px 32px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Also show my usage stats from these agents, which can read their sign-in to check limits"
+          },
+          "iniciar": {
+            "x": 1026.4,
+            "y": 517.2,
+            "largura": 53.6,
+            "altura": 32.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#ffffff",
+            "fundo": "#346bf1",
+            "raio": "8px",
+            "padding": "0px 11px",
+            "borda": "1px #346bf1",
+            "sombra": "oklab(0.999994 0.0000455678 0.0000200868 / 0.16) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0.571 -0.021951 -0.20885 / 0.24) 0px 1px 2px 0px",
+            "nome": "Start"
+          }
+        },
+        "amostras": [
+          [
+            538,
+            462
+          ],
+          [
+            1052,
+            533
+          ]
+        ]
+      }
+    ],
+    "textos": [
+      "Projects",
+      "Bring in your projects",
+      "T3 Code can read your Claude Code and Codex session history to find the folders you worked in, and their git remotes.",
+      "Find my projects",
+      "Also show my usage stats from these agents, which can read their sign-in to check limits",
+      "Start"
+    ],
+    "atalhos": [],
+    "persistencia": "A credencial do login fica no HOME do processo do servidor (pasta .claude do Agente), fora das preferências do app. Sem login, o cartão volta a 'Not set up' a cada abertura.",
+    "fontes": [
+      "target/paridade/explorar/casca/evidencias/login-05/regua.png",
+      "target/paridade/explorar/casca/evidencias/login-05/dom.json",
+      "target/paridade/explorar/casca/evidencias/login-05/aria.json"
+    ],
+    "somente_fonte": "Exige login real numa conta Claude (serviço externo e credencial do usuário). Observado uma vez com o usuário; a comparação automática não reproduz o estado."
   }
 ]
