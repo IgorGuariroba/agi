@@ -1,0 +1,16 @@
+# Métricas da paridade
+
+Tempo por rodada, para medir se os portões de `retomar.md` aceleram o ciclo. Horários em BRT, de commits e vereditos.
+
+| Data | Rodada | Ids | Início | Fim | Min | Resultado |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-15 | Haiku: diálogo e passo 1 | casca.37–39 | 13:55 | 14:07 | ~12 | entregue |
+| 2026-12-15 | Haiku: visual | casca.37–39 | 14:08 | 14:13 | ~5 | entregue |
+| 2026-12-15 | Juiz Sonnet | casca.37–39 | 14:14 | 14:16 | ~2 | 3 reprovados |
+| 2026-12-15 | Sonnet: inventário | casca.46–53 | 14:17 | 14:34 | ~17 | 8 itens |
+| 2026-12-15 | Haiku: passos 2–3 | casca.46–53 | 14:35 | 14:54 | ~19 | entregue |
+| 2026-12-15 | Haiku: lacunas | casca.46–53 | 14:55 | 15:01 | ~6 | entregue |
+| 2026-12-15 | Juiz Sonnet | casca.37–53 | 15:01 | 15:18 | ~17 | 11 reprovados (8 por roteiro não executável) |
+| 2026-12-15 | Haiku: roteiros e visual (com portões) | casca.37–53 | 15:19 | 16:20 | ~61 | 7 de 11 com `comparar` zerado; 38, 39, 52, 53 abertos |
+
+Antes dos portões: 2 rodadas de juiz e 0 itens aprovados em ~1h20 de fatia.

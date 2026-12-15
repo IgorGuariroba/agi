@@ -28,6 +28,9 @@ Cada rodada de juiz ou de subagente custa caro. Nenhuma etapa passa adiante sem 
 3. **Tradução resolvida na origem.** Texto pt-BR que não cabe no espaço do original é encurtado na hora (e registrado no `GLOSSARY.md`), nunca levado ao juiz.
 4. **Juiz só com portão verde.** O juiz recebe a fatia apenas com os portões 1–2 verdes, os caminhos das evidências do `comparar` e os testes por id; ele confere, não refaz a bancada do zero.
 5. **Fatias inteiras.** Inventário de um fluxo cobre até o último passo (incluindo o que grava) antes de implementar, para não reabrir a mesma tela.
+6. **Compilação compartilhada.** Juiz e subagentes em worktree usam `CARGO_TARGET_DIR=/home/igor/.t3/projects/agi/target` (build incremental, sem compilar do zero). Como o cargo trava o diretório, juiz e implementador não rodam ao mesmo tempo.
+7. **Testes focados.** O implementador itera com `cargo test -p agi-ui --test <arquivo da fatia>`; a suíte inteira e o `verificar_rapido.sh` só no fim.
+8. **Tempo medido.** Cada rodada (implementação, juiz) entra em `docs/paridade/metricas.md` com início, fim, ids e resultado. Meta: juiz uma vez por item, rodada de juiz abaixo de 10 min.
 
 ## Regras
 
