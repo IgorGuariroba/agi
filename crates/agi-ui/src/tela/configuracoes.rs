@@ -1,6 +1,7 @@
 //! Configurações de novas Threads. O seletor não altera a conversa em andamento.
 mod atalhos;
 mod geral;
+mod provedores;
 use crate::atalhos::MapaAtalhos;
 mod navegacao;
 mod voz;
@@ -27,6 +28,7 @@ pub(super) struct Painel {
     busca: String,
     escopo: Escopo,
     confirmar_total: bool,
+    provedores: provedores::Pagina,
 }
 
 impl Painel {
@@ -35,9 +37,21 @@ impl Painel {
         self.pagina = "Voz";
     }
 
-    pub fn abrir_provedores(&mut self) {
+    /// Abre Configurações > Provedores com o Provedor `id` selecionado (o primeiro, sem `id`).
+    pub fn abrir_provedores(&mut self, id: Option<&str>) {
         self.aberto = true;
         self.pagina = "Provedores";
+        self.provedores.abrir(id);
+    }
+
+    /// Onde `agentes.json` guarda os Agentes ativados e as personalizações dos Provedores.
+    pub fn usar_agentes(&mut self, arquivo: std::path::PathBuf) {
+        self.provedores.usar_arquivo(arquivo);
+    }
+
+    /// Pasta dos executáveis dos Agentes no lugar do `PATH` (testes).
+    pub fn usar_pasta_de_agentes(&mut self, pasta: std::path::PathBuf) {
+        self.provedores.usar_pasta(pasta);
     }
 
     pub fn abrir_atalhos(&mut self) {
@@ -137,6 +151,7 @@ impl Painel {
             self.foco = None;
             self.confirmar_total = false;
             self.busca.clear();
+            self.provedores.fechar();
         }
         destino
     }
@@ -244,14 +259,7 @@ impl Painel {
                     self.pagina = "Threads";
                 }
             }
-            "Provedores" => grupo(ui, "Provedores", |ui| {
-                for nome in ["Claude Code", "Codex"] {
-                    ui.label(nome);
-                }
-                if ui.button("Configurar modelos de novas threads").clicked() {
-                    self.pagina = "Threads";
-                }
-            }),
+            "Provedores" => self.provedores.mostrar(ui, &mut self.erro),
             "Projetos" => grupo(ui, "Projetos", |ui| {
                 for p in &app.projetos {
                     if ui.button(&p.nome).on_hover_text(&p.id.0).clicked() {
