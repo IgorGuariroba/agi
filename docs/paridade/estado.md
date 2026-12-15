@@ -7,7 +7,8 @@ Fonte única do "onde estamos". Atualize ao concluir cada passo de uma etapa e a
 - **Etapa 1 concluída** (PR #49): primeira tela no tema escuro, `casca.1–12`, ROADMAP `P.3`. O juiz da Etapa 1 roda junto com o da Etapa 2.
 - **Etapa 2 em andamento** (ROADMAP `P.4`, branch `feat/paridade-configurar`, empilhada sobre o PR #50): inventário do fluxo "Configurar" commitado, `casca.13–24`. Login real, instalação e rede ficaram `somente_fonte` (`casca.24` lista o que não foi visto).
 - **Login real do Claude feito com o usuário** (2026-12-14), em raiz isolada já apagada. Os estados viraram `casca.25–29` (link vencido, falha no retorno, código pelo terminal, Agente pronto, faixa Projetos com Agente pronto), todos `somente_fonte`; o gerador é `target/paridade/explorar/casca/build3.py`.
-- **Próximo passo:** implementação (passo 2 do ciclo), começando por `casca.13` (entrada do fluxo, cartão em "Step 2 of 2") com teste egui_kittest primeiro. Antes de comparar `casca.14`, `casca.19` e `casca.21` com cliques, aumente a espera de encerramento de `processo()` em `scripts/paridade.py` (hoje 10 s; o servidor demora mais com um fluxo de configuração ativo).
+- **`casca.13` implementado** em `crates/agi-ui/src/tela/primeira.rs`: "Configurar Claude" abre o cartão em "Passo 2 de 2" (barra de progresso, "Instalado · versão", "Entrar em claude.com", "Abrir claude.com", "Outras formas de entrar") e "Cancelar" volta. `comparar casca.13` sem divergências. Os botões do passo 2 ainda não agem (casca.14–17).
+- **Próximo passo:** juiz de `casca.1–13` (passo 4 do ciclo) e PR; depois `casca.14` (efeito de "Abrir claude.com").
 
 ## Fila de etapas
 
@@ -37,4 +38,6 @@ Fonte única do "onde estamos". Atualize ao concluir cada passo de uma etapa e a
 - No inventário, os controles alinhados à direita levam `"ancora": "direita"`; rótulos repetidos no DOM levam `"indice"`. Quando o texto foi traduzido, os eixos listados em `texto` ficam para o juiz.
 - No Chrome headless, faça stub de `window.open` antes de clicar em "Sign in": sem ele, abre-se uma aba rumo ao provedor de login.
 - O login do terminal embutido (`claude auth login`) imprime um link curto (`claude.ai/oauth/authorize?z-…`) e pede o código ("Paste code here if prompted"). O retorno por `localhost` falhou quando o navegador do usuário não alcançou a porta; o caminho do código funcionou. A régua só mostra "Ready" depois de "Cancel" no cartão.
+- `paridade.py` espera o texto da régua parar de mudar depois dos cliques (`aquietar`): o passo de login carrega em etapas. O servidor roda em grupo de processos próprio e cai com `killpg`, porque o login do Agente deixa filhos. Os contêineres de texto `span` e `p` do DOM equivalem a Label no AccessKit.
+- O exemplo `paridade` espera ~1 s depois dos cliques para as leituras em segundo plano (versão do Agente) chegarem.
 - `verificar_paridade.py` confere as medidas do inventário contra o `dom.json` das fontes (±1 px e `nome`). Regere as medidas a partir do DOM, sem copiá-las à mão.

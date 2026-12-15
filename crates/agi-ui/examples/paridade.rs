@@ -276,6 +276,13 @@ fn executar_roteiro(harness: &mut Harness<'_, Captura>, cliques: &[String]) -> R
     for rotulo in cliques {
         clicar(harness, rotulo)?;
     }
+    if !cliques.is_empty() {
+        // Dá tempo às leituras em segundo plano disparadas pelos cliques (versão do Agente).
+        for _ in 0..10 {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            assentar(harness);
+        }
+    }
     // O ponteiro sai da janela para o quadro não registrar hover no último clique.
     harness.remove_cursor();
     assentar(harness);

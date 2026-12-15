@@ -1667,12 +1667,48 @@
       "esperado": "O botão 'Set up' do Claude vira 'Cancel' (aria-label 'Cancel setup: Claude', 53x24, x=1027). A linha ganha o subtítulo 'Step 2 of 2' no lugar de 'Not set up', com uma barra de 2 passos (34x2 em x=594, y=202): 1º segmento verde (feito, #10b981-ish oklch .696 .17 162), 2º branco (atual). Abaixo surge uma lista numerada que ocupa 552px (x=528..1080). A URL continua /welcome, nada navega, 'Set up all' continua habilitado e os cartões Codex e Antigravity descem (y+=190). Como o Claude já está instalado nesta máquina, o passo 1 (instalar) é pulado e o cartão abre direto em 'Step 2 of 2'.",
       "controles": [
         {
-          "regua": "Set up Claude",
-          "agi": "Configurar Claude",
+          "regua": "Cancel setup: Claude",
+          "agi": "Cancelar configuração: Claude",
           "texto": [
             "largura"
           ],
           "ancora": "direita"
+        },
+        {
+          "regua": "Step 2 of 2",
+          "agi": "Passo 2 de 2",
+          "texto": [
+            "largura"
+          ],
+          "indice": 1
+        },
+        {
+          "regua": "Sign in at claude.com",
+          "agi": "Entrar em claude.com",
+          "texto": [
+            "largura"
+          ]
+        },
+        {
+          "regua": "Open claude.com",
+          "agi": "Abrir claude.com",
+          "texto": [
+            "largura"
+          ]
+        },
+        {
+          "regua": "Set up Codex",
+          "agi": "Configurar Codex",
+          "texto": [
+            "largura"
+          ],
+          "ancora": "direita"
+        }
+      ],
+      "cliques": [
+        {
+          "regua": "button[aria-label=\"Set up Claude\"]",
+          "agi": "Configurar Claude"
         }
       ]
     },
@@ -1680,7 +1716,7 @@
       "padrão (Not set up)",
       "em andamento (Step 2 of 2)"
     ],
-    "comportamento": "Automação do `comparar`: o roteiro compara só o botão de entrada 'Set up Claude' (estado inicial, sem clique), porque o servidor da régua com um fluxo de configuração ativo leva mais de 10 s para encerrar e `processo()` em scripts/paridade.py levanta TimeoutExpired antes de o AGI ser medido; com a espera maior, acrescentar `cliques` com `button[aria-label=\"Set up Claude\"]` e comparar 'Cancel setup: Claude'. Clicar em 'Set up X' não sai da tela: expande o cartão no próprio lugar e troca o botão por 'Cancel'. Hover do 'Cancel': fundo branco 7% (#121212), cursor pointer.",
+    "comportamento": "Clicar em 'Set up X' não sai da tela: expande o cartão no próprio lugar e troca o botão por 'Cancel'. Hover do 'Cancel': fundo branco 7% (#121212), cursor pointer.",
     "medidas": [
       {
         "largura": 1440,

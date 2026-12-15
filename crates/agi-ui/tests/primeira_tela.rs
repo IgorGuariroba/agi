@@ -192,3 +192,67 @@ fn geometria_em_1440_segue_a_regua() {
         "Iniciar sem Agente y",
     );
 }
+
+#[test]
+fn configurar_claude_abre_o_cartao_no_passo_2_e_cancelar_volta() {
+    let pasta = tempfile::tempdir().unwrap();
+    let mut h = harness(app(Some(pasta.path())));
+    h.run();
+    h.get_by_label("Configurar Claude").click();
+    h.run();
+    for nome in [
+        "Cancelar configuração: Claude",
+        "Passo 2 de 2",
+        "Entrar em claude.com",
+        "Abrir claude.com",
+        "Outras formas de entrar",
+        "Configurar Codex",
+        "Configurar Antigravity",
+    ] {
+        assert!(h.query_by_label(nome).is_some(), "falta {nome:?}");
+    }
+    assert!(h.query_by_label("Configurar Claude").is_none());
+    assert_eq!(h.query_all_by_label("Não configurado").count(), 2);
+
+    let r = |nome: &str| h.get_by_label(nome).rect();
+    let cancelar = r("Cancelar configuração: Claude");
+    perto(cancelar.max.x, 1080., 2., "Cancelar direita");
+    perto(cancelar.min.y, 181.2, 2., "Cancelar y");
+    perto(cancelar.height(), 24., 2., "Cancelar altura");
+    perto(r("Passo 2 de 2").min.x, 528., 2., "Passo x");
+    perto(r("Passo 2 de 2").center().y, 202.75, 2., "Passo centro y");
+    perto(
+        r("Entrar em claude.com").min.x,
+        560.,
+        2.,
+        "título do passo x",
+    );
+    perto(
+        r("Entrar em claude.com").min.y,
+        252.5,
+        2.,
+        "título do passo y",
+    );
+    let abrir = r("Abrir claude.com");
+    perto(abrir.min.x, 560., 2., "Abrir x");
+    perto(abrir.min.y, 322.5, 2., "Abrir y");
+    perto(
+        r("Outras formas de entrar").min.x,
+        abrir.max.x + 12.,
+        2.,
+        "Outras x",
+    );
+    perto(r("Configurar Codex").min.y, 370.8, 2., "Codex desce 142 px");
+    perto(
+        r("Adicionar mais Agentes").min.y,
+        453.5,
+        2.,
+        "Adicionar mais desce",
+    );
+
+    h.get_by_label("Cancelar configuração: Claude").click();
+    h.run();
+    assert!(h.query_by_label("Configurar Claude").is_some());
+    assert!(h.query_by_label("Passo 2 de 2").is_none());
+    assert_eq!(h.query_all_by_label("Não configurado").count(), 3);
+}

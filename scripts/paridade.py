@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import signal
 import socket
 import subprocess
 import sys
@@ -35,8 +36,11 @@ EIXOS = ("x", "y", "largura", "altura")
 
 
 def papel(nome):
-    """Papel normalizado: os títulos h1–h6 do DOM equivalem a Heading no AccessKit."""
+    """Papel normalizado: os títulos h1–h6 do DOM equivalem a Heading no AccessKit, e os
+    contêineres de texto `span` e `p` equivalem a Label."""
     nome = nome.lower()
+    if nome in ("span", "p"):
+        return "label"
     return "heading" if re.fullmatch(r"h[1-6]", nome) else nome
 
 
@@ -73,19 +77,23 @@ def processo(comando, raiz, log):
                     T3CODE_TELEMETRY_ENABLED="false", DO_NOT_TRACK="1",
                     GIT_CEILING_DIRECTORIES=str(raiz))
     with (raiz / log).open("w") as saida:
+        # Grupo próprio: o servidor deixa filhos (login de Agente, terminal) que precisam cair juntos.
         proc = subprocess.Popen(comando, cwd=raiz / "projeto", env=ambiente,
                                 stdout=saida, stderr=subprocess.STDOUT,
-                                stdin=subprocess.DEVNULL)
+                                stdin=subprocess.DEVNULL, start_new_session=True)
         try:
             yield proc
         finally:
-            proc.terminate()
+            os.killpg(proc.pid, signal.SIGTERM)
             try:
                 proc.wait(30)
             except subprocess.TimeoutExpired:
-                proc.kill()
+                os.killpg(proc.pid, signal.SIGKILL)
                 proc.wait()
-                raise
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
 
 
 def aguardar(condicao, descricao, proc=None):
@@ -197,6 +205,19 @@ DOM = """Array.from(document.querySelectorAll('body *')).flatMap(e => {
 })"""
 
 
+def aquietar(pagina, quieto=1.5, limite=15):
+    """Espera o texto da página ficar igual por `quieto` segundos (fluxos que carregam em etapas)."""
+    anterior, desde, fim = None, time.monotonic(), time.monotonic() + limite
+    while time.monotonic() < fim:
+        atual = pagina.avaliar("document.body.innerText")
+        if atual != anterior:
+            anterior, desde = atual, time.monotonic()
+        elif time.monotonic() - desde >= quieto:
+            break
+        time.sleep(0.25)
+    pagina.estabilizar()
+
+
 def capturar_web(destino, largura, altura, tema, cliques):
     with tempfile.TemporaryDirectory(dir=BASE, prefix="web-") as tmp:
         raiz = Path(tmp)
@@ -214,6 +235,8 @@ def capturar_web(destino, largura, altura, tema, cliques):
             pagina.estabilizar()
             for seletor in cliques:
                 pagina.clicar(seletor)
+            if cliques:
+                aquietar(pagina)
             if pagina.avaliar("[innerWidth,innerHeight,devicePixelRatio]") != [largura, altura, 1]:
                 raise RuntimeError("escala ou tamanho inesperado")
             salvar(destino / "dom.json", pagina.avaliar(DOM))
