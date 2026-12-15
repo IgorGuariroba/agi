@@ -607,7 +607,7 @@ impl<T: TransporteDaemon> AppUi<T> {
                 ui.painter().rect_stroke(
                     caixa_rect,
                     8.,
-                    egui::Stroke::new(1_f32, egui::Color32::from_rgb(24, 24, 24)),
+                    egui::Stroke::new(1_f32, egui::Color32::from_rgb(37, 37, 37)),
                     egui::StrokeKind::Inside,
                 );
                 let icone = egui::Rect::from_min_size(

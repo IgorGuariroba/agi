@@ -797,6 +797,15 @@ fn linha_do_registro_desenha_o_logo_injetado_e_sem_logo_mantem_a_inicial() {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert!(desenhado, "o logo do Amp não foi desenhado");
+    // Caixa de 24 px, na posição da régua (casca.37: Amp em 361..385, 611..635).
+    // O botão "Adicionar" fica 15,5 px abaixo do topo da linha; o logo, 6,5 px.
+    let caixa = h.get_by_label("Logo de Amp").rect();
+    let botao = h.get_by_label("Adicionar Amp").rect();
+    assert!(
+        (caixa.min - egui::pos2(361., botao.min.y - 9.)).length() <= 1.
+            && (caixa.size() - egui::vec2(24., 24.)).length() < 0.5,
+        "logo do Amp em {caixa:?}"
+    );
     // Kilo não tem `icon` no Registro: continua com a inicial.
     assert!(h.query_by_label("Logo de Kilo").is_none());
 }

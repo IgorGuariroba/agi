@@ -159,6 +159,15 @@ fn conferir_inicio_e_toast(h: &mut Harness<'static, AppUi<TransporteMemoria>>) {
         (toast.max.x - 1408.).abs() < 1.5 && (toast.min.y - 84.).abs() < 1.5,
         "toast fora do canto {toast:?}"
     );
+    // Borda em 37,37,37, como na régua.
+    let borda = h.output().shapes.iter().any(|s| match &s.shape {
+        egui::Shape::Rect(r) => {
+            r.stroke.color == egui::Color32::from_gray(37)
+                && (r.rect.size() - toast.size()).length() < 2.
+        }
+        _ => false,
+    });
+    assert!(borda, "borda do toast fora de 37,37,37");
     // Texto do toast a 1087,97 (14px); o dispensar é um ícone X sem texto visível.
     let texto = h.get_by_label("2 conversas importadas").rect();
     assert!(

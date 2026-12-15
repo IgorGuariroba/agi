@@ -6,6 +6,7 @@
 
 mod instalacao;
 pub use instalacao::InstaladorFalso;
+mod desfoque;
 mod instancia;
 
 use std::collections::BTreeMap;
@@ -993,8 +994,7 @@ impl Explorar {
             .fixed_pos(tela.min)
             .show(ctx, |ui| {
                 let resposta = ui.interact(tela, ui.id().with("fundo"), Sense::click());
-                ui.painter()
-                    .rect_filled(tela, CornerRadius::ZERO, Color32::from_black_alpha(235));
+                desfoque::desfocar_fundo(ui.ctx());
                 if resposta.clicked() {
                     fechar = true;
                 }
@@ -1605,9 +1605,8 @@ impl Explorar {
             icones.get(url).map(|svg| (url.clone(), Arc::clone(svg)))
         });
         if let Some((url, svg)) = logo {
-            // Logo de 20x20, à esquerda do nome, centrado na linha do nome.
-            let logo_rect =
-                Rect::from_min_size(Pos2::new(r.left() + 2., r.top() + 17.5), vec2(20., 20.));
+            // Logo de 24x24, à esquerda do nome, centrado na linha do nome (régua).
+            let logo_rect = Rect::from_min_size(Pos2::new(r.left(), r.top() + 6.5), vec2(24., 24.));
             egui::Image::from_bytes(format!("bytes://registro-acp/{url}"), svg)
                 .fit_to_exact_size(logo_rect.size())
                 .paint_at(ui, logo_rect);
@@ -1625,7 +1624,7 @@ impl Explorar {
             });
         } else {
             let inicial_rect =
-                Rect::from_min_size(Pos2::new(r.left(), r.top() + 15.5), vec2(24., 24.));
+                Rect::from_min_size(Pos2::new(r.left(), r.top() + 6.5), vec2(24., 24.));
             inicial(ui, inicial_rect, &entrada.nome);
         }
 
@@ -1702,6 +1701,7 @@ impl Explorar {
         self.manual = manual;
         self.local = !manual;
         self.erro = None;
+        self.rolar_para = Some(ROLAGEM_DO_FORMULARIO);
     }
 
     /// "Buscar no Registro": volta à lista sem nenhum cartão marcado (casca.53).
@@ -1824,7 +1824,7 @@ impl Explorar {
         let argumentos = self.novo.argumentos.len();
         let variaveis = self.novo.variaveis.len();
         let altura =
-            316. + 32. * f32::from(u16::try_from(argumentos + variaveis).unwrap_or(u16::MAX));
+            342. + 32. * f32::from(u16::try_from(argumentos + variaveis).unwrap_or(u16::MAX));
         let (r, _) = ui.allocate_exact_size(vec2(718., altura), Sense::hover());
         let em = |dx: f32, dy: f32| Pos2::new(r.left() + dx, r.top() + dy);
         // Cabeçalho: título, subtítulo e "Buscar no Registro" à direita, no topo.
