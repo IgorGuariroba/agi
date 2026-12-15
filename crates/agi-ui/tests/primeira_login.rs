@@ -199,8 +199,9 @@ fn antigravity_tem_tres_passos_e_entra_pelo_google() {
     h.run();
     h.get_by_label("Configurar Antigravity").click();
     h.run();
-    esperar(&mut h, "Instalado · 1.5.30");
+    esperar(&mut h, "Abrir accounts.google.com");
     for nome in [
+        "Instalado · 1.5.30",
         "Passo 2 de 3",
         "Entrar em accounts.google.com",
         "Abrir accounts.google.com",
@@ -211,10 +212,13 @@ fn antigravity_tem_tres_passos_e_entra_pelo_google() {
     assert!(h.query_by_label("Outras formas de entrar").is_none());
     h.get_by_label("Abrir accounts.google.com").click();
     h.run();
+    // casca.30: passo 2 concluído com a falha em cinza e só "Copiar link".
     esperar(
         &mut h,
-        "Termine de entrar em accounts.google.com. Esta página atualiza quando você terminar.",
+        "Não foi possível abrir a página de login. Copie o link e abra no seu navegador.",
     );
+    assert!(h.query_by_label("Abrir de novo").is_none());
+    assert!(h.query_by_label("Copiar link").is_some());
     for nome in [
         "Passo 3 de 3",
         "Colar o código",
@@ -237,4 +241,108 @@ fn antigravity_tem_tres_passos_e_entra_pelo_google() {
     esperar(&mut h, "· Conta Google");
     assert!(h.query_by_label("Pronto").is_some());
     assert!(pasta.path().join("bin/agy-logado").exists());
+    // casca.31: título "Tudo pronto." e a faixa Projetos de casca.29.
+    assert!(h.query_by_label("Tudo pronto. 1 Agente pronto.").is_some());
+    assert!(h.query_by_label("Iniciar sem Agente").is_none());
+    assert!(h.query_by_label("Encontrar meus projetos").is_some());
+    assert!(
+        !h.get_by_label("Iniciar").accesskit_node().is_disabled(),
+        "Iniciar desabilitado com um Agente pronto"
+    );
+    h.get_by_label("Iniciar").click();
+    h.run();
+    assert!(
+        h.query_by_label("Encontrar meus projetos").is_none(),
+        "Iniciar não saiu da primeira tela"
+    );
+}
+
+#[test]
+fn abrir_e_copiar_link_mantem_o_foco_e_copiam_a_url() {
+    let pasta = tempfile::tempdir().unwrap();
+    executaveis_falsos(&pasta.path().join("bin")).unwrap();
+    let mut h = harness(pasta.path());
+    h.run();
+    h.get_by_label("Configurar Claude").click();
+    h.run();
+    h.get_by_label("Abrir claude.com").click();
+    esperar(&mut h, "Copiar link");
+    // casca.17: o foco continua em "Abrir claude.com" depois do clique e da falha.
+    assert!(h.get_by_label("Abrir claude.com").is_focused());
+    h.get_by_label("Copiar link").click();
+    h.step();
+    let copiado = h.output().platform_output.commands.iter().any(|c| {
+        matches!(c, egui::OutputCommand::CopyText(t) if t == "https://claude.ai/oauth/authorize?z-teste")
+    });
+    assert!(copiado, "Copiar link não copiou a URL");
+}
+
+#[test]
+fn esc_no_terminal_mantem_o_foco_e_fechar_volta_a_iniciar_sem_agente() {
+    let pasta = tempfile::tempdir().unwrap();
+    executaveis_falsos(&pasta.path().join("bin")).unwrap();
+    let mut h = harness(pasta.path());
+    h.run();
+    h.get_by_label("Configurar Claude").click();
+    h.run();
+    h.get_by_label("Outras formas de entrar").click();
+    h.run();
+    h.get_by_label("Usar um terminal").click();
+    h.run();
+    esperar(&mut h, "Entrada do terminal: claude auth login");
+    assert!(
+        h.get_by_label("Entrada do terminal: claude auth login")
+            .is_focused()
+    );
+    h.key_press(egui::Key::Escape);
+    h.run();
+    assert!(
+        h.get_by_label("Entrada do terminal: claude auth login")
+            .is_focused(),
+        "Esc tirou o foco do terminal"
+    );
+    h.get_by_label("Fechar").click();
+    h.run();
+    assert!(h.get_by_label("Iniciar sem Agente").is_focused());
+}
+
+#[test]
+fn antigravity_ausente_roda_o_instalador_oficial() {
+    let pasta = tempfile::tempdir().unwrap();
+    let bin = pasta.path().join("bin");
+    executaveis_falsos(&bin).unwrap();
+    // Sem `agy`: o instalador (`curl … | bash`) o cria. `curl` e `bash` falsos vêm antes do PATH.
+    let agy = std::fs::read_to_string(bin.join("agy")).unwrap();
+    std::fs::remove_file(bin.join("agy")).unwrap();
+    std::fs::write(bin.join("agy.novo"), agy).unwrap();
+    escrever(&bin, "curl", "#!/bin/sh\nsleep 0.5\necho instalar\n").unwrap();
+    escrever(
+        &bin,
+        "bash",
+        "#!/bin/sh\ncat >/dev/null\nd=$(dirname \"$0\")\n\
+         mv \"$d/agy.novo\" \"$d/agy\"\nchmod +x \"$d/agy\"\n",
+    )
+    .unwrap();
+    let mut h = harness(pasta.path());
+    h.run();
+    h.get_by_label("Configurar Antigravity").click();
+    h.run();
+    for nome in [
+        "Passo 1 de 2",
+        "Instalar Antigravity",
+        "Iniciando o instalador oficial…",
+        "Entrar no Antigravity",
+    ] {
+        assert!(h.query_by_label(nome).is_some(), "falta {nome:?}");
+    }
+    h.get_by_label("Mostrar comando").click();
+    h.run();
+    assert!(
+        h.query_by_label("$ curl -fsSL https://antigravity.google/cli/install.sh | bash")
+            .is_some()
+    );
+    assert!(h.query_by_label("Ocultar comando").is_some());
+    esperar(&mut h, "Abrir accounts.google.com");
+    assert!(h.query_by_label("Instalado · 1.5.30").is_some());
+    assert!(bin.join("agy").exists());
 }

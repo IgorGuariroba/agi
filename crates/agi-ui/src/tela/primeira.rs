@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use eframe::egui;
 use egui::{Color32, CornerRadius, FontFamily, FontId, Pos2, Rect, Sense, Stroke, Vec2, vec2};
 
-use super::login_agente::{self, Fase, Login};
+use super::login_agente::{self, EstadoInstalacao, Fase, Login};
 use super::lucide::Icone;
 
 const FUNDO: Color32 = Color32::from_rgb(0, 0, 0);
@@ -50,8 +50,16 @@ const ERRO: Color32 = Color32::from_rgb(0xfb, 0x41, 0x4a);
 const FALHA_AO_ABRIR: &str =
     "Não foi possível abrir a página de login. Copie o link e abra no seu navegador.";
 const DESABILITADO: f32 = 0.64;
+/// Instalador oficial do Antigravity, como a régua mostra em "Mostrar comando".
+const INSTALADOR_ANTIGRAVITY: &str = "curl -fsSL https://antigravity.google/cli/install.sh | bash";
+/// Pedido de foco para "Iniciar sem Agente" no próximo quadro (depois de "Fechar").
+const FOCAR_SEM_AGENTE: &str = "primeira_focar_sem_agente";
+/// Cursor de bloco do terminal embutido, como o da régua.
+const CURSOR_TERMINAL: Color32 = Color32::from_rgb(0xb4, 0xcb, 0xff);
+/// Texto do botão primário desabilitado, como a régua compõe (#a3a3a3).
+const TEXTO_PRIMARIO_DESABILITADO: Color32 = Color32::from_rgb(0xa3, 0xa3, 0xa3);
 /// Opacidade dos ícones da linha recolhida: pico #999999 sobre o fundo, como a régua.
-const ICONE_RECOLHIDO: f32 = 0.57;
+const ICONE_RECOLHIDO: f32 = 0.60;
 
 const LARGURA: f32 = 720.;
 const MARGEM: f32 = 24.;
@@ -80,6 +88,10 @@ const SANS_NEGRITO: &str = "agi-sans-negrito";
 /// O que o usuário pediu nesta tela.
 pub(super) enum Acao {
     IniciarSemAgente,
+    /// "Iniciar" com ao menos um Agente pronto.
+    Iniciar,
+    /// "Entrar" ou "Configurar" de um Agente ativado: Configurações > Provedores.
+    Provedores,
 }
 
 #[derive(Debug, Default)]
@@ -102,6 +114,26 @@ pub(super) struct PrimeiraTela {
     conectados: Arc<Mutex<[bool; 3]>>,
     /// Estado do passo de login do cartão em andamento.
     passo: Passo,
+    /// Outros Agentes ativados, na ordem dos cliques (índices de [`outros`]).
+    ativados: Vec<usize>,
+    /// Onde os ativados persistem (`agentes.json`).
+    arquivo_agentes: Option<PathBuf>,
+}
+
+/// Executável de cada um de [`outros`], buscado no `PATH` ao ativar. O Grok Build entra pela
+/// conta, sem programa local (`None`): vira cartão sempre, como na régua.
+const EXECUTAVEIS_OUTROS: [Option<&str>; 6] = [
+    Some("fx"),
+    None,
+    Some("kiro-cli"),
+    Some("muse"),
+    Some("opencode"),
+    Some("pi"),
+];
+
+#[derive(serde::Serialize, serde::Deserialize, Default)]
+struct ArquivoAgentes {
+    ativados: Vec<String>,
 }
 
 /// Escolhas no passo de login do cartão em andamento; some quando o cartão fecha.
@@ -119,15 +151,71 @@ struct Passo {
     focar_terminal: bool,
     /// Código colado no passo 3 (Antigravity).
     codigo: String,
+    /// Passo 1 (Antigravity): versão lida ou instalador oficial em andamento.
+    instalacao: Option<login_agente::Instalacao>,
 }
 
 impl PrimeiraTela {
-    /// Tela que busca os executáveis dos Agentes em `pasta`.
-    pub(super) fn com_executaveis(pasta: PathBuf) -> Self {
-        Self {
-            pasta: Some(pasta),
-            ..Self::default()
+    /// Guarda os Agentes ativados em `arquivo` (`agentes.json`), como a régua guarda na home.
+    pub(super) fn guardar_ativados_em(&mut self, arquivo: PathBuf) {
+        let dados = std::fs::read(&arquivo).ok();
+        self.arquivo_agentes = Some(arquivo);
+        let Some(dados) = dados else {
+            return;
+        };
+        let lido: ArquivoAgentes = serde_json::from_slice(&dados).unwrap_or_default();
+        self.ativados = lido
+            .ativados
+            .iter()
+            .filter_map(|n| outros().iter().position(|(nome, _, _)| nome == n))
+            .collect();
+    }
+
+    fn ativar(&mut self, i: usize) {
+        if self.ativados.contains(&i) {
+            return;
         }
+        self.ativados.push(i);
+        if let Some(arquivo) = &self.arquivo_agentes {
+            let dados = ArquivoAgentes {
+                ativados: self
+                    .ativados
+                    .iter()
+                    .map(|&j| outros()[j].0.to_owned())
+                    .collect(),
+            };
+            if let Some(dir) = arquivo.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            if let Ok(json) = serde_json::to_vec_pretty(&dados) {
+                let _ = std::fs::write(arquivo, json);
+            }
+        }
+    }
+
+    /// O outro Agente `i` pode entrar na conta: sem executável próprio, ou com ele na pasta
+    /// de teste ou no `PATH`.
+    fn instalado(&self, i: usize) -> bool {
+        let Some(nome) = EXECUTAVEIS_OUTROS[i] else {
+            return true;
+        };
+        self.pasta.as_ref().is_some_and(|p| p.join(nome).is_file())
+            || std::env::var_os("PATH")
+                .is_some_and(|path| std::env::split_paths(&path).any(|d| d.join(nome).is_file()))
+    }
+
+    /// Outros Agentes ativados e instalados: viram cartões na lista Agentes.
+    fn cartoes(&self) -> Vec<usize> {
+        self.ativados
+            .iter()
+            .copied()
+            .filter(|&i| self.instalado(i))
+            .collect()
+    }
+
+    /// Busca os executáveis dos Agentes em `pasta` em vez do `PATH` (testes).
+    pub(super) fn usar_executaveis(&mut self, pasta: PathBuf) {
+        self.pasta = Some(pasta);
     }
 }
 
@@ -147,6 +235,8 @@ struct Agente {
     codigo: bool,
     /// Tipo de conta mostrado depois de "Pronto" ("· Conta Google").
     conta: Option<&'static str>,
+    /// Instalador oficial (`sh -c`), rodado no passo 1 quando o executável falta.
+    instalador: Option<&'static str>,
 }
 
 /// Outra forma de entrar na conta do Agente.
@@ -173,6 +263,7 @@ fn principais() -> [Agente; 3] {
             ],
             codigo: false,
             conta: None,
+            instalador: None,
         },
         Agente {
             nome: "Codex",
@@ -184,6 +275,7 @@ fn principais() -> [Agente; 3] {
             outras: &[("Usar um terminal", Metodo::Terminal)],
             codigo: false,
             conta: None,
+            instalador: None,
         },
         Agente {
             nome: "Antigravity",
@@ -196,6 +288,7 @@ fn principais() -> [Agente; 3] {
             outras: &[],
             codigo: true,
             conta: Some("Conta Google"),
+            instalador: Some(INSTALADOR_ANTIGRAVITY),
         },
     ]
 }
@@ -355,6 +448,7 @@ fn botao(
         .interact(rect, ui.id().with(("botao", nome)), Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand);
     resposta.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, ativo, nome));
+    let mostrar_anel = foco_do_clique(ui, &resposta);
     // Num `Ui` desabilitado o próprio pintor esmaece tudo a `disabled_alpha` (64%).
     let cor = |c: Color32| c;
     let pintor = ui.painter();
@@ -366,24 +460,41 @@ fn botao(
         } else {
             PRIMARIA
         };
-        pintor.hline(
-            cima.clone(),
-            rect.bottom() + 0.5,
-            Stroke::new(1_f32, cor(SOMBRA)),
-        );
+        // Desabilitado, a régua tira a sombra (box-shadow none).
+        if ativo {
+            pintor.hline(
+                cima.clone(),
+                rect.bottom() + 0.5,
+                Stroke::new(1_f32, cor(SOMBRA)),
+            );
+        }
         pintor.rect_filled(rect, raio, cor(fundo));
-        pintor.hline(cima, rect.top() + 1.5, Stroke::new(1_f32, cor(BRILHO)));
+        if ativo {
+            pintor.hline(cima, rect.top() + 1.5, Stroke::new(1_f32, cor(BRILHO)));
+        }
     } else {
         fundo_secundario(pintor, rect, resposta.hovered());
     }
-    pintor.text(
+    // A régua esmaece o botão inteiro já composto: o texto branco desabilitado
+    // vira #a3a3a3 opaco, e não branco translúcido sobre o azul translúcido.
+    let (texto_pintor, cor_texto) = if primario && !ativo {
+        let mut opaco = pintor.clone();
+        opaco.set_opacity(1.);
+        (opaco, TEXTO_PRIMARIO_DESABILITADO)
+    } else {
+        (
+            pintor.clone(),
+            cor(if primario { Color32::WHITE } else { TEXTO }),
+        )
+    };
+    texto_pintor.text(
         rect.center(),
         egui::Align2::CENTER_CENTER,
         rotulo,
         fonte(tamanho, false),
-        cor(if primario { Color32::WHITE } else { TEXTO }),
+        cor_texto,
     );
-    if resposta.has_focus() {
+    if mostrar_anel {
         anel(ui, rect, 8.);
     }
     resposta
@@ -473,6 +584,35 @@ fn botao_fantasma(ui: &mut egui::Ui, direita: f32, topo: f32, rotulo: &str) -> e
 }
 
 /// Anel de foco da régua: 1 px na cor do fundo e 2 px na cor primária, dentro da borda.
+/// O clique dá foco ao botão, como no navegador, mas o anel só aparece no foco pelo
+/// teclado (`:focus-visible`). Devolve se o anel deve ser pintado.
+fn foco_do_clique(ui: &egui::Ui, resposta: &egui::Response) -> bool {
+    let chave = egui::Id::new("primeira_foco_do_clique");
+    if resposta.clicked() {
+        resposta.request_focus();
+        ui.data_mut(|d| d.insert_temp(chave, resposta.id));
+    }
+    if ui.input(|i| i.key_pressed(egui::Key::Tab)) {
+        ui.data_mut(|d| d.remove::<egui::Id>(chave));
+    }
+    resposta.has_focus() && ui.data(|d| d.get_temp::<egui::Id>(chave)) != Some(resposta.id)
+}
+
+/// Na régua, Esc não muda o foco; o egui o solta. Devolve o foco ao último controle.
+fn manter_foco_no_esc(ui: &egui::Ui) {
+    let chave = egui::Id::new("primeira_ultimo_foco");
+    let focado = ui.memory(egui::Memory::focused);
+    if let Some(id) = focado {
+        ui.data_mut(|d| d.insert_temp(chave, id));
+    } else if ui.input(|i| i.key_pressed(egui::Key::Escape))
+        && let Some(id) = ui.data(|d| d.get_temp::<egui::Id>(chave))
+    {
+        ui.memory_mut(|m| m.request_focus(id));
+    } else {
+        ui.data_mut(|d| d.remove::<egui::Id>(chave));
+    }
+}
+
 fn anel(ui: &egui::Ui, rect: Rect, raio: f32) {
     let pintor = ui.painter();
     pintor.rect_stroke(
@@ -540,7 +680,9 @@ impl PrimeiraTela {
         let direita = x + largura;
         let topo = janela.top() + TOPO;
 
-        let (topo, todos) = cabecalho(ui, x, direita, topo, !self.fila);
+        manter_foco_no_esc(ui);
+        let prontos = (0..3).filter(|&i| self.pronto(i)).count();
+        let (topo, todos) = cabecalho(ui, x, direita, topo, !self.fila, prontos);
         if todos {
             self.fila = true;
             self.configurando = Some(0);
@@ -548,18 +690,40 @@ impl PrimeiraTela {
         self.marcar_conectados();
         let inicio = topo + 89.;
         let fim_agentes = self.agentes(ui, x, direita, inicio);
+        let cartoes = self.cartoes();
+        let (fim_agentes, mut pedido) =
+            cartoes_ativados(ui, x + LISTA, direita, fim_agentes, &cartoes);
         let lista = x + LISTA;
         let mais = Rect::from_min_size(Pos2::new(lista, fim_agentes), vec2(direita - lista, 40.));
         self.adicionar_mais(ui, mais);
         let mut fim = mais.bottom();
         if self.expandido {
-            fim = grade(ui, lista, direita, fim);
+            // Na grade ficam os que não viraram cartão; ativado sem executável vira "Configurar".
+            let itens: Vec<(usize, bool)> = (0..outros().len())
+                .filter(|i| !cartoes.contains(i))
+                .map(|i| (i, self.ativados.contains(&i)))
+                .collect();
+            let (novo_fim, clique) = grade(ui, lista, direita, fim, &itens);
+            fim = novo_fim;
+            match clique {
+                Some(CliqueGrade::Ativar(i)) => self.ativar(i),
+                Some(CliqueGrade::Configurar) => pedido = Some(Acao::Provedores),
+                None => {}
+            }
         }
         if self.passo.terminal.is_some() {
             fim = self.painel_terminal(ui, lista, direita, fim);
         }
 
-        faixa(ui, x, direita, fim)
+        pedido.or(faixa(
+            ui,
+            x,
+            direita,
+            fim,
+            prontos,
+            ui.data_mut(|d| d.remove_temp::<bool>(egui::Id::new(FOCAR_SEM_AGENTE)))
+                .unwrap_or(false),
+        ))
     }
 
     fn adicionar_mais(&mut self, ui: &mut egui::Ui, rect: Rect) {
@@ -664,6 +828,8 @@ impl PrimeiraTela {
         });
         let lista = x + LISTA;
         let mut linha = inicio;
+        // O "Configurar" primário é o do primeiro Agente ainda não pronto (casca.28).
+        let primeiro = (0..3).find(|&i| !self.pronto(i));
         for (i, agente) in principais().into_iter().enumerate() {
             let em_andamento = self.configurando == Some(i);
             imagem(
@@ -693,7 +859,8 @@ impl PrimeiraTela {
             );
             if pronto {
                 linha_pronta(ui, lista, linha, agente.conta);
-                linha += LINHA_AGENTE;
+                // A conta ("· Conta Google") tem caixa de 19,5 px: a linha cresce 3,5 px.
+                linha += LINHA_AGENTE + 3.5;
                 continue;
             }
             if na_fila {
@@ -730,7 +897,7 @@ impl PrimeiraTela {
                 "Configurar",
                 &nome,
                 12.,
-                i == 0 && self.configurando.is_none(),
+                primeiro == Some(i) && self.configurando.is_none(),
             );
             if configurar.clicked() {
                 self.configurando = Some(i);
@@ -750,6 +917,9 @@ impl PrimeiraTela {
         i: usize,
         agente: &Agente,
     ) -> f32 {
+        if let Some(fim) = self.instalar_e_preparar(ui, lista, direita, linha, i, agente) {
+            return fim + DEPOIS_PASSOS;
+        }
         let fase = self.login.as_ref().map(Login::fase);
         // Com a página do Google aberta, o passo 3 ("Colar o código") é o atual.
         let colando = agente.codigo && matches!(fase, Some(Fase::Aguardando { aberto: true, .. }));
@@ -858,7 +1028,80 @@ impl PrimeiraTela {
         }
     }
 
-    fn iniciar_login(&mut self, ctx: &egui::Context, agente: &Agente) {
+    /// Passo 1 do Antigravity (instalar) e a espera pelo link ("Preparando a página de
+    /// login…"), como a régua em casca.21. Devolve o fim do cartão enquanto um deles está
+    /// na tela; `None` quando o passo de login já pode aparecer.
+    fn instalar_e_preparar(
+        &mut self,
+        ui: &mut egui::Ui,
+        lista: f32,
+        direita: f32,
+        linha: f32,
+        i: usize,
+        agente: &Agente,
+    ) -> Option<f32> {
+        let instalador = agente.instalador?;
+        let caminho = login_agente::executavel(self.pasta.as_deref(), agente.executavel);
+        let pasta = self.pasta.clone();
+        let estado = self
+            .passo
+            .instalacao
+            .get_or_insert_with(|| {
+                login_agente::Instalacao::iniciar(ui.ctx(), caminho, instalador, pasta)
+            })
+            .estado();
+        let instalado = match estado {
+            EstadoInstalacao::Instalado(versao) => {
+                if let Ok(mut v) = self.versoes.lock() {
+                    v[i] = Some(versao.clone());
+                }
+                Some(versao)
+            }
+            _ => None,
+        };
+        if instalado.is_some() && self.login.is_none() && !self.passo.parado {
+            self.iniciar_login(ui.ctx(), agente, false);
+        }
+        let preparando = self.login.as_ref().map(Login::fase) == Some(Fase::Preparando);
+        if instalado.is_some() && !preparando {
+            return None;
+        }
+        progresso(
+            ui,
+            lista + 32.,
+            linha + 33.75,
+            2,
+            if instalado.is_some() { 2 } else { 1 },
+        );
+        let nome = format!("Cancelar configuração: {}", agente.nome);
+        let cancelar = botao(
+            ui,
+            direita,
+            linha + 12.25,
+            24.,
+            7.,
+            "Cancelar",
+            &nome,
+            12.,
+            false,
+        );
+        let fim = passo_instalar(
+            ui,
+            lista + 32.,
+            direita,
+            linha + PASSOS,
+            agente,
+            instalado.as_deref(),
+            estado_falhou(self.passo.instalacao.as_ref()),
+        );
+        if cancelar.clicked() {
+            self.proximo(i);
+            self.reler(ui.ctx(), i);
+        }
+        Some(fim)
+    }
+
+    fn iniciar_login(&mut self, ctx: &egui::Context, agente: &Agente, abrir: bool) {
         if agente.entrar.is_empty() {
             return;
         }
@@ -870,19 +1113,36 @@ impl PrimeiraTela {
             _ => {}
         }
         self.passo.parado = false;
-        self.login = Some(Login::iniciar(ctx, caminho, argumentos, self.pasta.clone()));
+        self.login = Some(Login::iniciar(
+            ctx,
+            caminho,
+            argumentos,
+            self.pasta.clone(),
+            abrir,
+        ));
     }
 
     fn agir(&mut self, ctx: &egui::Context, acao: AcaoPasso, agente: &Agente) {
         match acao {
-            AcaoPasso::Abrir => self.iniciar_login(ctx, agente),
+            // Com o link já pronto (Antigravity), só abre; senão, roda o login e abre.
+            AcaoPasso::Abrir => {
+                if let Some(login) = &self.login
+                    && matches!(login.fase(), Fase::Link { .. })
+                {
+                    login.abrir_de_novo();
+                } else {
+                    self.iniciar_login(ctx, agente, true);
+                }
+            }
             AcaoPasso::AbrirDeNovo => {
                 if let Some(login) = &self.login {
                     login.abrir_de_novo();
                 }
             }
             AcaoPasso::Copiar => {
-                if let Some(Fase::Aguardando { url, .. }) = self.login.as_ref().map(Login::fase) {
+                if let Some(Fase::Aguardando { url, .. } | Fase::Link { url }) =
+                    self.login.as_ref().map(Login::fase)
+                {
                     ctx.copy_text(url);
                 }
             }
@@ -901,7 +1161,7 @@ impl PrimeiraTela {
                     }
                     Metodo::Sso => {
                         self.passo.metodo = Some(metodo);
-                        self.iniciar_login(ctx, agente);
+                        self.iniciar_login(ctx, agente, true);
                     }
                     Metodo::Terminal => {
                         self.passo.parado = true;
@@ -959,6 +1219,8 @@ impl PrimeiraTela {
         self.tela_terminal(ui, area);
         if fechar.clicked() {
             self.passo.terminal = None;
+            // Devolve o foco a "Iniciar sem Agente", como a régua.
+            ui.data_mut(|d| d.insert_temp(egui::Id::new(FOCAR_SEM_AGENTE), true));
             if let Some(i) = self.configurando {
                 self.reler(ui.ctx(), i);
             }
@@ -995,7 +1257,8 @@ impl PrimeiraTela {
                         tab: true,
                         horizontal_arrows: true,
                         vertical_arrows: true,
-                        escape: false,
+                        // Esc vai ao shell e o foco fica no terminal, como na régua.
+                        escape: true,
                     },
                 );
             });
@@ -1022,14 +1285,21 @@ impl PrimeiraTela {
         if let Some((linha, coluna)) = terminal.cursor() {
             let canto = area.min + vec2(f32::from(coluna) * celula.x, f32::from(linha) * celula.y);
             ui.painter()
-                .rect_filled(Rect::from_min_size(canto, celula), 0., TEXTO);
+                .rect_filled(Rect::from_min_size(canto, celula), 0., CURSOR_TERMINAL);
         }
     }
 }
 
 /// Título em duas cores e "Configurar todos". Devolve o topo deslocado pelas linhas extras e
 /// se "Configurar todos" foi clicado.
-fn cabecalho(ui: &mut egui::Ui, x: f32, direita: f32, topo: f32, todos_ativo: bool) -> (f32, bool) {
+fn cabecalho(
+    ui: &mut egui::Ui,
+    x: f32,
+    direita: f32,
+    topo: f32,
+    todos_ativo: bool,
+    prontos: usize,
+) -> (f32, bool) {
     // Título em duas cores e "Configurar todos". O título quebra em linhas de 32 px
     // quando não cabe ao lado do botão, como o flex da régua.
     let todos = ui
@@ -1054,8 +1324,19 @@ fn cabecalho(ui: &mut egui::Ui, x: f32, direita: f32, topo: f32, todos_ativo: bo
         extra_letter_spacing: -0.6,
         ..egui::TextFormat::simple(fonte(24., true), cor)
     };
-    job.append(TITULO, 0., formato(TEXTO));
-    job.append(SUBTITULO, 0., formato(FRACO));
+    // Com um Agente pronto, a régua troca o título: "You're set. 1 agent ready." (casca.28).
+    let (texto_titulo, subtitulo) = if prontos == 0 {
+        (TITULO.to_owned(), SUBTITULO.to_owned())
+    } else if prontos == 1 {
+        ("Tudo pronto.".to_owned(), " 1 Agente pronto.".to_owned())
+    } else {
+        (
+            "Tudo pronto.".to_owned(),
+            format!(" {prontos} Agentes prontos."),
+        )
+    };
+    job.append(&texto_titulo, 0., formato(TEXTO));
+    job.append(&subtitulo, 0., formato(FRACO));
     job.wrap.max_width = todos.rect.left() - 16. - x;
     let galley = ui.fonts_mut(|f| f.layout_job(job.clone()));
     let altura = galley.size().y.max(32.);
@@ -1066,17 +1347,27 @@ fn cabecalho(ui: &mut egui::Ui, x: f32, direita: f32, topo: f32, todos_ativo: bo
     ui.ctx().accesskit_node_builder(titulo.id, |n| {
         n.set_role(egui::accesskit::Role::Heading);
         n.set_level(1);
-        n.set_label(format!("{TITULO}{SUBTITULO}"));
+        n.set_label(format!("{texto_titulo}{subtitulo}"));
     });
     (topo + altura - 32., todos.clicked())
 }
 
 /// Linha de baixo da seção e a faixa com "Iniciar sem Agente" e "Iniciar".
-fn faixa(ui: &mut egui::Ui, x: f32, direita: f32, fim: f32) -> Option<Acao> {
+fn faixa(
+    ui: &mut egui::Ui,
+    x: f32,
+    direita: f32,
+    fim: f32,
+    prontos: usize,
+    focar_sem: bool,
+) -> Option<Acao> {
     // Faixa de início.
     let linha_fim = fim + 16.5;
     ui.painter()
         .hline(x..=direita, linha_fim, Stroke::new(1_f32, LINHA));
+    if prontos > 0 {
+        return projetos(ui, x, direita, linha_fim);
+    }
     let faixa = linha_fim + 24.;
     texto(
         ui,
@@ -1101,17 +1392,39 @@ fn faixa(ui: &mut egui::Ui, x: f32, direita: f32, fim: f32) -> Option<Acao> {
         Pos2::new(iniciar.left() - 12. - tamanho.x, faixa + 4.),
         vec2(tamanho.x, 24.),
     );
+    // Id fixo: o foco sobrevive quando o terminal some e a contagem de widgets muda.
     let resposta = ui
-        .put(
-            sem_rect,
-            egui::Button::new(
-                egui::RichText::new(sem)
-                    .font(fonte(16., false))
-                    .color(FRACO),
-            )
-            .frame(false),
+        .scope_builder(
+            egui::UiBuilder::new()
+                .id_salt("primeira_iniciar_sem_agente")
+                .global_scope(true),
+            |ui| {
+                ui.put(
+                    sem_rect,
+                    egui::Button::new(
+                        egui::RichText::new(sem)
+                            .font(fonte(16., false))
+                            .color(FRACO),
+                    )
+                    .frame(false),
+                )
+            },
         )
+        .inner
         .on_hover_cursor(egui::CursorIcon::PointingHand);
+    if focar_sem {
+        resposta.request_focus();
+    }
+    // Depois do último controle, o Tab vai ao corpo da página (nada focado), e não de
+    // volta a "Configurar todos": um alvo invisível recebe o foco e o devolve na hora.
+    let corpo = ui.interact(
+        Rect::from_min_size(sem_rect.right_bottom(), Vec2::ZERO),
+        egui::Id::new("primeira_corpo"),
+        Sense::focusable_noninteractive(),
+    );
+    if corpo.has_focus() {
+        corpo.surrender_focus();
+    }
     if resposta.has_focus() {
         ui.painter().rect_stroke(
             sem_rect,
@@ -1123,34 +1436,270 @@ fn faixa(ui: &mut egui::Ui, x: f32, direita: f32, fim: f32) -> Option<Acao> {
     resposta.clicked().then_some(Acao::IniciarSemAgente)
 }
 
-/// Grade de outros Agentes em duas colunas e a linha do Registro ACP. Devolve a base.
-fn grade(ui: &mut egui::Ui, lista: f32, direita: f32, topo: f32) -> f32 {
+/// Seção Projetos com um Agente pronto (casca.29): trazer os projetos, a caixa das
+/// estatísticas de uso e só "Iniciar", habilitado.
+fn projetos(ui: &mut egui::Ui, x: f32, direita: f32, linha: f32) -> Option<Acao> {
+    let topo = linha + 16.;
+    texto_linha(ui, x, topo + 20., "Projetos", fonte(14., false), FRACO, 40.);
+    let lista = x + LISTA;
+    imagem(
+        ui,
+        Icone::PastaBusca.fonte_publica(),
+        Rect::from_min_size(Pos2::new(lista + 2., topo + 22.), Vec2::splat(16.)),
+        FRACO,
+    );
+    let texto_x = lista + 32.;
+    let encontrar = botao(
+        ui,
+        direita,
+        topo + 16.,
+        28.,
+        9.,
+        "Encontrar meus projetos",
+        "Encontrar meus projetos",
+        14.,
+        false,
+    );
+    texto_linha(
+        ui,
+        texto_x,
+        topo + 14.,
+        "Traga seus projetos",
+        fonte(14., false),
+        TEXTO,
+        20.,
+    );
+    let largura = encontrar.rect.left() - 12. - texto_x;
+    let job = egui::text::LayoutJob {
+        wrap: egui::text::TextWrapping {
+            max_width: largura,
+            ..Default::default()
+        },
+        ..egui::text::LayoutJob::single_section(
+            "O AGI pode ler o histórico de sessões do Claude Code e do Codex para achar as \
+             pastas em que você trabalhou e os remotos git delas."
+                .to_owned(),
+            egui::TextFormat {
+                line_height: Some(16.),
+                ..egui::TextFormat::simple(fonte(12., false), FRACO)
+            },
+        )
+    };
+    let altura = ui.fonts_mut(|f| f.layout_job(job.clone())).size().y;
+    ui.scope_builder(
+        egui::UiBuilder::new()
+            .max_rect(Rect::from_min_size(
+                Pos2::new(texto_x, topo + 24.),
+                vec2(largura, altura),
+            ))
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+        |ui| ui.add(egui::Label::new(job).selectable(false).wrap()),
+    );
+    let caixa_topo = topo + 24. + altura.max(32.) + 4.;
+    caixa_estatisticas(ui, lista, texto_x, direita, caixa_topo);
+    let linha2 = caixa_topo + 28. + 16.5;
+    ui.painter()
+        .hline(x..=direita, linha2, Stroke::new(1_f32, LINHA));
+    let iniciar = botao(
+        ui,
+        direita,
+        linha2 + 24.5,
+        32.,
+        11.,
+        "Iniciar",
+        "Iniciar",
+        14.,
+        true,
+    );
+    // Depois do último controle, o Tab sai para o corpo da página.
+    let corpo = ui.interact(
+        Rect::from_min_size(iniciar.rect.right_bottom(), Vec2::ZERO),
+        egui::Id::new("primeira_corpo"),
+        Sense::focusable_noninteractive(),
+    );
+    if corpo.has_focus() {
+        corpo.surrender_focus();
+    }
+    iniciar.clicked().then_some(Acao::Iniciar)
+}
+
+/// Caixa "Mostrar também meus dados de uso…", marcada por padrão como na régua.
+fn caixa_estatisticas(ui: &mut egui::Ui, lista: f32, texto_x: f32, direita: f32, caixa_topo: f32) {
+    let chave = egui::Id::new("primeira_estatisticas_de_uso");
+    let mut marcada = ui.data(|d| d.get_temp::<bool>(chave)).unwrap_or(true);
+    let rotulo = "Mostrar também meus dados de uso desses Agentes, que leem o login deles \
+                  para checar limites";
+    let linha_caixa = Rect::from_min_max(
+        Pos2::new(lista, caixa_topo),
+        Pos2::new(direita, caixa_topo + 28.),
+    );
+    let resposta = ui
+        .interact(linha_caixa, chave, Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    resposta.widget_info(|| {
+        egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, marcada, rotulo)
+    });
+    if resposta.clicked() {
+        marcada = !marcada;
+        ui.data_mut(|d| d.insert_temp(chave, marcada));
+    }
+    let quadro = Rect::from_min_size(Pos2::new(texto_x + 2., caixa_topo + 6.), Vec2::splat(16.));
+    if marcada {
+        ui.painter()
+            .rect_filled(quadro, CornerRadius::same(4), PRIMARIA);
+        imagem(
+            ui,
+            Icone::Check.fonte_publica(),
+            quadro.shrink(2.),
+            Color32::WHITE,
+        );
+    } else {
+        ui.painter().rect_stroke(
+            quadro,
+            CornerRadius::same(4),
+            Stroke::new(1_f32, BORDA),
+            egui::StrokeKind::Inside,
+        );
+    }
+    if resposta.has_focus() {
+        anel(ui, quadro.expand(2.), 6.);
+    }
+    ui.painter().text(
+        Pos2::new(texto_x + 32., caixa_topo + 14.),
+        egui::Align2::LEFT_CENTER,
+        rotulo,
+        fonte(12., false),
+        FRACO,
+    );
+}
+
+/// Na régua, "Entrar" e "Configurar" são links (`<a>`) com cara de botão.
+fn como_link(ui: &egui::Ui, resposta: &egui::Response) {
+    ui.ctx().accesskit_node_builder(resposta.id, |n| {
+        n.set_role(egui::accesskit::Role::Link);
+    });
+}
+
+/// O que foi clicado na grade de outros Agentes.
+enum CliqueGrade {
+    Ativar(usize),
+    Configurar,
+}
+
+/// Cartões dos outros Agentes ativados e instalados, abaixo dos principais (casca.32 e
+/// casca.34): ícone, nome, "Não autenticado" e o link "Entrar". Devolve a próxima linha e,
+/// com "Entrar", o pedido de abrir Configurações > Provedores.
+fn cartoes_ativados(
+    ui: &mut egui::Ui,
+    lista: f32,
+    direita: f32,
+    topo: f32,
+    cartoes: &[usize],
+) -> (f32, Option<Acao>) {
+    let mut linha = topo;
+    let mut pedido = None;
+    for &i in cartoes {
+        let (nome, icone, _) = &outros()[i];
+        imagem(
+            ui,
+            icone.clone(),
+            Rect::from_min_size(Pos2::new(lista + 1., linha + 14.75), Vec2::splat(18.)),
+            Color32::WHITE,
+        );
+        let entrar = medir(ui, "Entrar", fonte(12., false)).x + 16.;
+        texto_caixa(
+            ui,
+            Rect::from_min_max(
+                Pos2::new(lista + 32., linha + 4.),
+                Pos2::new(direita - entrar - 12., linha + 24.),
+            ),
+            nome,
+            fonte(14., false),
+            TEXTO,
+        );
+        // O Pi diz como entra (" · pi"); os outros, só o estado.
+        let estado = if EXECUTAVEIS_OUTROS[i] == Some("pi") {
+            "Não autenticado · pi"
+        } else {
+            "Não autenticado"
+        };
+        texto(
+            ui,
+            lista + 32.,
+            linha + 33.75,
+            estado,
+            fonte(12., false),
+            FRACO,
+        );
+        let resposta = botao(
+            ui,
+            direita,
+            linha + 12.25,
+            24.,
+            7.,
+            "Entrar",
+            &format!("Entrar: {nome}"),
+            12.,
+            false,
+        );
+        como_link(ui, &resposta);
+        if resposta.clicked() {
+            pedido = Some(Acao::Provedores);
+        }
+        linha += LINHA_AGENTE;
+    }
+    (linha, pedido)
+}
+
+/// Grade dos outros Agentes em duas colunas e a linha do Registro ACP. Cada item é
+/// `(índice, ativado)`: ativado sem executável mostra "Configurar" no lugar de "Ativar".
+fn grade(
+    ui: &mut egui::Ui,
+    lista: f32,
+    direita: f32,
+    topo: f32,
+    itens: &[(usize, bool)],
+) -> (f32, Option<CliqueGrade>) {
     let coluna = (direita - lista - 32.) / 2.;
-    for (i, (nome, icone, _)) in outros().into_iter().enumerate() {
+    let mut clique = None;
+    for (posicao, &(i, ativado)) in itens.iter().enumerate() {
+        let (nome, icone, _) = &outros()[i];
         #[expect(clippy::cast_precision_loss, reason = "Seis Agentes.")]
-        let (linha, col) = ((i / 2) as f32, (i % 2) as f32);
+        let (linha, col) = ((posicao / 2) as f32, (posicao % 2) as f32);
         let esquerda = lista + col * (coluna + 32.);
         let y = topo + linha * LINHA_EXTRA;
         imagem(
             ui,
-            icone,
+            icone.clone(),
             Rect::from_min_size(Pos2::new(esquerda + 2., y + 10.5), Vec2::splat(16.)),
             Color32::WHITE,
         );
         texto(ui, esquerda + 32., y + 18., nome, fonte(14., false), TEXTO);
-        botao(
+        let rotulo = if ativado { "Configurar" } else { "Ativar" };
+        let resposta = botao(
             ui,
             esquerda + coluna,
             y + 6.5,
             24.,
             7.,
-            "Ativar",
-            &format!("Ativar: {nome}"),
+            rotulo,
+            &format!("{rotulo}: {nome}"),
             12.,
             false,
         );
+        if ativado {
+            como_link(ui, &resposta);
+        }
+        if resposta.clicked() {
+            clique = Some(if ativado {
+                CliqueGrade::Configurar
+            } else {
+                CliqueGrade::Ativar(i)
+            });
+        }
     }
-    let y = topo + 3. * LINHA_EXTRA;
+    #[expect(clippy::cast_precision_loss, reason = "Seis Agentes.")]
+    let y = topo + itens.len().div_ceil(2) as f32 * LINHA_EXTRA;
     imagem(
         ui,
         egui::include_image!("../../assets/agentes/acp.svg"),
@@ -1176,7 +1725,7 @@ fn grade(ui: &mut egui::Ui, lista: f32, direita: f32, topo: f32) -> f32 {
         12.,
         false,
     );
-    y + LINHA_EXTRA
+    (y + LINHA_EXTRA, clique)
 }
 
 /// "Passo 2 de 2" e a barra de progresso de dois segmentos, centrados em `centro_y`.
@@ -1255,6 +1804,7 @@ fn acoes(
     x: f32,
     topo: f32,
     itens: &[(Tipo, String, AcaoPasso)],
+    icone_copiar: Icone,
 ) -> Option<AcaoPasso> {
     let mut esquerda = x;
     let mut escolhida = None;
@@ -1262,7 +1812,7 @@ fn acoes(
         let resposta = if tipo == Tipo::Link {
             link(ui, Pos2::new(esquerda, topo + 2.), rotulo)
         } else if acao == AcaoPasso::Copiar {
-            botao_icone(ui, esquerda, topo, Icone::Copiar, rotulo)
+            botao_icone(ui, esquerda, topo, icone_copiar, rotulo)
         } else {
             let largura = medir(ui, rotulo, fonte(12., false)).x + 16.;
             botao(
@@ -1373,7 +1923,20 @@ fn conteudo_passo(agente: &Agente, vista: Vista<'_>) -> Conteudo {
             })
             .collect();
     }
+    // Antigravity com a página do Google "aberta" (casca.30): a régua dá o passo 2 por
+    // concluído, mostra a falha ao abrir em cinza e só "Copiar link".
+    if pagina_do_codigo_aberta(agente, vista) {
+        FALHA_AO_ABRIR.clone_into(&mut conteudo.explicacao);
+        conteudo.itens.retain(|(_, _, a)| *a == AcaoPasso::Copiar);
+    }
     conteudo
+}
+
+/// O Agente devolve um código e a página de login já abriu: o passo 3 está ativo.
+fn pagina_do_codigo_aberta(agente: &Agente, vista: Vista<'_>) -> bool {
+    agente.codigo
+        && !vista.parado
+        && matches!(vista.fase, Some(Fase::Aguardando { aberto: true, .. }))
 }
 
 /// Login interrompido ao abrir o terminal.
@@ -1526,6 +2089,12 @@ fn passos(
         metodos,
         erro,
     } = conteudo_passo(agente, vista);
+    // Na régua, o "Copiar link" do passo concluído (casca.30) leva o check.
+    let icone_copiar = if pagina_do_codigo_aberta(agente, vista) {
+        Icone::Check
+    } else {
+        Icone::Copiar
+    };
     texto_linha(
         ui,
         texto_x,
@@ -1539,9 +2108,15 @@ fn passos(
     let linha_acoes =
         passo + 22. + paragrafo(ui, Pos2::new(texto_x, passo + 22.), largura, explicacao) + 8.;
     let mut fim = linha_acoes + 24.;
-    let mut acao = acoes(ui, texto_x, linha_acoes, &itens);
+    let mut acao = acoes(ui, texto_x, linha_acoes, &itens, icone_copiar);
     if !metodos.is_empty() {
-        acao = acao.or(acoes(ui, texto_x, linha_acoes + 32., &metodos));
+        acao = acao.or(acoes(
+            ui,
+            texto_x,
+            linha_acoes + 32.,
+            &metodos,
+            icone_copiar,
+        ));
         fim += 32.;
     }
     if erro {
@@ -1575,6 +2150,156 @@ fn selo_atual(ui: &egui::Ui, canto: Pos2, numero: &str) {
         fonte(12., true),
         FUNDO,
     );
+}
+
+fn estado_falhou(instalacao: Option<&login_agente::Instalacao>) -> bool {
+    instalacao.is_some_and(|i| i.estado() == EstadoInstalacao::Falhou)
+}
+
+/// Passo 1 ativo: "Instalar …", o instalador em andamento (ou a falha) e o comando.
+fn passo_um_instalando(
+    ui: &mut egui::Ui,
+    lista: f32,
+    direita: f32,
+    topo: f32,
+    agente: &Agente,
+    falhou: bool,
+) -> f32 {
+    let texto_x = lista + 32.;
+    selo_atual(ui, Pos2::new(lista, topo), "1");
+    texto_linha(
+        ui,
+        texto_x,
+        topo + 10.,
+        &format!("Instalar {}", agente.nome),
+        fonte(14., false),
+        TEXTO,
+        20.,
+    );
+    let explicacao = if falhou {
+        "Não foi possível instalar. Rode o comando num terminal e volte aqui."
+    } else {
+        "Iniciando o instalador oficial…"
+    };
+    let largura = direita - texto_x;
+    let altura = paragrafo(
+        ui,
+        Pos2::new(texto_x, topo + 22.),
+        largura,
+        explicacao.to_owned(),
+    );
+    let linha = topo + 22. + altura + 8.;
+    let chave = egui::Id::new("primeira_mostrar_comando");
+    let mut mostrar = ui.data(|d| d.get_temp::<bool>(chave)).unwrap_or(false) || falhou;
+    let rotulo = if mostrar {
+        "Ocultar comando"
+    } else {
+        "Mostrar comando"
+    };
+    let largura_botao = medir(ui, rotulo, fonte(12., false)).x + 16.;
+    if botao(
+        ui,
+        texto_x + largura_botao,
+        linha,
+        24.,
+        7.,
+        rotulo,
+        rotulo,
+        12.,
+        false,
+    )
+    .clicked()
+    {
+        mostrar = !mostrar;
+        ui.data_mut(|d| d.insert_temp(chave, mostrar));
+    }
+    let mut fim = linha + 24.;
+    if mostrar && let Some(comando) = agente.instalador {
+        texto_linha(
+            ui,
+            texto_x,
+            fim + 8. + 10.,
+            &format!("$ {comando}"),
+            FontId::monospace(12.),
+            TEXTO,
+            20.,
+        );
+        fim += 28.;
+    }
+    fim + 12.
+}
+
+/// Passos 1 e 2 enquanto o Agente instala (`instalado` vazio) ou o login prepara o link.
+fn passo_instalar(
+    ui: &mut egui::Ui,
+    lista: f32,
+    direita: f32,
+    topo: f32,
+    agente: &Agente,
+    instalado: Option<&str>,
+    falhou: bool,
+) -> f32 {
+    let texto_x = lista + 32.;
+    let passo2 = if let Some(versao) = instalado {
+        imagem(
+            ui,
+            Icone::Check.fonte_publica(),
+            Rect::from_min_size(Pos2::new(lista + 3., topo + 7.), Vec2::splat(14.)),
+            CONCLUIDO,
+        );
+        texto(
+            ui,
+            texto_x,
+            topo + 14.,
+            &format!("Instalado · {versao}"),
+            fonte(14., false),
+            TEXTO,
+        );
+        topo + 36.
+    } else {
+        passo_um_instalando(ui, lista, direita, topo, agente, falhou)
+    };
+    // Passo 2: apagado durante a instalação; depois, à espera do link.
+    let rotulo = format!("Entrar no {}", agente.nome);
+    if instalado.is_some() {
+        selo_atual(ui, Pos2::new(lista, passo2), "2");
+        texto_linha(
+            ui,
+            texto_x,
+            passo2 + 10.,
+            &rotulo,
+            fonte(14., false),
+            TEXTO,
+            20.,
+        );
+        let altura = paragrafo(
+            ui,
+            Pos2::new(texto_x, passo2 + 22.),
+            direita - texto_x,
+            "Preparando a página de login…".to_owned(),
+        );
+        return passo2 + 22. + altura;
+    }
+    let selo = Rect::from_min_size(Pos2::new(lista, passo2), Vec2::splat(20.));
+    ui.painter()
+        .circle(selo.center(), 9.5, FUNDO, Stroke::new(1_f32, SELO_APAGADO));
+    ui.painter().text(
+        selo.center(),
+        egui::Align2::CENTER_CENTER,
+        "2",
+        fonte(12., false),
+        NUMERO_APAGADO,
+    );
+    texto_linha(
+        ui,
+        texto_x,
+        passo2 + 10.,
+        &rotulo,
+        fonte(14., false),
+        PASSO_APAGADO,
+        20.,
+    );
+    passo2 + 20.
 }
 
 /// Passo 3 do Antigravity: apagado até a página do Google abrir; depois, o campo do código
@@ -1717,18 +2442,7 @@ fn ler_versao(
 ) {
     let (ctx, versoes) = (ctx.clone(), Arc::clone(versoes));
     std::thread::spawn(move || {
-        let versao = std::process::Command::new(executavel)
-            .arg("--version")
-            .output()
-            .ok()
-            .filter(|saida| saida.status.success())
-            .and_then(|saida| {
-                // "2.1.346 (Claude Code)" e "codex-cli 0.177.4": a primeira palavra numérica.
-                String::from_utf8_lossy(&saida.stdout)
-                    .split_whitespace()
-                    .find(|p| p.starts_with(|c: char| c.is_ascii_digit()))
-                    .map(str::to_owned)
-            });
+        let versao = login_agente::versao(&executavel);
         if let Ok(mut v) = versoes.lock() {
             v[i] = versao;
         }

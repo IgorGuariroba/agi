@@ -103,7 +103,8 @@ def vereditos(itens):
         if chave not in itens or estado not in ("aprovado", "reprovado", "bloqueio_valido"):
             raise ValueError(f"item ou veredito desconhecido: {chave} {estado}")
         problemas = registro.get("divergencias")
-        if not isinstance(problemas, list) or bool(problemas) == (estado == "aprovado"):
+        exige = estado == "reprovado" or (estado == "bloqueio_valido" and not registro.get("prova"))
+        if not isinstance(problemas, list) or (estado == "aprovado" and problemas) or (exige and not problemas):
             raise ValueError(f"{chave}: divergências incompatíveis com o veredito")
         for problema in problemas:
             if not isinstance(problema, dict):

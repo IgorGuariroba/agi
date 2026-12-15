@@ -1,7 +1,7 @@
 {
   "$schema": "./docs/roadmap.schema.json",
   "projeto": "agi",
-  "atualizado_em": "2026-12-14",
+  "atualizado_em": "2026-12-15",
   "legenda": {
     "feito": "Concluído e mergeado na master",
     "em_andamento": "Alguém está trabalhando nisso agora",

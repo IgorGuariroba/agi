@@ -37,10 +37,12 @@ EIXOS = ("x", "y", "largura", "altura")
 
 def papel(nome):
     """Papel normalizado: os títulos h1–h6 do DOM equivalem a Heading no AccessKit, e os
-    contêineres de texto `span` e `p` equivalem a Label."""
+    contêineres de texto `span`, `p` e `div` equivalem a Label e o `a` equivale a Link."""
     nome = nome.lower()
-    if nome in ("span", "p"):
+    if nome in ("span", "p", "div"):
         return "label"
+    if nome == "a":
+        return "link"
     return "heading" if re.fullmatch(r"h[1-6]", nome) else nome
 
 

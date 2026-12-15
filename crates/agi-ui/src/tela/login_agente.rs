@@ -18,6 +18,10 @@ pub(super) fn executavel(pasta: Option<&Path>, nome: &str) -> PathBuf {
 pub(super) enum Fase {
     /// O processo ainda não imprimiu o link.
     Preparando,
+    /// Link pronto, ainda não aberto: a tela abre quando o usuário pedir.
+    Link {
+        url: String,
+    },
     /// Link pronto; `aberto` diz se o navegador abriu.
     Aguardando {
         url: String,
@@ -37,13 +41,15 @@ pub(super) struct Login {
 }
 
 impl Login {
-    /// Roda `executavel argumentos…` e acompanha a saída numa thread.
+    /// Roda `executavel argumentos…` e acompanha a saída numa thread. Com `abrir`, abre o
+    /// link no navegador assim que ele aparece; sem, espera em [`Fase::Link`].
     /// `pasta` substitui o `PATH` na busca do `xdg-open` (testes).
     pub(super) fn iniciar(
         ctx: &egui::Context,
         executavel: PathBuf,
         argumentos: Vec<String>,
         pasta: Option<PathBuf>,
+        abrir_ao_receber: bool,
     ) -> Self {
         let fase = Arc::new(Mutex::new(Fase::Preparando));
         let filho = Arc::new(Mutex::new(None));
@@ -81,8 +87,12 @@ impl Login {
             if let Some(saida) = saida {
                 for linha in BufReader::new(saida).lines().map_while(Result::ok) {
                     if let Some(url) = link(&linha) {
-                        let aberto = abrir(pasta_t.as_deref(), &url);
-                        definir(Fase::Aguardando { url, aberto });
+                        if abrir_ao_receber {
+                            let aberto = abrir(pasta_t.as_deref(), &url);
+                            definir(Fase::Aguardando { url, aberto });
+                        } else {
+                            definir(Fase::Link { url });
+                        }
                     }
                 }
             }
@@ -114,9 +124,9 @@ impl Login {
         self.fase.lock().map_or(Fase::Falhou, |f| f.clone())
     }
 
-    /// Abre o link de novo no navegador. Devolve `false` se não abriu.
+    /// Abre o link (de novo) no navegador. Devolve `false` se não abriu.
     pub(super) fn abrir_de_novo(&self) -> bool {
-        let Fase::Aguardando { url, .. } = self.fase() else {
+        let (Fase::Aguardando { url, .. } | Fase::Link { url }) = self.fase() else {
             return false;
         };
         let aberto = abrir(self.pasta.as_deref(), &url);
@@ -156,6 +166,86 @@ fn abrir(pasta: Option<&Path>, url: &str) -> bool {
         .stderr(Stdio::null())
         .status()
         .is_ok_and(|s| s.success())
+}
+
+/// Passo 1 do cartão: confere se o Agente está instalado e, se não, roda o instalador oficial.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum EstadoInstalacao {
+    /// Lendo a versão ou rodando o instalador.
+    Instalando,
+    /// Instalado, com a versão lida do executável.
+    Instalado(String),
+    /// O instalador falhou ou o executável continua ausente.
+    Falhou,
+}
+
+#[derive(Debug)]
+pub(super) struct Instalacao {
+    estado: Arc<Mutex<EstadoInstalacao>>,
+}
+
+impl Instalacao {
+    /// Lê `executavel --version`; se falhar, roda `sh -c instalador` e lê de novo. `pasta`
+    /// vem antes do `PATH` do instalador (testes).
+    pub(super) fn iniciar(
+        ctx: &egui::Context,
+        executavel: PathBuf,
+        instalador: &'static str,
+        pasta: Option<PathBuf>,
+    ) -> Self {
+        let estado = Arc::new(Mutex::new(EstadoInstalacao::Instalando));
+        let (ctx, estado_t) = (ctx.clone(), Arc::clone(&estado));
+        std::thread::spawn(move || {
+            let mut versao = versao(&executavel);
+            if versao.is_none() {
+                let mut comando = Command::new("sh");
+                comando
+                    .args(["-c", instalador])
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null());
+                if let Some(pasta) = &pasta {
+                    let path = std::env::var_os("PATH").unwrap_or_default();
+                    let mut caminhos = vec![pasta.clone()];
+                    caminhos.extend(std::env::split_paths(&path));
+                    if let Ok(junto) = std::env::join_paths(caminhos) {
+                        comando.env("PATH", junto);
+                    }
+                }
+                if comando.status().is_ok_and(|s| s.success()) {
+                    versao = self::versao(&executavel);
+                }
+            }
+            if let Ok(mut e) = estado_t.lock() {
+                *e = versao.map_or(EstadoInstalacao::Falhou, EstadoInstalacao::Instalado);
+            }
+            ctx.request_repaint();
+        });
+        Self { estado }
+    }
+
+    pub(super) fn estado(&self) -> EstadoInstalacao {
+        self.estado
+            .lock()
+            .map_or(EstadoInstalacao::Falhou, |e| e.clone())
+    }
+}
+
+/// Versão do Agente (`<executável> --version`): a primeira palavra que começa com dígito,
+/// como "2.1.346 (Claude Code)" e "codex-cli 0.177.4".
+pub(super) fn versao(executavel: &Path) -> Option<String> {
+    Command::new(executavel)
+        .arg("--version")
+        .stdin(Stdio::null())
+        .output()
+        .ok()
+        .filter(|saida| saida.status.success())
+        .and_then(|saida| {
+            String::from_utf8_lossy(&saida.stdout)
+                .split_whitespace()
+                .find(|p| p.starts_with(|c: char| c.is_ascii_digit()))
+                .map(str::to_owned)
+        })
 }
 
 /// `true` se o Agente já entrou na conta (`claude auth status`, `codex login status`: código 0).
