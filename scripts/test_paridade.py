@@ -207,6 +207,27 @@ class Medicao(unittest.TestCase):
             dom = json.loads((destino / "dom.json").read_text())
             self.assertTrue(any(n["largura"] > 0 and n["fontSize"] for n in dom))
 
+    def test_digitar_seleciona_o_campo_focado_e_insere_o_texto(self):
+        from scripts.paridade import Pagina
+        pagina = Pagina(ws=None)
+        chamadas = []
+
+        def cdp(metodo, **params):
+            chamadas.append((metodo, params))
+            return {"result": {"value": True}}
+
+        pagina.cdp = cdp
+        pagina.digitar("Grok extra")
+        metodos = [m for m, _ in chamadas]
+        self.assertIn("Input.insertText", metodos)
+        self.assertEqual(
+            [p for m, p in chamadas if m == "Input.insertText"],
+            [{"text": "Grok extra"}])
+        selecao = [p["expression"] for m, p in chamadas if m == "Runtime.evaluate"]
+        self.assertTrue(any("select()" in e for e in selecao), selecao)
+        # O campo é selecionado antes de inserir: a troca substitui o valor do Label.
+        self.assertLess(metodos.index("Runtime.evaluate"), metodos.index("Input.insertText"))
+
     def test_evidencia_em_px_logicos_e_delta_e(self):
         from PIL import Image
         from scripts.paridade import compor

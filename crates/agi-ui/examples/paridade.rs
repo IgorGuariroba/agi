@@ -378,12 +378,24 @@ fn esperar(harness: &mut Harness<'_, Captura>, rotulo: &str) -> Result<(), Falha
     Err(Falha::Execucao(format!("o nó {rotulo:?} não apareceu")))
 }
 
+/// `digitar=<texto>`: substitui o conteúdo do widget focado (o clique anterior o focou), como
+/// `Input.insertText` na régua: seleciona tudo e digita o texto.
+fn digitar(harness: &mut Harness<'_, Captura>, texto: &str) {
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    assentar(harness);
+    harness.event(egui::Event::Text(texto.to_owned()));
+    assentar(harness);
+}
+
 fn executar_roteiro(harness: &mut Harness<'_, Captura>, cliques: &[String]) -> Result<(), Falha> {
     assentar(harness);
-    for rotulo in cliques {
-        match rotulo.strip_prefix("espera=") {
-            Some(nome) => esperar(harness, nome)?,
-            None => clicar(harness, rotulo)?,
+    for passo in cliques {
+        if let Some(nome) = passo.strip_prefix("espera=") {
+            esperar(harness, nome)?;
+        } else if let Some(texto) = passo.strip_prefix("digitar=") {
+            digitar(harness, texto);
+        } else {
+            clicar(harness, passo)?;
         }
     }
     if !cliques.is_empty() {

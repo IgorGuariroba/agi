@@ -184,6 +184,18 @@ class Pagina:
             self.cdp("Input.dispatchMouseEvent", type=tipo, button="left", clickCount=1, **ponto)
         self.estabilizar()
 
+    def digitar(self, texto):
+        """`digitar=<texto>`: substitui o conteúdo do campo que tem o foco (o clique anterior o
+        focou). Seleciona tudo e insere o texto como digitado (`Input.insertText`)."""
+        self.avaliar("""(() => {
+            const campo = document.activeElement;
+            if (!campo || !('value' in campo)) throw new Error('nenhum campo com foco');
+            campo.select();
+            return true;
+        })()""")
+        self.cdp("Input.insertText", text=texto)
+        self.estabilizar()
+
     def esperar(self, seletor):
         """Espera um controle único e visível aparecer, sem clicar (fluxo que instala em segundo
         plano, como o Agente do Registro: npm leva ~46 s). Use `espera=<seletor>` no roteiro."""
@@ -266,6 +278,8 @@ def capturar_web(destino, largura, altura, tema, cliques):
             for seletor in cliques:
                 if seletor.startswith("espera="):
                     pagina.esperar(seletor[len("espera="):])
+                elif seletor.startswith("digitar="):
+                    pagina.digitar(seletor[len("digitar="):])
                 else:
                     pagina.clicar(seletor)
                 # Cada clique pode carregar o passo seguinte em etapas: o próximo espera.

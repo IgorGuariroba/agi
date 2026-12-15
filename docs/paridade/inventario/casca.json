@@ -7108,6 +7108,22 @@
           "agi": "Próximo"
         },
         {
+          "regua": "input[placeholder=\"e.g. Work\"]",
+          "agi": "Rótulo"
+        },
+        {
+          "regua": "digitar=Grok extra",
+          "agi": "digitar=Grok extra"
+        },
+        {
+          "regua": "input[placeholder=\"cursor_work\"]",
+          "agi": "ID da instância"
+        },
+        {
+          "regua": "digitar=grok_extra",
+          "agi": "digitar=grok_extra"
+        },
+        {
           "regua": "texto=Next",
           "agi": "Próximo"
         },
