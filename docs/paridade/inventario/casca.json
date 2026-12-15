@@ -3097,7 +3097,7 @@
         "Abrir a primeira tela (1440x900, escala 1, tema escuro) com o stub de window.open.",
         "Tentar cada ação que sai da máquina: Open (Claude/Codex/Antigravity), Enter no terminal, 'Finish' da API key, instalador do Antigravity."
       ],
-      "esperado": "Não observado: aba do provedor abrindo de verdade, passo 'Paste the code' com campo do Antigravity, login do Codex e do Antigravity, progresso real e erro do instalador, versão obsoleta. O login real do Claude foi feito com o usuário e está em casca.25 (link vencido), casca.26 (falha no retorno), casca.27 (código pelo terminal), casca.28 (Agente pronto) e casca.29 (faixa Projetos com Agente pronto)."
+      "esperado": "Não observado: aba do provedor abrindo de verdade, login do Codex, progresso real e erro do instalador, versão obsoleta. O login real do Claude foi feito com o usuário e está em casca.25 (link vencido), casca.26 (falha no retorno), casca.27 (código pelo terminal), casca.28 (Agente pronto) e casca.29 (faixa Projetos com Agente pronto). O login real do Antigravity também foi feito com o usuário: casca.30 (passo 'Paste the code' com o campo) e casca.31 (Antigravity pronto)."
     },
     "estados": [
       "login concluído",
@@ -3123,7 +3123,7 @@
       "target/paridade/explorar/casca/evidencias/06-codex-outras/aria.json",
       "target/paridade/explorar/casca/evidencias/03.json"
     ],
-    "somente_fonte": "Exige conta (Claude, OpenAI, Google), serviço externo e instalação por rede. Credenciais do usuário ficam de fora (regra do explorador). Decisão do usuário: como mostrar 'Agente pronto' e 'Paste the code' no AGI sem login real."
+    "somente_fonte": "Exige conta (Claude, OpenAI, Google), serviço externo e instalação por rede. Credenciais do usuário ficam de fora (regra do explorador)."
   },
   {
     "id": "casca.25",
@@ -3748,5 +3748,293 @@
       "target/paridade/explorar/casca/evidencias/login-05/aria.json"
     ],
     "somente_fonte": "Exige login real numa conta Claude (serviço externo e credencial do usuário). Observado uma vez com o usuário; a comparação automática não reproduz o estado."
+  },
+  {
+    "id": "casca.30",
+    "titulo": "Antigravity em 'Step 3 of 3': campo 'Paste the code' e 'Finish'",
+    "roteiro": {
+      "fixture": "Raiz nova da régua (home e pasta de projeto vazias): `t3 serve` isolado, agy 1.5.30 instalado em /usr/bin, janela 1440x900, escala 1, prefers-color-scheme escuro, tela inicial /welcome e stub de window.open que devolve um objeto de janela falso e guarda a URL. Exige login real numa conta Google, feito com o usuário em 2026-12-14; a credencial ficou só no HOME isolado da régua, apagado depois.",
+      "passos": [
+        "Abrir a primeira tela (1440x900, escala 1, tema escuro) com o stub de window.open.",
+        "Clicar em 'Set up Antigravity' e esperar 'Open accounts.google.com' (~1,5 s).",
+        "Clicar em 'Open accounts.google.com' (o stub devolve uma janela falsa).",
+        "Medir o cartão (y=264..520)."
+      ],
+      "esperado": "Logo após 'Open', o cartão passa a 'Step 3 of 3' (barra de 3 segmentos: 2 verdes e 1 branco). O passo 2 vira concluído (check verde 14x14 no lugar do selo) e mostra 'Sign in at accounts.google.com', a mensagem cinza 'Could not open the sign-in page. Copy the link and open it in your browser.' (o stub não navega a aba) e o botão secundário 'Copy link' com ícone 14x14 à esquerda (81x24, x=560, y=397.5). O passo 3 acende: selo branco '3', 'Paste the code' (14px/500, y=433.5), 'accounts.google.com shows a code when you finish. Paste it here.' (14px cinza) e um formulário em y=483.5 com o campo 'Code from accounts.google.com' (381x26, placeholder cinza, borda branca 8%, raio 8px) e o botão primário 'Finish' (57x28, x=951), esmaecido enquanto o campo está vazio."
+    },
+    "estados": [
+      "passo 3 ativo, campo vazio"
+    ],
+    "comportamento": "O passo 3 ativa assim que window.open devolve uma janela, mesmo sem a aba carregar; com window.open devolvendo null (pop-up bloqueado) ele continua apagado (casca.21). Colar o código e Enter (ou 'Finish') conclui o login.",
+    "medidas": [
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "valores": {
+          "passo": {
+            "x": 528.0,
+            "y": 288.0,
+            "largura": 118.0,
+            "altura": 19.5,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "400",
+            "altura_linha": "19.5px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Step 3 of 3"
+          },
+          "titulo": {
+            "x": 560.0,
+            "y": 347.5,
+            "largura": 520.0,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "400",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Sign in at accounts.google.com"
+          },
+          "copiar": {
+            "x": 560.0,
+            "y": 397.5,
+            "largura": 81.4,
+            "altura": 24.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#f5f5f5",
+            "fundo": "#090909",
+            "raio": "8px",
+            "padding": "0px 7px",
+            "borda": "1px #1c1c1c",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px",
+            "nome": "Copy link"
+          },
+          "colar": {
+            "x": 560.0,
+            "y": 433.5,
+            "largura": 520.0,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Paste the code"
+          },
+          "explicacao": {
+            "x": 560.0,
+            "y": 455.5,
+            "largura": 520.0,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "400",
+            "altura_linha": "20px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "accounts.google.com shows a code when you finish. Paste it here."
+          },
+          "campo": {
+            "x": 561.0,
+            "y": 484.5,
+            "largura": 380.6,
+            "altura": 26.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "400",
+            "altura_linha": "26px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "8px",
+            "padding": "0px 9px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Code from accounts.google.com"
+          },
+          "concluir": {
+            "x": 950.6,
+            "y": 483.5,
+            "largura": 57.4,
+            "altura": 28.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#ffffff",
+            "fundo": "#346bf1",
+            "raio": "8px",
+            "padding": "0px 9px",
+            "borda": "1px #346bf1",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px",
+            "nome": "Finish"
+          }
+        },
+        "amostras": [
+          [
+            538,
+            444
+          ],
+          [
+            700,
+            498
+          ],
+          [
+            979,
+            498
+          ]
+        ]
+      }
+    ],
+    "textos": [
+      "Step 3 of 3",
+      "Could not open the sign-in page. Copy the link and open it in your browser.",
+      "Paste the code",
+      "accounts.google.com shows a code when you finish. Paste it here.",
+      "Code from accounts.google.com",
+      "Finish"
+    ],
+    "atalhos": [],
+    "persistencia": "A credencial fica no HOME do processo do servidor (dados do agy), fora das preferências do app. Sem login, o cartão volta a 'Not set up' a cada abertura.",
+    "fontes": [
+      "target/paridade/explorar/casca/evidencias/login-agy-04/regua.png",
+      "target/paridade/explorar/casca/evidencias/login-agy-04/dom.json",
+      "target/paridade/explorar/casca/evidencias/login-agy-04/aria.json"
+    ],
+    "somente_fonte": "Exige login real numa conta Google (serviço externo e credencial do usuário). Observado uma vez com o usuário; a comparação automática não reproduz o estado."
+  },
+  {
+    "id": "casca.31",
+    "titulo": "Antigravity pronto: 'Ready · Google account'",
+    "roteiro": {
+      "fixture": "Raiz nova da régua (home e pasta de projeto vazias): `t3 serve` isolado, agy 1.5.30 instalado em /usr/bin, janela 1440x900, escala 1, prefers-color-scheme escuro, tela inicial /welcome e stub de window.open que devolve um objeto de janela falso e guarda a URL. Exige login real numa conta Google, feito com o usuário em 2026-12-14; a credencial ficou só no HOME isolado da régua, apagado depois.",
+      "passos": [
+        "Abrir a primeira tela (1440x900, escala 1, tema escuro) com o stub de window.open.",
+        "Chegar ao estado de casca.30.",
+        "Colar o código devolvido pelo Google no campo e pressionar Enter."
+      ],
+      "esperado": "Em ~3 s o cartão do Antigravity perde 'Step 3 of 3' e 'Cancel' e mostra check verde + 'Ready' (12px verde, x=528, y=289.75) e '· Google account' (cinza, x=588.7). O título vira 'You're set. 1 agent ready.' e a faixa Projetos é a de casca.29. O 'Set up' do Claude vira o botão primário. Diferente do Claude (casca.28), o cartão vira 'Ready' sozinho ao fim do login, sem precisar cancelar."
+    },
+    "estados": [
+      "Agente pronto"
+    ],
+    "comportamento": "O texto depois do ponto é o tipo de conta ('Google account').",
+    "medidas": [
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "valores": {
+          "titulo": {
+            "x": 360.0,
+            "y": 80.0,
+            "largura": 270.7,
+            "altura": 32.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "24px",
+            "peso": "600",
+            "altura_linha": "32px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "You're set. 1 agent ready."
+          },
+          "pronto": {
+            "x": 528.0,
+            "y": 289.8,
+            "largura": 54.7,
+            "altura": 16.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#00d492",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Ready"
+          },
+          "conta": {
+            "x": 588.7,
+            "y": 288.0,
+            "largura": 91.4,
+            "altura": 19.5,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "400",
+            "altura_linha": "19.5px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "· Google account"
+          },
+          "claude": {
+            "x": 1029.3,
+            "y": 181.2,
+            "largura": 50.7,
+            "altura": 24.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#ffffff",
+            "fundo": "#346bf1",
+            "raio": "8px",
+            "padding": "0px 7px",
+            "borda": "1px #346bf1",
+            "sombra": "oklab(0.999994 0.0000455678 0.0000200868 / 0.16) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0.571 -0.021951 -0.20885 / 0.24) 0px 1px 2px 0px",
+            "nome": "Set up Claude"
+          }
+        },
+        "amostras": [
+          [
+            565,
+            297
+          ]
+        ]
+      }
+    ],
+    "textos": [
+      "Ready",
+      "· Google account",
+      "You're set.",
+      "1 agent ready."
+    ],
+    "atalhos": [],
+    "persistencia": "A credencial fica no HOME do processo do servidor (dados do agy), fora das preferências do app. Sem login, o cartão volta a 'Not set up' a cada abertura.",
+    "fontes": [
+      "target/paridade/explorar/casca/evidencias/login-agy-05-pronto/regua.png",
+      "target/paridade/explorar/casca/evidencias/login-agy-05-pronto/dom.json",
+      "target/paridade/explorar/casca/evidencias/login-agy-05-pronto/aria.json"
+    ],
+    "somente_fonte": "Exige login real numa conta Google (serviço externo e credencial do usuário). Observado uma vez com o usuário; a comparação automática não reproduz o estado."
   }
 ]
