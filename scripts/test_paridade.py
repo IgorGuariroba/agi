@@ -314,3 +314,18 @@ class Lote(unittest.TestCase):
                          ["casca.46", "casca.47", "casca.48", "casca.37"])
         with self.assertRaises(ValueError):
             expandir(["casca.99"], itens)
+
+
+class Pixels(unittest.TestCase):
+    def test_regiao_fora_do_texto_aparece_e_texto_fica_de_fora(self):
+        from PIL import Image
+        from scripts.paridade import regioes_de_pixels
+        regua = Image.new("RGB", (200, 100))
+        agi = regua.copy()
+        agi.paste((200, 200, 200), (150, 10, 156, 90))  # barra de rolagem a mais
+        agi.paste((200, 200, 200), (10, 10, 60, 30))    # texto traduzido
+        regioes = regioes_de_pixels(regua, agi, [(10, 10, 50, 20)])
+        self.assertEqual(len(regioes), 1)
+        pixels, x0, y0, x1, y1 = regioes[0]
+        self.assertTrue(x0 <= 153 <= x1 and y0 <= 12 and y1 >= 86, regioes)
+        self.assertEqual(regioes_de_pixels(regua, agi, [(10, 10, 50, 20)], [(148, 8, 12, 90)]), [])

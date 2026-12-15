@@ -5223,6 +5223,14 @@
               "largura"
             ]
           }
+        ],
+        "ignorar_pixels": [
+          [
+            356,
+            844,
+            456,
+            24
+          ]
         ]
       },
       {
@@ -5290,6 +5298,14 @@
               "largura"
             ]
           }
+        ],
+        "ignorar_pixels": [
+          [
+            356,
+            844,
+            456,
+            24
+          ]
         ]
       },
       {
@@ -5314,6 +5330,14 @@
               "largura"
             ]
           }
+        ],
+        "ignorar_pixels": [
+          [
+            356,
+            844,
+            456,
+            24
+          ]
         ]
       }
     ],
@@ -7308,7 +7332,15 @@
             "sombra": "nenhuma",
             "nome": "Grok Build instance 'grok_extra' was added."
           }
-        }
+        },
+        "ignorar_pixels": [
+          [
+            356,
+            844,
+            456,
+            24
+          ]
+        ]
       }
     ],
     "textos": [

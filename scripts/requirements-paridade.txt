@@ -2,3 +2,4 @@ jsonschema==4.26.0
 coloraide==8.17.2
 pillow==13.0.0
 websocket-client==1.9.2
+numpy==2.5.5

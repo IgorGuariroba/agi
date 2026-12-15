@@ -22,7 +22,8 @@ if __name__ == "__main__" and sys.prefix == sys.base_prefix and python_local.is_
     os.execv(python_local, [str(python_local), *sys.argv])
 
 from coloraide import Color
-from PIL import Image
+from PIL import Image, ImageDraw
+import numpy as np
 import websocket
 
 if __package__:
@@ -321,6 +322,79 @@ def compor(destino, tamanho, pontos):
     return erros
 
 
+# Diferença de pixels fora dos textos: mostra ao implementador o que o `comparar` por
+# controles não vê (barra de rolagem, ícone, recorte, mensagem fora do lugar).
+CELULA = 8
+LIMIAR_CANAL = 40
+MINIMO_REGIAO = 24
+REGIAO_RELEVANTE = 150
+
+
+def caixas_de_texto(nos):
+    """Caixas de uma linha (até 40 px) com nome: textos e botões, que a tradução muda."""
+    for no in nos:
+        if no.get("nome") and "\n" not in str(no["nome"]) and no.get("largura") \
+                and 0 < no.get("altura", 0) <= 40:
+            yield no["x"], no["y"], no["largura"], no["altura"]
+
+
+def regioes_de_pixels(regua, agi, textos, ignorar=()):
+    """Regiões (pixels, x0, y0, x1, y1) onde régua e AGI diferem fora dos textos."""
+    a = np.asarray(regua.convert("RGB"), dtype=np.int16)
+    b = np.asarray(agi.convert("RGB"), dtype=np.int16)
+    # Um pixel só diverge se nenhum vizinho do outro lado, a até 2 px, tem a mesma cor:
+    # bordas deslocadas dentro da tolerância de geometria (±2 px) ficam de fora.
+    dif = np.ones(a.shape[:2], dtype=bool)
+    preenchido = np.pad(b, ((2, 2), (2, 2), (0, 0)), mode="edge")
+    for dy in range(5):
+        for dx in range(5):
+            vizinho = preenchido[dy:dy + a.shape[0], dx:dx + a.shape[1]]
+            dif &= np.abs(a - vizinho).max(axis=2) > LIMIAR_CANAL
+    for x, y, largura, altura in [*textos, *ignorar]:
+        x0, y0 = max(int(x) - 2, 0), max(int(y) - 2, 0)
+        dif[y0:int(y + altura) + 3, x0:int(x + largura) + 3] = False
+    altura, largura = dif.shape
+    grade = dif[:altura - altura % CELULA, :largura - largura % CELULA].reshape(
+        altura // CELULA, CELULA, largura // CELULA, CELULA).sum(axis=(1, 3))
+    ativo = grade >= 3
+    visto = np.zeros_like(ativo)
+    saida = []
+    for i, j in zip(*np.nonzero(ativo)):
+        if visto[i, j]:
+            continue
+        pilha, celulas = [(i, j)], []
+        visto[i, j] = True
+        while pilha:
+            ci, cj = pilha.pop()
+            celulas.append((ci, cj))
+            for ni in (ci - 1, ci, ci + 1):
+                for nj in (cj - 1, cj, cj + 1):
+                    if 0 <= ni < ativo.shape[0] and 0 <= nj < ativo.shape[1] \
+                            and ativo[ni, nj] and not visto[ni, nj]:
+                        visto[ni, nj] = True
+                        pilha.append((ni, nj))
+        pixels = int(sum(grade[c] for c in celulas))
+        if pixels >= MINIMO_REGIAO:
+            linhas, colunas = zip(*celulas)
+            saida.append((pixels, int(min(colunas)) * CELULA, int(min(linhas)) * CELULA,
+                          (int(max(colunas)) + 1) * CELULA, (int(max(linhas)) + 1) * CELULA))
+    return sorted(saida, reverse=True)
+
+
+def marcar_pixels(destino, regioes):
+    """`pixels.png`: o lado a lado com as regiões diferentes marcadas nos dois lados."""
+    with Image.open(destino / "lado-a-lado.png") as par:
+        par = par.convert("RGB")
+        desenho = ImageDraw.Draw(par)
+        meio = par.width // 2
+        for pixels, x0, y0, x1, y1 in regioes:
+            cor = (255, 64, 64) if pixels >= REGIAO_RELEVANTE else (255, 200, 0)
+            for deslocamento in (0, meio):
+                desenho.rectangle((x0 + deslocamento, y0, x1 + deslocamento, y1), outline=cor,
+                                  width=2)
+        par.save(destino / "pixels.png")
+
+
 def perfil_isolado(argumentos, raiz):
     # Electron pode reescrever argv como um único título separado por espaços.
     perfil = f"--user-data-dir={raiz}/perfil".encode()
@@ -409,6 +483,14 @@ def medir(destino, medida, roteiro):
     pontos = [amostra if isinstance(amostra, list) else relativa(amostra, dom, agi)
               for amostra in medida.get("amostras", [])]
     erros = compor(destino, (largura, altura), pontos)
+    with Image.open(destino / "regua.png") as regua, Image.open(destino / "agi.png") as imagem:
+        textos = [*caixas_de_texto(dom), *caixas_de_texto(agi)]
+        regioes = regioes_de_pixels(regua, imagem, textos, medida.get("ignorar_pixels", []))
+    salvar(destino / "pixels.json", regioes)
+    marcar_pixels(destino, regioes)
+    for pixels, x0, y0, x1, y1 in regioes:
+        if pixels >= REGIAO_RELEVANTE:
+            print(f"  aviso pixels: ({x0},{y0})-({x1},{y1}) {pixels} px", flush=True)
     for controle in controles:
         nome = controle["regua"]
         no = unico(dom, nome, "régua", controle.get("indice"))
@@ -423,6 +505,9 @@ def medir(destino, medida, roteiro):
             erros.append(f"{nome}: {erro}")
     return erros
 
+
+# Regiões de pixels relevantes por item, para o resumo do lote.
+PIXELS = {}
 
 # Comando do exemplo `paridade`; `lote` troca pelo binário já compilado.
 EXEMPLO = ["cargo", "run", "--quiet", "--locked", "-p", "agi-ui", "--example", "paridade", "--"]
@@ -478,7 +563,9 @@ def lote(chaves, itens, paralelo):
         resultados = list(fila.map(um, chaves))
     print("\nResumo:")
     for chave, codigo, segundos in resultados:
-        print(f"  {chave}: {('ok', 'divergências', 'falha')[codigo]} ({segundos:.0f} s)")
+        regioes = PIXELS.get(chave, [])
+        aviso = f"; {len(regioes)} região(ões) de pixels, ver pixels.png" if regioes else ""
+        print(f"  {chave}: {('ok', 'divergências', 'falha')[codigo]} ({segundos:.0f} s){aviso}")
     return max((r[1] for r in resultados), default=0)
 
 
@@ -496,6 +583,9 @@ def comparar(chave, item):
         destino = Path(tempfile.mkdtemp(prefix=nome + "-", dir=pasta))
         erros = medir(destino, medida, roteiro)
         salvar(destino / "divergencias.json", erros)
+        PIXELS.setdefault(chave, []).extend(
+            r for r in json.loads((destino / "pixels.json").read_text())
+            if r[0] >= REGIAO_RELEVANTE)
         falhas[nome] = erros
         print(f"{chave} {destino}", *erros, sep="\n  ", flush=True)
     return int(any(falhas.values()))
