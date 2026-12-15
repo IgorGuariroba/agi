@@ -17,6 +17,9 @@
 //! O processo se reexecuta com `HOME`, `XDG_*` e `CODEX_HOME` numa pasta
 //! temporária vazia, para não ler dados nem o tema do usuário.
 //!
+//! Os Agentes são executáveis falsos (`agentes_falsos`): a versão vem do executável real,
+//! como na régua, mas nenhum login sai da máquina e nenhum navegador abre.
+//!
 //! Saída: 0 sucesso, 1 falha de execução, 2 uso inválido, 3 tema não suportado.
 //! O AGI segue a paleta do Omarchy e, sem ela, desenha o tema escuro padrão;
 //! ele não tem tema claro próprio, então `claro` sai com código 3.
@@ -204,10 +207,55 @@ struct Captura {
     fontes: bool,
 }
 
-/// UI real com a fixture vazia: nenhum Projeto, nenhuma Thread, daemon conectado.
+/// `PATH` em que a régua procura os Agentes reais (`scripts/paridade.py`).
+const PATH_DA_REGUA: &str = "/usr/bin:/bin";
+
+/// Grava em `pasta` os falsos `claude`, `codex`, `agy` e `xdg-open`.
+///
+/// `--version` repassa ao executável real, como a régua lê. Fora isso, nenhum Agente está
+/// conectado; o login imprime um link de teste e espera, sem rede; o `xdg-open` falha, como o
+/// `window.open` bloqueado da régua (`casca.17`).
+fn agentes_falsos(pasta: &Path) -> Result<(), Falha> {
+    let erro = |e: std::io::Error| Falha::Execucao(format!("{}: {e}", pasta.display()));
+    std::fs::create_dir_all(pasta).map_err(erro)?;
+    let links = [
+        ("claude", "https://claude.ai/oauth/authorize?paridade"),
+        ("codex", "https://auth.openai.com/oauth/authorize?paridade"),
+        ("agy", "https://accounts.google.com/o/oauth2/auth?paridade"),
+    ];
+    for (nome, link) in links {
+        let script = format!(
+            "#!/bin/sh\n\
+             [ \"$1\" = --version ] && PATH={PATH_DA_REGUA} exec {nome} --version\n\
+             case \"$*\" in *status*) exit 1;; esac\n\
+             echo '{link}'\nexec sleep 3600\n"
+        );
+        escrever_executavel(&pasta.join(nome), &script).map_err(erro)?;
+    }
+    escrever_executavel(&pasta.join("xdg-open"), "#!/bin/sh\nexit 1\n").map_err(erro)?;
+    Ok(())
+}
+
+fn escrever_executavel(caminho: &Path, script: &str) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::write(caminho, script)?;
+    std::fs::set_permissions(caminho, std::fs::Permissions::from_mode(0o755))
+}
+
+/// Pasta dos Agentes falsos, dentro da `HOME` isolada.
+fn pasta_dos_agentes() -> Result<PathBuf, Falha> {
+    let home = env::var_os("HOME").ok_or_else(|| Falha::Execucao("HOME ausente".into()))?;
+    let pasta = PathBuf::from(home).join(".agentes-falsos");
+    agentes_falsos(&pasta)?;
+    Ok(pasta)
+}
+
+/// UI real com a fixture vazia: nenhum Projeto, nenhuma Thread, daemon conectado e os
+/// Agentes falsos de `agentes`.
 fn montar(
     largura: f32,
     altura: f32,
+    agentes: PathBuf,
     construtor: HarnessBuilder<Captura>,
 ) -> Harness<'static, Captura> {
     let captura = Captura {
@@ -217,7 +265,8 @@ fn montar(
             MapaAtalhos::default(),
             agi_ui::caminhos::caminho_atalhos(env::var_os("XDG_CONFIG_HOME"), env::var_os("HOME"))
                 .ok(),
-        ),
+        )
+        .com_executaveis_de_agentes(agentes),
         fontes: false,
     };
     construtor
@@ -345,7 +394,8 @@ fn capturar(pedido: &Pedido) -> Result<(), Falha> {
             pedido.diretorio.display()
         )));
     }
-    let mut harness = montar(pedido.largura, pedido.altura, construtor_wgpu()?);
+    let agentes = pasta_dos_agentes()?;
+    let mut harness = montar(pedido.largura, pedido.altura, agentes, construtor_wgpu()?);
     executar_roteiro(&mut harness, &pedido.cliques)?;
     let desenhado = tema_desenhado(&harness);
     if desenhado != pedido.tema {
@@ -418,7 +468,12 @@ mod testes {
     }
 
     fn harness_sem_gpu(largura: f32, altura: f32) -> Harness<'static, Captura> {
-        montar(largura, altura, Harness::builder())
+        montar(
+            largura,
+            altura,
+            pasta_dos_agentes().unwrap(),
+            Harness::builder(),
+        )
     }
 
     #[test]
@@ -538,6 +593,22 @@ mod testes {
         let falha = executar_roteiro(&mut h, &args(&["Rótulo que não existe"])).unwrap_err();
         assert_eq!(falha.codigo(), 1);
         assert!(falha.to_string().contains("nenhum nó"));
+    }
+
+    #[test]
+    fn agentes_falsos_nao_conectam_nem_abrem_o_navegador() {
+        let pasta = tempfile::tempdir().unwrap();
+        agentes_falsos(pasta.path()).unwrap();
+        let roda = |nome: &str, argumentos: &[&str]| {
+            Command::new(pasta.path().join(nome))
+                .args(argumentos)
+                .status()
+                .unwrap()
+                .success()
+        };
+        assert!(!roda("claude", &["auth", "status"]));
+        assert!(!roda("codex", &["login", "status"]));
+        assert!(!roda("xdg-open", &["https://claude.ai"]));
     }
 
     #[test]

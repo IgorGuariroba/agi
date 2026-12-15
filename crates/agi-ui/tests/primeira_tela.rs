@@ -240,17 +240,21 @@ fn configurar_claude_abre_o_cartao_no_passo_2_e_cancelar_volta() {
     );
     let abrir = r("Abrir claude.com");
     perto(abrir.min.x, 560., 2., "Abrir x");
-    perto(abrir.min.y, 322.5, 2., "Abrir y");
+    // As ações ficam 8 px abaixo do parágrafo: em pt-BR ele cabe numa linha (a régua, em
+    // inglês, quebra em duas e põe o botão em y=322,5).
+    let texto = r("Isto abre claude.com numa nova aba. Entre com sua conta e volte aqui.");
+    perto(texto.height(), 20., 0.5, "parágrafo de uma linha");
+    perto(abrir.min.y, texto.max.y + 8., 1., "Abrir y");
     perto(
         r("Outras formas de entrar").min.x,
         abrir.max.x + 12.,
         2.,
         "Outras x",
     );
-    perto(r("Configurar Codex").min.y, 370.8, 2., "Codex desce 142 px");
+    perto(r("Configurar Codex").min.y, 350.8, 2., "Codex desce 122 px");
     perto(
         r("Adicionar mais Agentes").min.y,
-        453.5,
+        433.5,
         2.,
         "Adicionar mais desce",
     );

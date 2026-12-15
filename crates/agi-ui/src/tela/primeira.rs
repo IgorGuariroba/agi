@@ -34,6 +34,9 @@ const SEGMENTO_FEITO: Color32 = Color32::from_rgb(0x00, 0xbc, 0x7d);
 /// Mensagem de erro do passo de login.
 const ERRO: Color32 = Color32::from_rgb(0xfb, 0x41, 0x4a);
 /// Opacidade dos botões desabilitados na régua.
+/// Erro quando o navegador não abre a página de login (`casca.17`).
+const FALHA_AO_ABRIR: &str =
+    "Não foi possível abrir a página de login. Copie o link e abra no seu navegador.";
 const DESABILITADO: f32 = 0.64;
 /// Opacidade dos ícones da linha recolhida: pico #999999 sobre o fundo, como a régua.
 const ICONE_RECOLHIDO: f32 = 0.57;
@@ -47,8 +50,9 @@ const LINHA_AGENTE: f32 = 47.5;
 const LINHA_EXTRA: f32 = 36.;
 /// Distância do topo da linha do Agente até a lista de passos do cartão em andamento.
 const PASSOS: f32 = 47.5;
-/// Altura da lista de passos (dois passos) e o espaço até o próximo Agente.
-const LISTA_PASSOS: f32 = 130.;
+/// Espaço entre o fim da lista de passos e o próximo Agente.
+/// Altura de uma linha do terminal embutido (a caixa da entrada na régua).
+const LINHA_TERMINAL: f32 = 18.;
 const DEPOIS_PASSOS: f32 = 12.;
 
 const TITULO: &str = "Configure os Agentes.";
@@ -372,6 +376,33 @@ fn botao(
     resposta
 }
 
+/// Botão fantasma da régua (o "Fechar" do terminal): sem fundo nem borda, texto cinza;
+/// no hover, o fundo dos botões secundários.
+fn botao_fantasma(ui: &mut egui::Ui, direita: f32, topo: f32, rotulo: &str) -> egui::Response {
+    let largura = medir(ui, rotulo, fonte(12., false)).x + 16.;
+    let rect = Rect::from_min_size(Pos2::new(direita - largura, topo), vec2(largura, 24.));
+    let resposta = ui
+        .interact(rect, ui.id().with(("fantasma", rotulo)), Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    resposta.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, rotulo));
+    let pintor = ui.painter();
+    if resposta.hovered() {
+        pintor.rect_filled(rect, CornerRadius::same(8), BOTAO_HOVER);
+    }
+    let cor = if resposta.hovered() { TEXTO } else { FRACO };
+    pintor.text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        rotulo,
+        fonte(12., false),
+        cor,
+    );
+    if resposta.has_focus() {
+        anel(ui, rect, 8.);
+    }
+    resposta
+}
+
 /// Anel de foco da régua: 1 px na cor do fundo e 2 px na cor primária, dentro da borda.
 fn anel(ui: &egui::Ui, rect: Rect, raio: f32) {
     let pintor = ui.painter();
@@ -675,7 +706,7 @@ impl PrimeiraTela {
             parado: self.passo.parado,
             outras_abertas: self.passo.outras_abertas,
         };
-        let (acao, extra) = passos(
+        let (acao, fim) = passos(
             ui,
             lista + 32.,
             direita,
@@ -693,7 +724,7 @@ impl PrimeiraTela {
         } else if let Some(acao) = acao {
             self.agir(ui.ctx(), acao, agente);
         }
-        linha + LINHA_AGENTE + LISTA_PASSOS + extra + DEPOIS_PASSOS
+        fim + DEPOIS_PASSOS
     }
 
     /// Encerra o cartão `i` e, com "Configurar todos", passa ao próximo Agente da fila.
@@ -818,27 +849,23 @@ impl PrimeiraTela {
             Stroke::new(1_f32, Color32::from_white_alpha(20)),
             egui::StrokeKind::Inside,
         );
-        texto(
+        texto_linha(
             ui,
             painel.left() + 12.,
-            painel.top() + 18.,
+            painel.top() + 18.5,
             "Revise o comando e pressione Enter para rodá-lo.",
             fonte(11., false),
             FRACO,
+            16.,
         );
-        let fechar = botao(
-            ui,
-            painel.right() - 12.,
-            painel.top() + 6.,
-            24.,
-            7.,
-            "Fechar",
-            "Fechar",
-            12.,
-            false,
+        let fechar = botao_fantasma(ui, painel.right() - 12., painel.top() + 6.5, "Fechar");
+        ui.painter().hline(
+            painel.left() + 1.0..=painel.right() - 1.,
+            painel.top() + 37.5,
+            Stroke::new(1_f32, Color32::from_white_alpha(20)),
         );
         let area = Rect::from_min_max(
-            Pos2::new(painel.left() + 12., painel.top() + 40.),
+            Pos2::new(painel.left() + 4., painel.top() + 42.),
             Pos2::new(painel.right() - 12., painel.bottom() - 12.),
         );
         self.tela_terminal(ui, area);
@@ -891,16 +918,23 @@ impl PrimeiraTela {
             }
         }
         let fonte_mono = FontId::monospace(12.);
+        let celula = vec2(medir(ui, "M", fonte_mono.clone()).x, LINHA_TERMINAL);
         for (n, linha) in conteudo.lines().enumerate() {
             #[expect(clippy::cast_precision_loss, reason = "Poucas linhas.")]
-            let y = area.top() + n as f32 * 16.;
+            let y = area.top() + n as f32 * celula.y;
             ui.painter().text(
-                Pos2::new(area.left(), y),
-                egui::Align2::LEFT_TOP,
+                Pos2::new(area.left(), y + celula.y / 2.),
+                egui::Align2::LEFT_CENTER,
                 linha,
                 fonte_mono.clone(),
                 TEXTO,
             );
+        }
+        // Cursor de bloco, como o do terminal da régua.
+        if let Some((linha, coluna)) = terminal.cursor() {
+            let canto = area.min + vec2(f32::from(coluna) * celula.x, f32::from(linha) * celula.y);
+            ui.painter()
+                .rect_filled(Rect::from_min_size(canto, celula), 0., TEXTO);
         }
     }
 }
@@ -1166,7 +1200,7 @@ fn link(ui: &mut egui::Ui, canto: Pos2, rotulo: &str) -> egui::Response {
 }
 
 /// Parágrafo cinza de 14/20 px que quebra na largura `largura`.
-fn paragrafo(ui: &mut egui::Ui, canto: Pos2, largura: f32, conteudo: String) {
+fn paragrafo(ui: &mut egui::Ui, canto: Pos2, largura: f32, conteudo: String) -> f32 {
     let job = egui::text::LayoutJob {
         wrap: egui::text::TextWrapping {
             max_width: largura,
@@ -1186,20 +1220,17 @@ fn paragrafo(ui: &mut egui::Ui, canto: Pos2, largura: f32, conteudo: String) {
         Rect::from_min_size(canto, tamanho),
         egui::Label::new(job).selectable(false).wrap(),
     );
+    tamanho.y
 }
 
 /// Textos e ações do passo de login em cada fase.
 struct Conteudo {
     titulo: String,
     explicacao: String,
-    /// Distância do topo do passo até a linha de ações.
-    linha_acoes: f32,
     itens: Vec<(Tipo, String, AcaoPasso)>,
     /// Segunda linha de ações: as "Outras formas de entrar".
     metodos: Vec<(Tipo, String, AcaoPasso)>,
     erro: bool,
-    /// Quanto a lista cresce (ou encolhe) em relação ao passo inicial.
-    extra: f32,
 }
 
 /// O que o passo de login mostra: fase do processo, domínio do método e "Outras formas".
@@ -1233,7 +1264,6 @@ fn conteudo_passo(agente: &Agente, vista: Vista<'_>) -> Conteudo {
                 )
             })
             .collect();
-        conteudo.extra += 32.;
     }
     conteudo
 }
@@ -1243,7 +1273,6 @@ fn interrompido(agente: &Agente) -> Conteudo {
     Conteudo {
         titulo: format!("Entrar no {}", agente.nome),
         explicacao: "Login interrompido.".to_owned(),
-        linha_acoes: 50.,
         itens: vec![
             (Tipo::Primario, "Recomeçar".to_owned(), AcaoPasso::Recomecar),
             (
@@ -1254,7 +1283,6 @@ fn interrompido(agente: &Agente) -> Conteudo {
         ],
         metodos: Vec::new(),
         erro: false,
-        extra: -20.,
     }
 }
 
@@ -1262,14 +1290,13 @@ fn conteudo_fase(agente: &Agente, vista: Vista<'_>) -> Conteudo {
     let login = vista.login;
     let fase = vista.fase;
     let abrir = format!("Abrir {login}");
-    let (titulo, explicacao, linha_acoes, itens, erro, extra) = match fase {
+    let (titulo, explicacao, itens, erro) = match fase {
         Some(Fase::Falhou) => (
             format!("Entrar no {}", agente.nome),
             format!(
                 "O login no {} não foi concluído. Comece de novo.",
                 agente.nome
             ),
-            50.,
             vec![
                 (Tipo::Primario, "Recomeçar".to_owned(), AcaoPasso::Recomecar),
                 (
@@ -1279,12 +1306,10 @@ fn conteudo_fase(agente: &Agente, vista: Vista<'_>) -> Conteudo {
                 ),
             ],
             false,
-            -20.,
         ),
         Some(Fase::Aguardando { aberto: true, .. }) => (
             format!("Entrar em {login}"),
             format!("Termine de entrar em {login}. Esta página atualiza quando você terminar."),
-            50.,
             vec![
                 (
                     Tipo::Link,
@@ -1303,12 +1328,10 @@ fn conteudo_fase(agente: &Agente, vista: Vista<'_>) -> Conteudo {
                 ),
             ],
             false,
-            -20.,
         ),
         Some(Fase::Aguardando { aberto: false, .. }) => (
             format!("Entrar em {login}"),
             format!("Isto abre {login} numa nova aba. Entre com sua conta e volte aqui."),
-            70.,
             vec![
                 (Tipo::Primario, abrir, AcaoPasso::AbrirDeNovo),
                 (
@@ -1323,12 +1346,10 @@ fn conteudo_fase(agente: &Agente, vista: Vista<'_>) -> Conteudo {
                 ),
             ],
             true,
-            20.,
         ),
         _ => (
             format!("Entrar em {login}"),
             format!("Isto abre {login} numa nova aba. Entre com sua conta e volte aqui."),
-            70.,
             vec![
                 (Tipo::Primario, abrir, AcaoPasso::Abrir),
                 (
@@ -1338,22 +1359,19 @@ fn conteudo_fase(agente: &Agente, vista: Vista<'_>) -> Conteudo {
                 ),
             ],
             false,
-            0.,
         ),
     };
     Conteudo {
         titulo,
         explicacao,
-        linha_acoes,
         itens,
         metodos: Vec::new(),
         erro,
-        extra,
     }
 }
 
 /// Lista numerada do cartão em andamento: instalado e entrar na conta. Devolve a ação pedida
-/// e quanto a lista cresce (ou encolhe) em relação ao passo inicial.
+/// e o fim da lista.
 fn passos(
     ui: &mut egui::Ui,
     lista: f32,
@@ -1394,11 +1412,9 @@ fn passos(
     let Conteudo {
         titulo,
         explicacao,
-        linha_acoes,
         itens,
         metodos,
         erro,
-        extra,
     } = conteudo_passo(agente, vista);
     texto_linha(
         ui,
@@ -1409,21 +1425,33 @@ fn passos(
         TEXTO,
         20.,
     );
-    paragrafo(ui, Pos2::new(texto_x, passo + 22.), largura, explicacao);
-    let acao = acoes(ui, texto_x, passo + linha_acoes, &itens)
-        .or_else(|| acoes(ui, texto_x, passo + linha_acoes + 31.5, &metodos));
+    // Como na régua, as ações vêm 8 px abaixo do parágrafo, que quebra conforme o idioma.
+    let linha_acoes =
+        passo + 22. + paragrafo(ui, Pos2::new(texto_x, passo + 22.), largura, explicacao) + 8.;
+    let mut fim = linha_acoes + 24.;
+    let mut acao = acoes(ui, texto_x, linha_acoes, &itens);
+    if !metodos.is_empty() {
+        acao = acao.or(acoes(ui, texto_x, linha_acoes + 32., &metodos));
+        fim += 32.;
+    }
     if erro {
-        texto_linha(
+        let aviso = texto_linha(
             ui,
             texto_x,
-            passo + linha_acoes + 36.,
-            "Não foi possível abrir a página de login. Copie o link e abra no seu navegador.",
+            linha_acoes + 36.,
+            FALHA_AO_ABRIR,
             fonte(12., false),
             ERRO,
             16.,
         );
+        // Como na régua, leitores de tela anunciam a falha (`role="alert"`).
+        ui.ctx().accesskit_node_builder(aviso.id, |n| {
+            n.set_role(egui::accesskit::Role::Alert);
+            n.set_label(FALHA_AO_ABRIR);
+        });
+        fim = fim.max(linha_acoes + 44.);
     }
-    (acao, extra)
+    (acao, fim)
 }
 
 /// Bytes que uma tecla ou texto do egui envia ao terminal.

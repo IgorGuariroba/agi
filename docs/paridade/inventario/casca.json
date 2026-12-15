@@ -1172,6 +1172,9 @@
           "agi": "Abrir claude.com",
           "texto": [
             "largura"
+          ],
+          "reflui": [
+            "y"
           ]
         },
         {
@@ -1180,7 +1183,10 @@
           "texto": [
             "largura"
           ],
-          "ancora": "direita"
+          "ancora": "direita",
+          "reflui": [
+            "y"
+          ]
         }
       ],
       "cliques": [
@@ -1336,7 +1342,43 @@
         "Clicar em 'Set up Claude'.",
         "Medir a lista de passos (y=216..346)."
       ],
-      "esperado": "Lista de 552px (x=528). Passo 1 concluído: ícone de check verde 14x14 (x=531) e 'Installed · 2.1.346' (14px, #f5f5f5). Passo 2 ativo: selo redondo 20x20 branco com '2' preto (12px/600), título 'Sign in at claude.com' (14px/500), texto 'This opens claude.com in a new tab. Sign in with your account, then come back here.' (14px cinza, 2 linhas, 40px) e uma linha com o botão primário 'Open claude.com' (110x24, 12px/500, texto branco, fundo #346bf1) e o link 'Other ways to sign in' (131x20, 14px/500, cinza, sem fundo). Hover do botão primário: fundo a 90% (#2f60d9). Hover do link: sem mudança de cor, cursor pointer."
+      "esperado": "Lista de 552px (x=528). Passo 1 concluído: ícone de check verde 14x14 (x=531) e 'Installed · 2.1.346' (14px, #f5f5f5). Passo 2 ativo: selo redondo 20x20 branco com '2' preto (12px/600), título 'Sign in at claude.com' (14px/500), texto 'This opens claude.com in a new tab. Sign in with your account, then come back here.' (14px cinza, 2 linhas, 40px) e uma linha com o botão primário 'Open claude.com' (110x24, 12px/500, texto branco, fundo #346bf1) e o link 'Other ways to sign in' (131x20, 14px/500, cinza, sem fundo). Hover do botão primário: fundo a 90% (#2f60d9). Hover do link: sem mudança de cor, cursor pointer.",
+      "controles": [
+        {
+          "regua": "Sign in at claude.com",
+          "agi": "Entrar em claude.com",
+          "texto": [
+            "largura"
+          ]
+        },
+        {
+          "regua": "Open claude.com",
+          "agi": "Abrir claude.com",
+          "texto": [
+            "largura"
+          ],
+          "reflui": [
+            "y"
+          ]
+        },
+        {
+          "regua": "Other ways to sign in",
+          "agi": "Outras formas de entrar",
+          "texto": [
+            "largura"
+          ],
+          "reflui": [
+            "x",
+            "y"
+          ]
+        }
+      ],
+      "cliques": [
+        {
+          "regua": "button[aria-label=\"Set up Claude\"]",
+          "agi": "Configurar Claude"
+        }
+      ]
     },
     "estados": [
       "passo 1 concluído",
@@ -1469,10 +1511,12 @@
           }
         },
         "amostras": [
-          [
-            615,
-            335
-          ],
+          {
+            "regua": "Open claude.com",
+            "agi": "Abrir claude.com",
+            "dx": 4,
+            "dy": 12
+          },
           [
             538,
             263
@@ -1512,7 +1556,61 @@
         "Esc.",
         "Clicar em 'Anthropic Console'; depois reabrir e clicar em 'Single sign-on'."
       ],
-      "esperado": "O link 'Other ways to sign in' é substituído por 3 botões secundários numa linha abaixo do botão primário, em y=354: 'Anthropic Console' (114x24, x=560), 'Single sign-on' (92x24, x=682) e 'Use a terminal' (93x24, x=782), 12px/500, borda branca 8%, raio 8px. Esc não fecha nada. 'Anthropic Console' troca o passo para 'Sign in at platform.claude.com' / 'This opens platform.claude.com in a new tab…' / botão 'Open platform.claude.com' (157x24) e o link volta. 'Single sign-on' mantém o texto de claude.com (o clique chama window.open uma vez). 'Use a terminal' abre o terminal embutido (casca.16)."
+      "esperado": "O link 'Other ways to sign in' é substituído por 3 botões secundários numa linha abaixo do botão primário, em y=354: 'Anthropic Console' (114x24, x=560), 'Single sign-on' (92x24, x=682) e 'Use a terminal' (93x24, x=782), 12px/500, borda branca 8%, raio 8px. Esc não fecha nada. 'Anthropic Console' troca o passo para 'Sign in at platform.claude.com' / 'This opens platform.claude.com in a new tab…' / botão 'Open platform.claude.com' (157x24) e o link volta. 'Single sign-on' mantém o texto de claude.com (o clique chama window.open uma vez). 'Use a terminal' abre o terminal embutido (casca.16).",
+      "controles": [
+        {
+          "regua": "Open claude.com",
+          "agi": "Abrir claude.com",
+          "texto": [
+            "largura"
+          ],
+          "reflui": [
+            "y"
+          ]
+        },
+        {
+          "regua": "Anthropic Console",
+          "agi": "Anthropic Console",
+          "texto": [
+            "largura"
+          ],
+          "reflui": [
+            "y"
+          ]
+        },
+        {
+          "regua": "Single sign-on",
+          "agi": "Login único",
+          "texto": [
+            "largura"
+          ],
+          "reflui": [
+            "x",
+            "y"
+          ]
+        },
+        {
+          "regua": "Use a terminal",
+          "agi": "Usar um terminal",
+          "texto": [
+            "largura"
+          ],
+          "reflui": [
+            "x",
+            "y"
+          ]
+        }
+      ],
+      "cliques": [
+        {
+          "regua": "button[aria-label=\"Set up Claude\"]",
+          "agi": "Configurar Claude"
+        },
+        {
+          "regua": "texto=Other ways to sign in",
+          "agi": "Outras formas de entrar"
+        }
+      ]
     },
     "estados": [
       "opções recolhidas",
@@ -1596,18 +1694,24 @@
           }
         },
         "amostras": [
-          [
-            600,
-            366
-          ],
-          [
-            728,
-            366
-          ],
-          [
-            828,
-            366
-          ]
+          {
+            "regua": "Anthropic Console",
+            "agi": "Anthropic Console",
+            "dx": 4,
+            "dy": 12
+          },
+          {
+            "regua": "Single sign-on",
+            "agi": "Login único",
+            "dx": 4,
+            "dy": 12
+          },
+          {
+            "regua": "Use a terminal",
+            "agi": "Usar um terminal",
+            "dx": 4,
+            "dy": 12
+          }
         ]
       }
     ],
@@ -1649,7 +1753,70 @@
         "Clicar em 'Close'.",
         "Clicar em 'Start again'."
       ],
-      "esperado": "O passo 2 passa a 'Sign in to Claude' / 'Sign-in stopped.' com o botão primário 'Start again' (74x24) e o link 'Other ways to sign in'. Um painel de terminal (x=497..1079, y=490..785, borda branca 8%, fundo preto a 60%) surge abaixo de 'Add more agents', fora da lista, com cabeçalho 'Review the command, then press Enter to run it.' (11px/500, cinza) e botão 'Close' (47x24, x=1020). Dentro, o prompt do shell com 'claude auth login' já digitado e cursor de bloco; o foco vai para o textarea 'Terminal input'. A página ganha barra de rolagem vertical (a faixa Projetos desce para y~831). Esc não tem efeito e o foco continua no terminal. 'Close' remove o painel e devolve o foco a 'Start without an agent', mantendo 'Sign-in stopped.'. 'Start again' volta ao passo 'Sign in at claude.com' com 'Open claude.com'. Enter no terminal executaria `claude auth login` (login real) e não foi exercitado."
+      "esperado": "O passo 2 passa a 'Sign in to Claude' / 'Sign-in stopped.' com o botão primário 'Start again' (74x24) e o link 'Other ways to sign in'. Um painel de terminal (x=497..1079, y=490..785, borda branca 8%, fundo preto a 60%) surge abaixo de 'Add more agents', fora da lista, com cabeçalho 'Review the command, then press Enter to run it.' (11px/500, cinza) e botão 'Close' (47x24, x=1020). Dentro, o prompt do shell com 'claude auth login' já digitado e cursor de bloco; o foco vai para o textarea 'Terminal input'. A página ganha barra de rolagem vertical (a faixa Projetos desce para y~831). Esc não tem efeito e o foco continua no terminal. 'Close' remove o painel e devolve o foco a 'Start without an agent', mantendo 'Sign-in stopped.'. 'Start again' volta ao passo 'Sign in at claude.com' com 'Open claude.com'. Enter no terminal executaria `claude auth login` (login real) e não foi exercitado.",
+      "controles": [
+        {
+          "regua": "Sign in to Claude",
+          "agi": "Entrar no Claude",
+          "texto": [
+            "largura"
+          ]
+        },
+        {
+          "regua": "Sign-in stopped.",
+          "agi": "Login interrompido.",
+          "texto": [
+            "largura"
+          ]
+        },
+        {
+          "regua": "Start again",
+          "agi": "Recomeçar",
+          "texto": [
+            "largura"
+          ]
+        },
+        {
+          "regua": "Other ways to sign in",
+          "agi": "Outras formas de entrar",
+          "texto": [
+            "largura"
+          ],
+          "reflui": [
+            "x"
+          ]
+        },
+        {
+          "regua": "Review the command, then press Enter to run it.",
+          "agi": "Revise o comando e pressione Enter para rodá-lo.",
+          "texto": [
+            "largura"
+          ]
+        },
+        {
+          "regua": "Close",
+          "agi": "Fechar",
+          "texto": [
+            "largura"
+          ],
+          "ancora": "direita",
+          "indice": 1
+        }
+      ],
+      "cliques": [
+        {
+          "regua": "button[aria-label=\"Set up Claude\"]",
+          "agi": "Configurar Claude"
+        },
+        {
+          "regua": "texto=Other ways to sign in",
+          "agi": "Outras formas de entrar"
+        },
+        {
+          "regua": "texto=Use a terminal",
+          "agi": "Usar um terminal"
+        }
+      ]
     },
     "estados": [
       "terminal aberto",
@@ -1783,14 +1950,19 @@
           }
         },
         "amostras": [
-          [
-            600,
-            314
-          ],
-          [
-            1043,
-            508
-          ]
+          {
+            "regua": "Start again",
+            "agi": "Recomeçar",
+            "dx": 4,
+            "dy": 12
+          },
+          {
+            "regua": "Close",
+            "agi": "Fechar",
+            "indice": 1,
+            "dx": 1,
+            "dy": 12
+          }
         ]
       }
     ],
@@ -1836,7 +2008,61 @@
         "Medir a linha de botões e a mensagem (y=322..366).",
         "Passar o mouse e clicar em 'Copy link'."
       ],
-      "esperado": "A chamada window.open('', '_blank') é feita uma vez. Como a janela não abre, entre 'Open claude.com' e 'Other ways to sign in' surge o botão secundário 'Copy link' (81x24, x=682, ícone de cópia 14x14 à esquerda do texto) e abaixo da linha uma mensagem de erro de 12px/16px em vermelho (x=560, y=350): 'Could not open the sign-in page. Copy the link and open it in your browser.'. O foco permanece em 'Open claude.com'. 'Copy link' não mostra nenhum retorno visível em 3 s (sem toast nem troca de texto) e a mensagem permanece. O erro vale igual para Codex (auth.openai.com) e Antigravity (accounts.google.com), que mantém abaixo o passo 3 'Paste the code'."
+      "esperado": "A chamada window.open('', '_blank') é feita uma vez. Como a janela não abre, entre 'Open claude.com' e 'Other ways to sign in' surge o botão secundário 'Copy link' (81x24, x=682, ícone de cópia 14x14 à esquerda do texto) e abaixo da linha uma mensagem de erro de 12px/16px em vermelho (x=560, y=350): 'Could not open the sign-in page. Copy the link and open it in your browser.'. O foco permanece em 'Open claude.com'. 'Copy link' não mostra nenhum retorno visível em 3 s (sem toast nem troca de texto) e a mensagem permanece. O erro vale igual para Codex (auth.openai.com) e Antigravity (accounts.google.com), que mantém abaixo o passo 3 'Paste the code'.",
+      "controles": [
+        {
+          "regua": "Open claude.com",
+          "agi": "Abrir claude.com",
+          "texto": [
+            "largura"
+          ],
+          "reflui": [
+            "y"
+          ]
+        },
+        {
+          "regua": "Copy link",
+          "agi": "Copiar link",
+          "texto": [
+            "largura"
+          ],
+          "reflui": [
+            "x",
+            "y"
+          ]
+        },
+        {
+          "regua": "Other ways to sign in",
+          "agi": "Outras formas de entrar",
+          "texto": [
+            "largura"
+          ],
+          "reflui": [
+            "x",
+            "y"
+          ]
+        },
+        {
+          "regua": "Could not open the sign-in page. Copy the link and open it in your browser.",
+          "agi": "Não foi possível abrir a página de login. Copie o link e abra no seu navegador.",
+          "texto": [
+            "largura"
+          ],
+          "reflui": [
+            "y"
+          ]
+        }
+      ],
+      "cliques": [
+        {
+          "regua": "button[aria-label=\"Set up Claude\"]",
+          "agi": "Configurar Claude"
+        },
+        {
+          "regua": "texto=Open claude.com",
+          "agi": "Abrir claude.com"
+        }
+      ]
     },
     "estados": [
       "erro de pop-up",
@@ -1918,14 +2144,12 @@
           }
         },
         "amostras": [
-          [
-            722,
-            335
-          ],
-          [
-            600,
-            358
-          ]
+          {
+            "regua": "Copy link",
+            "agi": "Copiar link",
+            "dx": 4,
+            "dy": 12
+          }
         ]
       }
     ],

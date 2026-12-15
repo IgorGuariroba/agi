@@ -154,7 +154,7 @@ pub(super) fn conectado(executavel: &Path, argumentos: &[&str]) -> bool {
 pub(super) struct TerminalLogin {
     comando: String,
     tela: Arc<Mutex<vt100::Parser>>,
-    entrada: Box<dyn std::io::Write + Send>,
+    entrada: Arc<Mutex<Box<dyn std::io::Write + Send>>>,
     processo: Box<dyn portable_pty::Child + Send + Sync>,
 }
 
@@ -201,10 +201,13 @@ impl TerminalLogin {
             cmd.env("PATH", novo);
         }
         let mut leitor = pty.master.try_clone_reader().map_err(|e| e.to_string())?;
-        let mut entrada = pty.master.take_writer().map_err(|e| e.to_string())?;
+        let entrada = Arc::new(Mutex::new(
+            pty.master.take_writer().map_err(|e| e.to_string())?,
+        ));
         let processo = pty.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
         let tela = Arc::new(Mutex::new(vt100::Parser::new(LINHAS, COLUNAS, 0)));
         let (parser, ctx) = (Arc::clone(&tela), ctx.clone());
+        let (digitar, mut pendente) = (Arc::clone(&entrada), Some(comando.to_owned()));
         std::thread::spawn(move || {
             let mut buf = [0; 8192];
             while let Ok(n) = std::io::Read::read(&mut leitor, &mut buf) {
@@ -214,12 +217,16 @@ impl TerminalLogin {
                 if let Ok(mut p) = parser.lock() {
                     p.process(&buf[..n]);
                 }
+                // O comando entra depois do prompt: antes, o eco do terminal o duplicaria.
+                if let Some(texto) = pendente.take()
+                    && let Ok(mut e) = digitar.lock()
+                {
+                    let _ = e.write_all(texto.as_bytes());
+                    let _ = e.flush();
+                }
                 ctx.request_repaint();
             }
         });
-        entrada
-            .write_all(comando.as_bytes())
-            .map_err(|e| e.to_string())?;
         Ok(Self {
             comando: comando.to_owned(),
             tela,
@@ -242,8 +249,17 @@ impl TerminalLogin {
 
     /// Envia bytes ao shell, como se digitados.
     pub(super) fn digitar(&mut self, dados: &[u8]) {
-        let _ = self.entrada.write_all(dados);
-        let _ = self.entrada.flush();
+        if let Ok(mut e) = self.entrada.lock() {
+            let _ = e.write_all(dados);
+            let _ = e.flush();
+        }
+    }
+
+    /// Linha e coluna do cursor, se visível.
+    pub(super) fn cursor(&self) -> Option<(u16, u16)> {
+        let p = self.tela.lock().ok()?;
+        let tela = p.screen();
+        (!tela.hide_cursor()).then(|| tela.cursor_position())
     }
 }
 

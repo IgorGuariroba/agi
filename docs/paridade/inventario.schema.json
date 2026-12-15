@@ -35,7 +35,23 @@
             "tema": { "$ref": "#/$defs/texto" },
             "amostras": {
               "type": "array",
-              "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "integer", "minimum": 0 } }
+              "items": {
+                "oneOf": [
+                  { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "integer", "minimum": 0 } },
+                  {
+                    "type": "object",
+                    "required": ["regua", "agi", "dx", "dy"],
+                    "additionalProperties": false,
+                    "properties": {
+                      "regua": { "type": "string", "minLength": 1 },
+                      "agi": { "type": "string", "minLength": 1 },
+                      "indice": { "type": "integer", "minimum": 0 },
+                      "dx": { "type": "number" },
+                      "dy": { "type": "number" }
+                    }
+                  }
+                ]
+              }
             },
             "valores": { "type": "object", "minProperties": 1 }
           }
@@ -61,7 +77,8 @@
         "agi": { "$ref": "#/$defs/texto" },
         "texto": { "type": "array", "uniqueItems": true, "items": { "enum": ["x", "y", "largura", "altura"] } },
         "ancora": { "enum": ["esquerda", "direita"] },
-        "indice": { "type": "integer", "minimum": 0 }
+        "indice": { "type": "integer", "minimum": 0 },
+        "reflui": { "type": "array", "uniqueItems": true, "items": { "enum": ["x", "y"] } }
       }
     },
     "texto": { "type": "string", "pattern": "\\S" },
