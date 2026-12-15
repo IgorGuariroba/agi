@@ -19,6 +19,16 @@ Cada etapa é uma tela ou um fluxo pequeno. Feche o ciclo antes de abrir a próx
 4. **Juiz:** um subagente novo com o texto do juiz em `docs/paridade/missao.md` (Passo 4), os ids e o commit. A resposta vai sem edição para `docs/paridade/vereditos.jsonl`.
 5. **PR:** `scripts/verificar_ci.sh` verde, PR aberto e acompanhado. O merge espera o "pode mesclar" do usuário. Depois, item do ROADMAP em `feito`.
 
+## Portões de eficiência (decisão do usuário, 2026-12-15)
+
+Cada rodada de juiz ou de subagente custa caro. Nenhuma etapa passa adiante sem o portão dela:
+
+1. **Inventário executável.** O explorador só entrega um item se `scripts/paridade.py comparar <id>` percorre o roteiro inteiro dos dois lados (cliques com par `regua`/`agi`, `indice` em rótulos repetidos). Item que depende de rede ou instalação real ganha fixture falsa no exemplo `paridade` ou `somente_fonte`.
+2. **Implementação fecha no `comparar`.** O implementador itera sozinho até o `comparar` de todos os ids da fatia sair sem divergências fora de tradução; a resposta traz a saída final por id. O orquestrador não abre imagens: lê só essa saída.
+3. **Tradução resolvida na origem.** Texto pt-BR que não cabe no espaço do original é encurtado na hora (e registrado no `GLOSSARY.md`), nunca levado ao juiz.
+4. **Juiz só com portão verde.** O juiz recebe a fatia apenas com os portões 1–2 verdes, os caminhos das evidências do `comparar` e os testes por id; ele confere, não refaz a bancada do zero.
+5. **Fatias inteiras.** Inventário de um fluxo cobre até o último passo (incluindo o que grava) antes de implementar, para não reabrir a mesma tela.
+
 ## Regras
 
 - Tudo pela interface da régua; o código-fonte congelado do T3 Code fica fechado.
