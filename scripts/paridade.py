@@ -81,7 +81,7 @@ def processo(comando, raiz, log):
         finally:
             proc.terminate()
             try:
-                proc.wait(10)
+                proc.wait(30)
             except subprocess.TimeoutExpired:
                 proc.kill()
                 proc.wait()

@@ -6,7 +6,7 @@ Fonte única do "onde estamos". Atualize ao concluir cada passo de uma etapa e a
 
 - **Etapa 1 concluída** (PR #49): primeira tela no tema escuro, `casca.1–12`, ROADMAP `P.3`. O juiz da Etapa 1 roda junto com o da Etapa 2.
 - **Etapa 2 em andamento** (ROADMAP `P.4`, branch `feat/paridade-configurar`, empilhada sobre o PR #50): inventário do fluxo "Configurar" commitado, `casca.13–24`. Login real, instalação e rede ficaram `somente_fonte` (`casca.24` lista o que não foi visto).
-- **Pendente do usuário:** como o AGI mostra "Agente pronto" e o passo "Paste the code" sem login real.
+- **Login real do Claude feito com o usuário** (2026-12-14), em raiz isolada já apagada. As evidências estão em `target/paridade/explorar/casca/evidencias/login-tentativa1`, `login-tentativa2` e `login-0*`. "Agente pronto" observado: título "You're set. 1 agent ready.", "Ready · Claude Pro Subscription", faixa Projetos com "Bring in your projects", "Find my projects", caixa marcada de estatísticas de uso e "Start". Também apareceram "Sign-in expired. Start again." e "Claude Code could not finish sign-in." Falta passar esses estados para itens novos do inventário (`casca.25+`) e atualizar `casca.24`.
 - **Próximo passo:** implementação (passo 2 do ciclo), começando por `casca.13` (entrada do fluxo, cartão em "Step 2 of 2") com teste egui_kittest primeiro. Antes de comparar `casca.14`, `casca.19` e `casca.21` com cliques, aumente a espera de encerramento de `processo()` em `scripts/paridade.py` (hoje 10 s; o servidor demora mais com um fluxo de configuração ativo).
 
 ## Fila de etapas
@@ -36,4 +36,5 @@ Fonte única do "onde estamos". Atualize ao concluir cada passo de uma etapa e a
 - A primeira tela aparece quando não existe `dispositivo.json`. Testes antigos que passam uma pasta de preferências chamam `ja_usou_o_app`.
 - No inventário, os controles alinhados à direita levam `"ancora": "direita"`; rótulos repetidos no DOM levam `"indice"`. Quando o texto foi traduzido, os eixos listados em `texto` ficam para o juiz.
 - No Chrome headless, faça stub de `window.open` antes de clicar em "Sign in": sem ele, abre-se uma aba rumo ao provedor de login.
+- O login do terminal embutido (`claude auth login`) imprime um link curto (`claude.ai/oauth/authorize?z-…`) e pede o código ("Paste code here if prompted"). O retorno por `localhost` falhou quando o navegador do usuário não alcançou a porta; o caminho do código funcionou. A régua só mostra "Ready" depois de "Cancel" no cartão.
 - `verificar_paridade.py` confere as medidas do inventário contra o `dom.json` das fontes (±1 px e `nome`). Regere as medidas a partir do DOM, sem copiá-las à mão.
