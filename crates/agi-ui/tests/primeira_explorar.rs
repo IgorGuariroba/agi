@@ -1129,4 +1129,17 @@ fn buscar_no_registro_mantem_a_rolagem_do_formulario() {
         (topo - depois - 53.).abs() < 2.,
         "após próximo: {topo} → {depois}"
     );
+    // O erro é parágrafo do corpo rolável, abaixo da lista (topo da busca + 32 + 256 + 8)
+    // e abaixo da dobra, sob o rodapé.
+    let erro = h
+        .get_by_label("Selecione um ACP ou configure um manualmente.")
+        .rect();
+    let busca = h.get_by_label("Buscar agentes…").rect();
+    assert!(erro.top() > busca.bottom() + 256., "erro em {erro:?}");
+    assert!(
+        (erro.left() - 361.).abs() < 1.
+            && (erro.top() - 819.5).abs() < 1.
+            && (erro.height() - 16.).abs() < 0.5,
+        "régua 361,819.5 718x16; AGI {erro:?}"
+    );
 }

@@ -1572,6 +1572,17 @@ impl Explorar {
                 self.linhas_do_registro(ui, &ctx, &lista);
             }
         });
+        // casca.53: o erro da etapa é um parágrafo do corpo, 8 px abaixo da lista, e rola com ele
+        // (sem rolagem automática: no quadro da régua fica abaixo da dobra).
+        if let Some(erro) = self.erro.clone() {
+            ui.add_space(8.);
+            let r = linha(ui, 16.);
+            // Recorte exato da área rolável: o egui o alarga 3 px sobre a borda do rodapé.
+            ui.scope(|ui| {
+                ui.set_clip_rect(ui.clip_rect().shrink2(vec2(0., 3.)));
+                texto_no(ui, r, &erro, fonte(11., false), ERRO);
+            });
+        }
         // Padding inferior do corpo da régua: o diálogo rola só ~53 px.
         ui.add_space(20.);
     }
@@ -2193,7 +2204,9 @@ impl Explorar {
                 ("Adicionar instância", true, Acao::Adicionar),
             ],
         };
-        if let Some(erro) = self.erro.clone() {
+        // Na lista do Registro o erro vai no corpo rolável (lista_registro).
+        let no_corpo = self.etapa == Etapa::Provedor && !self.local && !self.manual;
+        if let Some(erro) = self.erro.clone().filter(|_| !no_corpo) {
             let rect = Rect::from_min_size(
                 Pos2::new(d.left() + MARGEM, d.bottom() - 60.),
                 vec2(d.width() - 2. * MARGEM, 16.),
