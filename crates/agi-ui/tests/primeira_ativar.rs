@@ -1,6 +1,6 @@
 //! "Ativar" dos outros Agentes na primeira tela (paridade casca.32–36).
 //!
-//! Com o executável instalado, o Agente vira cartão "Não autenticado" com "Entrar"; sem ele,
+//! Com o executável instalado, o Agente vira cartão com o status consultado e "Entrar"; sem ele,
 //! o botão vira "Configurar". A escolha persiste em `agentes.json`.
 
 use std::os::unix::fs::PermissionsExt as _;
@@ -47,7 +47,7 @@ fn ativar_instalado_vira_cartao_e_ausente_vira_configurar() {
     h.get_by_label("Ativar: Pi").click();
     h.run();
     assert!(h.query_by_label("Ativar: Pi").is_none());
-    assert!(h.query_by_label("Não autenticado · pi").is_some());
+    assert!(h.query_by_label("Não autenticado · pi").is_none());
     assert!(h.query_by_label("Entrar: Pi").is_some());
     h.get_by_label("Ativar: Kiro").click();
     h.run();
@@ -59,7 +59,7 @@ fn ativar_instalado_vira_cartao_e_ausente_vira_configurar() {
     h.get_by_label("Ativar: Grok Build").click();
     h.run();
     assert!(h.query_by_label("Entrar: Grok Build").is_some());
-    assert!(h.query_by_label("Não autenticado").is_some());
+    assert!(h.query_by_label("Não autenticado").is_none());
 }
 
 #[test]
@@ -104,8 +104,5 @@ fn entrar_abre_configuracoes_de_provedores() {
         h.query_by_label("Entrar: Pi").is_none(),
         "a primeira tela não saiu"
     );
-    assert!(
-        h.query_by_label("Configurar modelos de novas threads")
-            .is_some()
-    );
+    assert!(h.query_by_label("Caminho do executável").is_some());
 }
