@@ -33,6 +33,8 @@ use instancia::{ACP, CODEX, Driver};
 const ERRO: Color32 = Color32::from_rgb(0xfb, 0x41, 0x4a);
 
 /// Endereço do Registro ACP (catálogo de Agentes).
+/// Respiro no topo de cada linha do Registro; a área da lista sobe o mesmo tanto (régua).
+const RESPIRO_REGISTRO: f32 = 3.5;
 const URL_REGISTRO: &str = "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json";
 /// Ids do Registro que já são Provedores nativos: não entram na lista.
 const NATIVOS_NO_REGISTRO: [&str; 8] = [
@@ -1250,12 +1252,23 @@ impl Explorar {
 
     fn corpo(&mut self, ui: &mut egui::Ui, pedido: &mut Option<Pedido>) {
         ui.spacing_mut().item_spacing = vec2(CARTAO_GAP, 8.);
-        // Barra fina (6 px), sempre visível e encostada à borda, com polegar cinza.
+        // Barra fina (6 px) encostada à borda, com polegar cinza; oculta em repouso e visível só
+        // com o ponteiro sobre a área ou rolando (régua: opacity-0 fora de hover, scroll-area.tsx:109).
         ui.spacing_mut().scroll = egui::style::ScrollStyle {
             bar_width: 6.,
+            floating_width: 6.,
+            floating_allocated_width: 0.,
             bar_inner_margin: 6.,
-            bar_outer_margin: 0.,
-            ..egui::style::ScrollStyle::solid()
+            // Flutuante, a barra encosta na borda: 2 px de folga a põem em x=1096 (régua).
+            bar_outer_margin: 2.,
+            foreground_color: false,
+            dormant_background_opacity: 0.,
+            active_background_opacity: 0.,
+            interact_background_opacity: 0.,
+            dormant_handle_opacity: 0.,
+            active_handle_opacity: 1.,
+            interact_handle_opacity: 1.,
+            ..egui::style::ScrollStyle::floating()
         };
         let visuais = ui.visuals_mut();
         // Sem trilho, como na régua.
@@ -1581,6 +1594,11 @@ impl Explorar {
                 interact_handle_opacity: 1.,
                 ..egui::style::ScrollStyle::floating()
             };
+            // Régua: a área da lista começa 3,5 px acima e as linhas têm 3,5 px de respiro no topo,
+            // então o recorte de baixo termina antes do logo da linha seguinte.
+            ui.add_space(-RESPIRO_REGISTRO);
+            // Recorte exato na borda da área (o egui o alarga 3 px por padrão).
+            ui.visuals_mut().clip_rect_margin = 0.;
             egui::ScrollArea::vertical()
                 .id_salt("explorar_registro")
                 .max_height(256.)
@@ -1595,7 +1613,7 @@ impl Explorar {
     }
 
     fn linha_agente(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, entrada: &Entrada) {
-        let r = linha(ui, 62.);
+        let r = linha(ui, 62.).translate(vec2(0., RESPIRO_REGISTRO));
         let selecionado = self.selecao == Selecao::Registro(entrada.id.clone());
         if selecionado {
             ui.painter().rect_filled(r, CornerRadius::same(8), BOTAO);

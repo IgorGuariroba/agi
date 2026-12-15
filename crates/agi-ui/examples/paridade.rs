@@ -337,7 +337,8 @@ fn assentar(harness: &mut Harness<'_, Captura>) {
     }
 }
 
-fn clicar(harness: &mut Harness<'_, Captura>, rotulo: &str) -> Result<(), Falha> {
+/// Clica no nó e devolve o centro dele: lá o ponteiro fica, como o mouse real da régua.
+fn clicar(harness: &mut Harness<'_, Captura>, rotulo: &str) -> Result<egui::Pos2, Falha> {
     let candidatos: Vec<_> = harness.query_all_by_label(rotulo).collect();
     let candidatos: Vec<&_> = candidatos.iter().collect();
     let botoes: Vec<_> = candidatos
@@ -360,9 +361,17 @@ fn clicar(harness: &mut Harness<'_, Captura>, rotulo: &str) -> Result<(), Falha>
             )));
         }
     };
+    let centro = alvo.accesskit_node().bounding_box().map(|r| {
+        // Coordenadas de tela cabem folgadas em f32.
+        #[allow(clippy::cast_possible_truncation)]
+        egui::pos2(
+            f64::midpoint(r.x0, r.x1) as f32,
+            f64::midpoint(r.y0, r.y1) as f32,
+        )
+    });
     alvo.click();
     assentar(harness);
-    Ok(())
+    centro.ok_or_else(|| Falha::Execucao(format!("{rotulo:?} sem caixa")))
 }
 
 /// Espera até um nó com `rotulo` aparecer (fluxo que instala em segundo plano), sem clicar.
@@ -389,13 +398,14 @@ fn digitar(harness: &mut Harness<'_, Captura>, texto: &str) {
 
 fn executar_roteiro(harness: &mut Harness<'_, Captura>, cliques: &[String]) -> Result<(), Falha> {
     assentar(harness);
+    let mut ponteiro = None;
     for passo in cliques {
         if let Some(nome) = passo.strip_prefix("espera=") {
             esperar(harness, nome)?;
         } else if let Some(texto) = passo.strip_prefix("digitar=") {
             digitar(harness, texto);
         } else {
-            clicar(harness, passo)?;
+            ponteiro = Some(clicar(harness, passo)?);
         }
     }
     if !cliques.is_empty() {
@@ -405,8 +415,12 @@ fn executar_roteiro(harness: &mut Harness<'_, Captura>, cliques: &[String]) -> R
             assentar(harness);
         }
     }
-    // O ponteiro sai da janela para o quadro não registrar hover no último clique.
-    harness.remove_cursor();
+    // Como na régua, o ponteiro fica sobre o último controle clicado (a barra de rolagem do
+    // diálogo aparece com ele sobre a área); sem clique, fora da janela.
+    match ponteiro {
+        Some(pos) => harness.event(egui::Event::PointerMoved(pos)),
+        None => harness.remove_cursor(),
+    }
     assentar(harness);
     Ok(())
 }
