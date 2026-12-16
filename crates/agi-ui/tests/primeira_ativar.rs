@@ -107,3 +107,52 @@ fn entrar_abre_configuracoes_de_provedores() {
     );
     assert!(h.query_by_label("Caminho do executável").is_some());
 }
+
+#[test]
+fn ativar_pelo_teclado_com_enter_e_espaco() {
+    let pasta = tempfile::tempdir().unwrap();
+    executaveis(pasta.path()).unwrap();
+    let mut h = harness(pasta.path());
+    h.run();
+    h.get_by_label("Adicionar mais Agentes").click();
+    h.run();
+    // Com o foco no botão, Enter ativa como o clique (casca.35).
+    h.get_by_label("Ativar: Grok Build").focus();
+    h.run();
+    assert!(h.get_by_label("Ativar: Grok Build").is_focused());
+    h.key_press(egui::Key::Enter);
+    h.run();
+    assert!(h.query_by_label("Ativar: Grok Build").is_none());
+    assert!(h.query_by_label("Não autenticado").is_some());
+    // Espaço ativa o botão focado; o Kiro, sem executável, vira "Configurar".
+    h.get_by_label("Ativar: Kiro").focus();
+    h.run();
+    h.key_press(egui::Key::Space);
+    h.run();
+    assert!(h.query_by_label("Ativar: Kiro").is_none());
+    assert!(h.query_by_label("Configurar: Kiro").is_some());
+}
+
+#[test]
+fn tab_segue_do_botao_clicado_e_do_anterior_quando_o_agente_sai_da_grade() {
+    let pasta = tempfile::tempdir().unwrap();
+    executaveis(pasta.path()).unwrap();
+    let mut h = harness(pasta.path());
+    h.run();
+    // O clique dá o foco a "Adicionar mais Agentes"; o Tab segue para o primeiro da grade.
+    h.get_by_label("Adicionar mais Agentes").click();
+    h.run();
+    h.key_press(egui::Key::Tab);
+    h.run();
+    assert!(h.get_by_label("Ativar: fx").is_focused());
+    // Grok Build sai da grade (vira cartão): o foco fica no anterior, sem anel, e o Tab
+    // seguinte cai no próximo da grade (Kiro), como na régua.
+    h.get_by_label("Ativar: Grok Build").focus();
+    h.run();
+    h.key_press(egui::Key::Enter);
+    h.run();
+    assert!(h.query_by_label("Ativar: Grok Build").is_none());
+    h.key_press(egui::Key::Tab);
+    h.run();
+    assert!(h.get_by_label("Ativar: Kiro").is_focused());
+}

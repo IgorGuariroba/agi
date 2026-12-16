@@ -144,6 +144,11 @@ def servidor(raiz):
         yield par.group(1)
 
 
+# Teclas do roteiro: código virtual, nome do código, tecla e texto que a tecla digita.
+TECLAS = {"Tab": (9, "Tab", "Tab", None), "Enter": (13, "Enter", "Enter", "\r"),
+          "Esc": (27, "Escape", "Escape", None), "Espaço": (32, "Space", " ", " ")}
+
+
 class Pagina:
     def __init__(self, ws):
         self.ws = ws
@@ -175,8 +180,8 @@ class Pagina:
                     f"b.innerText.trim() === {json.dumps(seletor[6:])})")
         return f"document.querySelectorAll({json.dumps(seletor)})"
 
-    def clicar(self, seletor):
-        ponto = aguardar(lambda: self.avaliar(f"""(() => {{
+    def _ponto(self, seletor):
+        return aguardar(lambda: self.avaliar(f"""(() => {{
             const alvos = {self.consulta(seletor)};
             if (alvos.length !== 1) return null;
             // Rola até o controle (a lista do Registro é longa): sem isso, o clique cai fora da
@@ -185,9 +190,28 @@ class Pagina:
             const r = alvos[0].getBoundingClientRect();
             return r.width && r.height && {{x:r.x+r.width/2, y:r.y+r.height/2}};
         }})()"""), f"controle único e visível: {seletor}")
+
+    def clicar(self, seletor):
+        ponto = self._ponto(seletor)
         for tipo in ["mousePressed", "mouseReleased"]:
             self.cdp("Input.dispatchMouseEvent", type=tipo, button="left", clickCount=1, **ponto)
         self.estabilizar()
+
+    def passar(self, seletor):
+        """`passar=<seletor>`: o ponteiro entra no controle e fica sobre ele (hover), sem clique."""
+        self.cdp("Input.dispatchMouseEvent", type="mouseMoved", button="none", **self._ponto(seletor))
+        self.estabilizar()
+
+    def tecla(self, nome, vezes=1):
+        """`tab=<n>` e `tecla=<Enter|Esc|Espaço>`: teclas enviadas à página com foco."""
+        codigo, code, key, texto = TECLAS[nome]
+        for _ in range(vezes):
+            parametros = dict(key=key, code=code, windowsVirtualKeyCode=codigo,
+                              nativeVirtualKeyCode=codigo)
+            self.cdp("Input.dispatchKeyEvent", type="keyDown",
+                     **parametros, **({"text": texto} if texto else {}))
+            self.cdp("Input.dispatchKeyEvent", type="keyUp", **parametros)
+            self.estabilizar()
 
     def digitar(self, texto):
         """`digitar=<texto>`: substitui o conteúdo do campo que tem o foco (o clique anterior o
@@ -219,6 +243,8 @@ class Pagina:
 def navegador(raiz):
     perfil = raiz / "chrome"
     porta = perfil / "DevToolsActivePort"
+    # Reabrir a régua (`reiniciar`) reaproveita o perfil: o arquivo da abertura anterior sairia.
+    porta.unlink(missing_ok=True)
     binario = max(CHROME.glob("*/chrome-headless-shell"), default=None)
     if not binario:
         raise FileNotFoundError(f"chrome-headless-shell ausente em {CHROME}")
@@ -260,42 +286,69 @@ def aquietar(pagina, quieto=1.5, limite=15):
     pagina.estabilizar()
 
 
+def abrir_ui(pagina, url, largura, altura, tema):
+    pagina.cdp("Emulation.setDeviceMetricsOverride", width=largura, height=altura,
+               deviceScaleFactor=1, mobile=False)
+    esquema = {"claro": "light", "escuro": "dark"}[tema]
+    pagina.cdp("Emulation.setEmulatedMedia",
+               features=[dict(name="prefers-color-scheme", value=esquema)])
+    # Nenhuma aba externa abre: window.open devolve null, como um pop-up bloqueado
+    # (casca.17). O AGI faz o mesmo com o `xdg-open` falso do exemplo `paridade`.
+    pagina.cdp("Page.addScriptToEvaluateOnNewDocument",
+               source="window.open = () => null;")
+    pagina.cdp("Page.navigate", url=url)
+    aguardar(lambda: pagina.avaliar("""location.protocol === 'http:' &&
+        location.pathname !== '/pair' && document.querySelectorAll('button').length > 2"""),
+        "pareamento local e carregamento da UI")
+    pagina.estabilizar()
+    pagina.avaliar("window.open = () => null")
+
+
+def passo_web(pagina, seletor):
+    """Um passo do roteiro: clique, `espera=`, `digitar=`, `passar=`, `tab=`, `tecla=`."""
+    if seletor.startswith("espera="):
+        pagina.esperar(seletor[len("espera="):])
+    elif seletor.startswith("digitar="):
+        pagina.digitar(seletor[len("digitar="):])
+    elif seletor.startswith("passar="):
+        pagina.passar(seletor[len("passar="):])
+    elif seletor.startswith("tab="):
+        pagina.tecla("Tab", int(seletor[len("tab="):]))
+    elif seletor.startswith("tecla="):
+        pagina.tecla(seletor[len("tecla="):])
+    else:
+        pagina.clicar(seletor)
+    # Cada passo pode carregar o seguinte em etapas: aquietar espera o texto parar de mudar.
+    aquietar(pagina)
+
+
 def capturar_web(destino, largura, altura, tema, cliques):
+    """Roda o roteiro na régua. `reiniciar` fecha o servidor e o navegador e os abre de novo
+    sobre a mesma home (o estado guardado pelo servidor continua); só a última abertura captura."""
+    segmentos = [[]]
+    for passo in cliques:
+        if passo == "reiniciar":
+            segmentos.append([])
+        else:
+            segmentos[-1].append(passo)
     with tempfile.TemporaryDirectory(dir=BASE, prefix="web-") as tmp:
         raiz = Path(tmp)
         (raiz / "projeto").mkdir()
-        with servidor(raiz) as url, navegador(raiz) as pagina:
-            pagina.cdp("Emulation.setDeviceMetricsOverride", width=largura, height=altura,
-                       deviceScaleFactor=1, mobile=False)
-            esquema = {"claro": "light", "escuro": "dark"}[tema]
-            pagina.cdp("Emulation.setEmulatedMedia",
-                       features=[dict(name="prefers-color-scheme", value=esquema)])
-            # Nenhuma aba externa abre: window.open devolve null, como um pop-up bloqueado
-            # (casca.17). O AGI faz o mesmo com o `xdg-open` falso do exemplo `paridade`.
-            pagina.cdp("Page.addScriptToEvaluateOnNewDocument",
-                       source="window.open = () => null;")
-            pagina.cdp("Page.navigate", url=url)
-            aguardar(lambda: pagina.avaliar("""location.protocol === 'http:' &&
-                location.pathname !== '/pair' && document.querySelectorAll('button').length > 2"""),
-                "pareamento local e carregamento da UI")
-            pagina.estabilizar()
-            pagina.avaliar("window.open = () => null")
-            for seletor in cliques:
-                if seletor.startswith("espera="):
-                    pagina.esperar(seletor[len("espera="):])
-                elif seletor.startswith("digitar="):
-                    pagina.digitar(seletor[len("digitar="):])
-                else:
-                    pagina.clicar(seletor)
-                # Cada clique pode carregar o passo seguinte em etapas: o próximo espera.
-                aquietar(pagina)
-            if pagina.avaliar("[innerWidth,innerHeight,devicePixelRatio]") != [largura, altura, 1]:
-                raise RuntimeError("escala ou tamanho inesperado")
-            salvar(destino / "dom.json", pagina.avaliar(DOM))
-            arvore = pagina.cdp("Accessibility.getFullAXTree")["nodes"]
-            salvar(destino / "aria.json", arvore)
-            png = pagina.cdp("Page.captureScreenshot", format="png")
-            (destino / "regua.png").write_bytes(base64.b64decode(png["data"]))
+        for indice, passos in enumerate(segmentos):
+            ultimo = indice == len(segmentos) - 1
+            with servidor(raiz) as url, navegador(raiz) as pagina:
+                abrir_ui(pagina, url, largura, altura, tema)
+                for seletor in passos:
+                    passo_web(pagina, seletor)
+                if not ultimo:
+                    continue
+                if pagina.avaliar("[innerWidth,innerHeight,devicePixelRatio]") != [largura, altura, 1]:
+                    raise RuntimeError("escala ou tamanho inesperado")
+                salvar(destino / "dom.json", pagina.avaliar(DOM))
+                arvore = pagina.cdp("Accessibility.getFullAXTree")["nodes"]
+                salvar(destino / "aria.json", arvore)
+                png = pagina.cdp("Page.captureScreenshot", format="png")
+                (destino / "regua.png").write_bytes(base64.b64decode(png["data"]))
 
 
 def compor(destino, tamanho, pontos):
@@ -497,7 +550,7 @@ def medir(destino, medida, roteiro):
         if not no:
             erros.append(f"especificação: {nome!r} ausente na régua")
             continue
-        outro = unico(agi, controle["agi"], "AGI")
+        outro = unico(agi, controle["agi"], "AGI", controle.get("indice_agi"))
         for erro in comparar_no(no, outro, controle.get("texto", []),
                                 controle.get("ancora", "esquerda"),
                                 controle["regua"] != controle["agi"],

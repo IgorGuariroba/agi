@@ -337,41 +337,86 @@ fn assentar(harness: &mut Harness<'_, Captura>) {
     }
 }
 
-/// Clica no nó e devolve o centro dele: lá o ponteiro fica, como o mouse real da régua.
-fn clicar(harness: &mut Harness<'_, Captura>, rotulo: &str) -> Result<egui::Pos2, Falha> {
-    let candidatos: Vec<_> = harness.query_all_by_label(rotulo).collect();
-    let candidatos: Vec<&_> = candidatos.iter().collect();
-    let botoes: Vec<_> = candidatos
-        .iter()
-        .copied()
-        .filter(|n| n.accesskit_node().role() == egui::accesskit::Role::Button)
-        .collect();
-    let alvo = match (candidatos.as_slice(), botoes.as_slice()) {
-        ([unico], _) | (_, [unico]) => unico,
-        ([], _) => {
-            return Err(Falha::Execucao(format!(
-                "nenhum nó com o rótulo {rotulo:?}"
-            )));
+/// Acha o nó com `rotulo` (o único do rótulo ou, com rótulos repetidos, o único botão) e
+/// devolve o centro dele em px lógicos. Com `clique`, clica nele: o ponteiro fica no centro,
+/// como o mouse real da régua.
+fn centro_do_rotulo(
+    harness: &mut Harness<'_, Captura>,
+    rotulo: &str,
+    clique: bool,
+) -> Result<egui::Pos2, Falha> {
+    let centro = {
+        let todos: Vec<_> = harness.query_all_by_label(rotulo).collect();
+        let botoes: Vec<usize> = todos
+            .iter()
+            .enumerate()
+            .filter(|(_, n)| n.accesskit_node().role() == egui::accesskit::Role::Button)
+            .map(|(i, _)| i)
+            .collect();
+        let posicao = match (todos.len(), botoes.as_slice()) {
+            (0, _) => {
+                return Err(Falha::Execucao(format!(
+                    "nenhum nó com o rótulo {rotulo:?}"
+                )));
+            }
+            (1, _) => 0,
+            (_, [unico]) => *unico,
+            (total, _) => {
+                return Err(Falha::Execucao(format!(
+                    "rótulo {rotulo:?} ambíguo: {total} nós, {} botões",
+                    botoes.len()
+                )));
+            }
+        };
+        let alvo = &todos[posicao];
+        let centro = alvo
+            .accesskit_node()
+            .bounding_box()
+            .map(|r| {
+                // Coordenadas de tela cabem folgadas em f32.
+                #[allow(clippy::cast_possible_truncation)]
+                egui::pos2(
+                    f64::midpoint(r.x0, r.x1) as f32,
+                    f64::midpoint(r.y0, r.y1) as f32,
+                )
+            })
+            .ok_or_else(|| Falha::Execucao(format!("{rotulo:?} sem caixa")))?;
+        if clique {
+            alvo.click();
         }
-        (todos, _) => {
-            return Err(Falha::Execucao(format!(
-                "rótulo {rotulo:?} ambíguo: {} nós, {} botões",
-                todos.len(),
-                botoes.len()
-            )));
-        }
+        centro
     };
-    let centro = alvo.accesskit_node().bounding_box().map(|r| {
-        // Coordenadas de tela cabem folgadas em f32.
-        #[allow(clippy::cast_possible_truncation)]
-        egui::pos2(
-            f64::midpoint(r.x0, r.x1) as f32,
-            f64::midpoint(r.y0, r.y1) as f32,
-        )
-    });
-    alvo.click();
     assentar(harness);
-    centro.ok_or_else(|| Falha::Execucao(format!("{rotulo:?} sem caixa")))
+    Ok(centro)
+}
+
+/// Clica no nó e devolve o centro dele.
+fn clicar(harness: &mut Harness<'_, Captura>, rotulo: &str) -> Result<egui::Pos2, Falha> {
+    centro_do_rotulo(harness, rotulo, true)
+}
+
+/// `passar=<rótulo>`: o ponteiro entra no controle e fica sobre ele (hover), sem clique.
+fn passar(harness: &mut Harness<'_, Captura>, rotulo: &str) -> Result<egui::Pos2, Falha> {
+    let centro = centro_do_rotulo(harness, rotulo, false)?;
+    harness.event(egui::Event::PointerMoved(centro));
+    assentar(harness);
+    Ok(centro)
+}
+
+/// `tab=<n>` e `tecla=<Enter|Esc|Espaço>`: teclas para o widget com foco, como na régua.
+fn tecla(harness: &mut Harness<'_, Captura>, nome: &str, vezes: usize) -> Result<(), Falha> {
+    let tecla = match nome {
+        "Tab" => egui::Key::Tab,
+        "Enter" => egui::Key::Enter,
+        "Esc" => egui::Key::Escape,
+        "Espaço" => egui::Key::Space,
+        _ => return Err(Falha::Execucao(format!("tecla desconhecida: {nome:?}"))),
+    };
+    for _ in 0..vezes {
+        harness.key_press(tecla);
+        assentar(harness);
+    }
+    Ok(())
 }
 
 /// Espera até um nó com `rotulo` aparecer (fluxo que instala em segundo plano), sem clicar.
@@ -404,6 +449,15 @@ fn executar_roteiro(harness: &mut Harness<'_, Captura>, cliques: &[String]) -> R
             esperar(harness, nome)?;
         } else if let Some(texto) = passo.strip_prefix("digitar=") {
             digitar(harness, texto);
+        } else if let Some(rotulo) = passo.strip_prefix("passar=") {
+            ponteiro = Some(passar(harness, rotulo)?);
+        } else if let Some(vezes) = passo.strip_prefix("tab=") {
+            let vezes = vezes
+                .parse()
+                .map_err(|_| Falha::Execucao(format!("tab= inválido: {vezes:?}")))?;
+            tecla(harness, "Tab", vezes)?;
+        } else if let Some(nome) = passo.strip_prefix("tecla=") {
+            tecla(harness, nome, 1)?;
         } else {
             ponteiro = Some(clicar(harness, passo)?);
         }
@@ -481,15 +535,27 @@ fn capturar(pedido: &Pedido) -> Result<(), Falha> {
             pedido.diretorio.display()
         )));
     }
-    let agentes = pasta_dos_agentes()?;
+    // `reiniciar` fecha a UI e abre outra sobre a mesma pasta: o estado ativado persiste.
+    let mut segmentos: Vec<&[String]> = pedido.cliques.split(|c| c == "reiniciar").collect();
+    let ultimo = segmentos.pop().unwrap_or(&[]);
+    for segmento in segmentos {
+        let mut antiga = montar(
+            pedido.largura,
+            pedido.altura,
+            pasta_dos_agentes()?,
+            pedido.registro,
+            construtor_wgpu()?,
+        );
+        executar_roteiro(&mut antiga, segmento)?;
+    }
     let mut harness = montar(
         pedido.largura,
         pedido.altura,
-        agentes,
+        pasta_dos_agentes()?,
         pedido.registro,
         construtor_wgpu()?,
     );
-    executar_roteiro(&mut harness, &pedido.cliques)?;
+    executar_roteiro(&mut harness, ultimo)?;
     let desenhado = tema_desenhado(&harness);
     if desenhado != pedido.tema {
         return Err(Falha::Execucao(format!(
