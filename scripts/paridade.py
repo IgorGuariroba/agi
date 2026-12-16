@@ -273,6 +273,18 @@ DOM = """Array.from(document.querySelectorAll('body *')).flatMap(e => {
 })"""
 
 
+# Elemento com o foco e se o anel aparece (`:focus-visible` com contorno ou sombra pintados).
+FOCO = """(() => {
+    const e = document.activeElement;
+    if (!e || e === document.body || e === document.documentElement) return null;
+    const s = getComputedStyle(e);
+    const pintado = (s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) > 0) ||
+        /rgb|oklab|oklch|#/.test(s.boxShadow.replace(/rgba\\([^)]*,\\s*0\\)|oklab\\([^)]*\\/ 0\\)/g, ''));
+    return {nome: e.ariaLabel || e.title || e.innerText?.slice(0,200), papel: e.role || e.localName,
+            anel: e.matches(':focus-visible') && pintado};
+})()"""
+
+
 def aquietar(pagina, quieto=1.5, limite=15):
     """Espera o texto da página ficar igual por `quieto` segundos (fluxos que carregam em etapas)."""
     anterior, desde, fim = None, time.monotonic(), time.monotonic() + limite
@@ -345,6 +357,7 @@ def capturar_web(destino, largura, altura, tema, cliques):
                 if pagina.avaliar("[innerWidth,innerHeight,devicePixelRatio]") != [largura, altura, 1]:
                     raise RuntimeError("escala ou tamanho inesperado")
                 salvar(destino / "dom.json", pagina.avaliar(DOM))
+                salvar(destino / "foco-regua.json", pagina.avaliar(FOCO))
                 arvore = pagina.cdp("Accessibility.getFullAXTree")["nodes"]
                 salvar(destino / "aria.json", arvore)
                 png = pagina.cdp("Page.captureScreenshot", format="png")
@@ -448,6 +461,204 @@ def marcar_pixels(destino, regioes):
         par.save(destino / "pixels.png")
 
 
+# Espaço entre controles vizinhos: só pares a até VIZINHANCA px na régua; tolerância ±2 px.
+VIZINHANCA = 24
+
+
+def _mesma_linha(a, b):
+    return abs((a["y"] + a["altura"] / 2) - (b["y"] + b["altura"] / 2)) <= 4
+
+
+def _vao_horizontal(a, b):
+    return b["x"] - (a["x"] + a["largura"])
+
+
+def _vao_vertical(a, b):
+    return b["y"] - (a["y"] + a["altura"])
+
+
+def _sobrepoe_x(a, b):
+    return min(a["x"] + a["largura"], b["x"] + b["largura"]) - max(a["x"], b["x"]) > 0
+
+
+def vaos_medidos(pares):
+    """Vãos entre controles medidos vizinhos. `pares`: (controle, nó da régua, nó do AGI).
+    Na vertical, um controle de cima com altura de texto traduzido ou um de baixo que reflui
+    em y ficam para o juiz."""
+    erros = []
+    for i, (c1, r1, a1) in enumerate(pares):
+        for c2, r2, a2 in pares[i + 1:]:
+            for (ca, ra, aa), (cb, rb, ab) in [((c1, r1, a1), (c2, r2, a2)),
+                                               ((c2, r2, a2), (c1, r1, a1))]:
+                if _mesma_linha(ra, rb) and _mesma_linha(aa, ab):
+                    vao = _vao_horizontal(ra, rb)
+                    if 0 <= vao <= VIZINHANCA and abs(_vao_horizontal(aa, ab) - vao) > 2:
+                        erros.append(f"vão horizontal {ca['regua']!r} → {cb['regua']!r}: "
+                                     f"{vao:g} ≠ {_vao_horizontal(aa, ab):g}")
+                elif _sobrepoe_x(ra, rb) and _sobrepoe_x(aa, ab):
+                    vao = _vao_vertical(ra, rb)
+                    traduzido = ca["regua"] != ca["agi"]
+                    if 0 <= vao <= VIZINHANCA and "y" not in cb.get("reflui", ()) \
+                            and not (traduzido and "altura" in ca.get("texto", ())) \
+                            and abs(_vao_vertical(aa, ab) - vao) > 2:
+                        erros.append(f"vão vertical {ca['regua']!r} → {cb['regua']!r}: "
+                                     f"{vao:g} ≠ {_vao_vertical(aa, ab):g}")
+    return erros
+
+
+def _fileiras(botoes):
+    """Fileiras de botões lado a lado (mesma linha, mesma altura, vão até VIZINHANCA px)."""
+    fileiras = []
+    for no in sorted(botoes, key=lambda n: (round(n["y"]), n["x"])):
+        for fileira in fileiras:
+            ultimo = fileira[-1]
+            if _mesma_linha(ultimo, no) and abs(ultimo["altura"] - no["altura"]) <= 2 \
+                    and 0 <= _vao_horizontal(ultimo, no) <= VIZINHANCA:
+                fileira.append(no)
+                break
+        else:
+            fileiras.append([no])
+    return [f for f in fileiras if len(f) > 1]
+
+
+def vaos_de_botoes(dom, agi, medidos=()):
+    """Vãos entre botões vizinhos na mesma fileira, medidos ou não (`API key` | `Use a
+    terminal`). A fileira do AGI precisa ter o mesmo número de botões e começar no mesmo x
+    (±2) e na mesma altura (±2) que a da régua; sem par, nada se compara."""
+    erros = []
+    regua = _fileiras([n for n in dom if papel(n["papel"]) == "button"])
+    outra = _fileiras([n for n in agi if n["papel"] == "Button"])
+    for fileira in regua:
+        par = next((f for f in outra if len(f) == len(fileira)
+                    and abs(f[0]["x"] - fileira[0]["x"]) <= 2
+                    and abs(f[0]["y"] - fileira[0]["y"]) <= 2), None)
+        if not par:
+            continue
+        for (r1, r2), (a1, a2) in zip(zip(fileira, fileira[1:]), zip(par, par[1:])):
+            if r1["nome"] in medidos and r2["nome"] in medidos:
+                continue  # já conferido em `vaos_medidos`
+            vao, vao_agi = _vao_horizontal(r1, r2), _vao_horizontal(a1, a2)
+            if abs(vao - vao_agi) > 2:
+                erros.append(f"vão entre botões {r1['nome']!r} → {r2['nome']!r}: {vao:g} ≠ "
+                             f"{vao_agi:g} ({a1['nome']!r} → {a2['nome']!r})")
+    return erros
+
+
+# Pares de todo o inventário, para rótulos que o item não mapeia (`main` preenche).
+MAPA_GLOBAL = {}
+
+
+def mapa_de_rotulos(item, base=None):
+    """Rótulo da régua → rótulo do AGI, dos controles, cliques e `foco` do item; o que faltar
+    vem de `base` (o inventário inteiro)."""
+    mapa = {}
+    roteiro = item["roteiro"]
+    for medida in [roteiro, *item["medidas"]]:
+        for par in [*medida.get("controles", []), *medida.get("foco", [])]:
+            mapa.setdefault(par["regua"], par["agi"])
+    for clique in roteiro.get("cliques", []):
+        regua, agi = clique["regua"], clique["agi"]
+        for prefixo in ("passar=", "espera="):
+            regua = regua.removeprefix(prefixo)
+            agi = agi.removeprefix(prefixo)
+        rotulo = re.fullmatch(r"texto=(.+)", regua) or re.search(r"aria-label=\"([^\"]+)\"", regua)
+        if rotulo and "=" not in agi:
+            mapa.setdefault(rotulo.group(1), agi)
+    for regua, agi in (base or {}).items():
+        mapa.setdefault(regua, agi)
+    return mapa
+
+
+def comparar_foco(regua, agi, mapa):
+    """Mesmo elemento focado (pelo mapa de rótulos ou pelo mesmo texto) e mesmo anel.
+    Devolve (divergências, avisos). Sem anel nos dois lados o foco não se vê: a diferença de
+    elemento vira aviso (o Tab seguinte, se o roteiro o mede, a pega)."""
+    if agi and agi["papel"] == "Window":
+        agi = None  # a janela com o foco é o `body` da régua: nenhum controle focado
+    visivel = bool(regua and regua["anel"] or agi and agi["anel"])
+    if not regua and not agi:
+        return [], []
+    if not regua or not agi:
+        lado = f"régua {regua['nome']!r}" if regua else f"AGI {agi['nome']!r}"
+        texto = f"foco: só no lado {lado}" + ("" if visivel else ", sem anel")
+        return ([texto], []) if visivel else ([], [texto])
+    esperado = mapa.get(regua["nome"], regua["nome"])
+    erros = []
+    if agi["nome"] != esperado:
+        dica = "" if regua["nome"] in mapa else " (sem par no mapa: acrescente-o em `foco`)"
+        texto = f"foco: régua {regua['nome']!r} ≠ AGI {agi['nome']!r}{dica}"
+        return ([texto], []) if visivel else ([], [texto + ", sem anel"])
+    elif papel(regua["papel"]) not in ("textbox", "input", "textarea") and regua["anel"] != agi["anel"]:
+        erros.append(f"anel de foco em {regua['nome']!r}: régua "
+                     f"{'com' if regua['anel'] else 'sem'} anel, AGI {'com' if agi['anel'] else 'sem'}")
+    return erros, []
+
+
+def termos_mantidos():
+    """Palavras mantidas em inglês: os termos em negrito do GLOSSARY.md e a lista da seção
+    "Termos mantidos em inglês"."""
+    texto = (Path(__file__).resolve().parents[1] / "GLOSSARY.md").read_text()
+    termos = re.findall(r"^\*\*([^*]+)\*\*:", texto, re.M)
+    secao = re.search(r"^## Termos mantidos em inglês\n(.*?)(?=^## |\Z)", texto, re.M | re.S)
+    if secao:
+        termos += re.findall(r"^- ([^:—\n]+?)\s*(?:[:—].*)?$", secao.group(1), re.M)
+    return {p.lower() for termo in termos for p in re.findall(r"[A-Za-z][\w'’.-]*", termo)}
+
+
+def textos_em_ingles(dom, agi, manter=()):
+    """Textos do AGI iguais a um texto da régua com alguma palavra fora dos termos mantidos."""
+    regua = {str(n["nome"]).strip() for n in dom if n.get("nome")}
+    mantidos = termos_mantidos() | {p.lower() for t in manter for p in re.findall(r"[A-Za-z][\w'’.-]*", t)}
+    vistos, erros = set(), []
+    for no in agi:
+        nome = no["nome"].strip()
+        if not nome or nome in vistos or nome not in regua or "\n" in nome or no["papel"] == "TextInput":
+            continue
+        vistos.add(nome)
+        palavras = [p for p in re.findall(r"[A-Za-z][A-Za-z'’]*", nome) if len(p) > 1]
+        if [p for p in palavras if p.lower() not in mantidos and not re.search(r"[A-Z].*[A-Z]|\d", p[1:])]:
+            erros.append(f"texto em inglês no AGI: {nome!r} (traduza ou registre em GLOSSARY.md, "
+                         "seção \"Termos mantidos em inglês\", ou em `manter_ingles`)")
+    return erros
+
+
+def tinta(imagem, no):
+    """Caixa (x0, y0, x1, y1) dos pixels que diferem do fundo da caixa do nó, ou None."""
+    a = np.asarray(imagem, dtype=np.int16)
+    x0, y0 = max(int(round(no["x"])), 0), max(int(round(no["y"])), 0)
+    x1, y1 = min(int(round(no["x"] + no["largura"])), a.shape[1]), \
+        min(int(round(no["y"] + no["altura"])), a.shape[0])
+    if x1 - x0 < 4 or y1 - y0 < 4:
+        return None
+    recorte = a[y0:y1, x0:x1]
+    borda = np.concatenate([recorte[0], recorte[-1], recorte[:, 0], recorte[:, -1]])
+    cores, contagem = np.unique(borda, axis=0, return_counts=True)
+    fundo = cores[contagem.argmax()]
+    marca = np.abs(recorte - fundo).max(axis=2) > LIMIAR_CANAL
+    linhas, colunas = np.nonzero(marca.any(axis=1))[0], np.nonzero(marca.any(axis=0))[0]
+    if not len(linhas):
+        return None
+    return colunas[0], linhas[0], x1 - x0 - 1 - colunas[-1], y1 - y0 - 1 - linhas[-1]
+
+
+def texto_na_caixa(regua_png, agi_png, controle, r, a):
+    """Rótulos e títulos medidos: o texto desenhado começa na mesma margem da caixa (topo e
+    lado da âncora, ±3 px) que na régua. Pega rótulo centralizado sobre outro controle."""
+    if papel(r["papel"]) not in ("label", "heading") or r["altura"] > 80:
+        return []
+    tr, ta = tinta(regua_png, r), tinta(agi_png, a)
+    if not tr or not ta:
+        return []
+    erros = []
+    lado = 2 if controle.get("ancora") == "direita" else 0
+    nome = "direita" if lado else "esquerda"
+    if abs(tr[lado] - ta[lado]) > 3:
+        erros.append(f"texto desenhado: margem {nome} {tr[lado]} ≠ {ta[lado]}")
+    if abs(tr[1] - ta[1]) > 3:
+        erros.append(f"texto desenhado: margem superior {tr[1]} ≠ {ta[1]}")
+    return erros
+
+
 def perfil_isolado(argumentos, raiz):
     # Electron pode reescrever argv como um único título separado por espaços.
     perfil = f"--user-data-dir={raiz}/perfil".encode()
@@ -514,7 +725,7 @@ def etapa(medida, roteiro):
     return nome, cliques, medida.get("controles", roteiro.get("controles", []))
 
 
-def medir(destino, medida, roteiro):
+def medir(destino, medida, roteiro, mapa=None):
     largura, tema = medida["largura"], medida["tema"]
     altura = 844 if largura == 390 else 900
     if tema not in ("claro", "escuro"):
@@ -544,18 +755,34 @@ def medir(destino, medida, roteiro):
     for pixels, x0, y0, x1, y1 in regioes:
         if pixels >= REGIAO_RELEVANTE:
             print(f"  aviso pixels: ({x0},{y0})-({x1},{y1}) {pixels} px", flush=True)
-    for controle in controles:
-        nome = controle["regua"]
-        no = unico(dom, nome, "régua", controle.get("indice"))
-        if not no:
-            erros.append(f"especificação: {nome!r} ausente na régua")
-            continue
-        outro = unico(agi, controle["agi"], "AGI", controle.get("indice_agi"))
-        for erro in comparar_no(no, outro, controle.get("texto", []),
-                                controle.get("ancora", "esquerda"),
-                                controle["regua"] != controle["agi"],
-                                controle.get("reflui", ())):
-            erros.append(f"{nome}: {erro}")
+    pares = []
+    with Image.open(destino / "regua.png") as regua_png, Image.open(destino / "agi.png") as agi_png:
+        regua_png, agi_png = regua_png.convert("RGB"), agi_png.convert("RGB")
+        for controle in controles:
+            nome = controle["regua"]
+            no = unico(dom, nome, "régua", controle.get("indice"))
+            if not no:
+                erros.append(f"especificação: {nome!r} ausente na régua")
+                continue
+            outro = unico(agi, controle["agi"], "AGI", controle.get("indice_agi"))
+            for erro in comparar_no(no, outro, controle.get("texto", []),
+                                    controle.get("ancora", "esquerda"),
+                                    controle["regua"] != controle["agi"],
+                                    controle.get("reflui", ())):
+                erros.append(f"{nome}: {erro}")
+            if outro:
+                pares.append((controle, no, outro))
+                erros += [f"{nome}: {e}" for e in texto_na_caixa(regua_png, agi_png, controle, no, outro)]
+    erros += vaos_medidos(pares)
+    erros += vaos_de_botoes(dom, agi, {c["regua"] for c, _, _ in pares})
+    # `foco-regua.json` vem da régua; `foco.json`, do exemplo `paridade`.
+    divergencias, avisos = comparar_foco(json.loads((destino / "foco-regua.json").read_text()),
+                                         json.loads((destino / "foco.json").read_text()), mapa or {})
+    erros += divergencias
+    for aviso in avisos:
+        print(f"  aviso {aviso}", flush=True)
+    erros += textos_em_ingles(dom, agi, [*roteiro.get("manter_ingles", []),
+                                         *medida.get("manter_ingles", [])])
     return erros
 
 
@@ -634,7 +861,7 @@ def comparar(chave, item):
         if not re.fullmatch(r"[\w -]+", nome) or nome in falhas:
             raise ValueError(f"condição inválida ou duplicada: {nome}")
         destino = Path(tempfile.mkdtemp(prefix=nome + "-", dir=pasta))
-        erros = medir(destino, medida, roteiro)
+        erros = medir(destino, medida, roteiro, mapa_de_rotulos(item, MAPA_GLOBAL))
         salvar(destino / "divergencias.json", erros)
         PIXELS.setdefault(chave, []).extend(
             r for r in json.loads((destino / "pixels.json").read_text())
@@ -663,6 +890,9 @@ def main():
                     medidas=[dict(largura=1280, tema="escuro", amostras=[[10, 10]])])
         return comparar("ensaio", item)
     itens = inventario()
+    for outro in itens.values():
+        for regua, agi in mapa_de_rotulos(outro).items():
+            MAPA_GLOBAL.setdefault(regua, agi)
     chaves = expandir(args.id, itens)
     if len(chaves) == 1:
         return comparar(chaves[0], itens[chaves[0]])

@@ -3470,6 +3470,18 @@
         {
           "regua": "texto=Set up all",
           "agi": "Configurar todos"
+        },
+        {
+          "regua": "button[aria-label=\"Cancel setup: Claude\"]",
+          "agi": "Cancelar configuração: Claude"
+        },
+        {
+          "regua": "tecla=Esc",
+          "agi": "tecla=Esc"
+        },
+        {
+          "regua": "tab=1",
+          "agi": "tab=1"
         }
       ]
     },
@@ -3660,6 +3672,35 @@
             ]
           }
         ],
+        "ignorar_pixels": [
+          [
+            356,
+            844,
+            456,
+            24
+          ]
+        ]
+      },
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "cliques": 4,
+        "controles": [
+          {
+            "regua": "Set up all",
+            "agi": "Configurar todos",
+            "texto": [
+              "largura"
+            ],
+            "ancora": "direita"
+          }
+        ],
+        "valores": {
+          "foco": {
+            "nome": "Open auth.openai.com",
+            "anel": true
+          }
+        },
         "ignorar_pixels": [
           [
             356,

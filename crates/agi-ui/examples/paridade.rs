@@ -12,7 +12,9 @@
 //!
 //! - `agi.png`: o quadro final renderizado com wgpu;
 //! - `agi.json`: os nós AccessKit visíveis, cada um como
-//!   `{"nome", "papel", "x", "y", "largura", "altura"}` em px lógicos.
+//!   `{"nome", "papel", "x", "y", "largura", "altura"}` em px lógicos;
+//! - `foco.json`: o nó com o foco do teclado, `{"nome", "papel", "anel"}` (`anel`: a UI pintou
+//!   o anel de foco no último quadro, como `:focus-visible` na régua), ou `null` sem foco.
 //!
 //! O processo se reexecuta com `HOME`, `XDG_*` e `CODEX_HOME` numa pasta
 //! temporária vazia, para não ler dados nem o tema do usuário.
@@ -511,6 +513,38 @@ fn nos(harness: &Harness<'_, Captura>) -> Vec<No> {
         .collect()
 }
 
+/// Nó com o foco do teclado e se a UI pintou o anel dele, no formato de `foco.json`.
+#[derive(Debug, Serialize)]
+struct Foco {
+    nome: String,
+    papel: String,
+    anel: bool,
+}
+
+/// Lê o foco após um quadro novo: o anel é o que `anel_de_foco` registrou nesse quadro.
+#[expect(
+    clippy::redundant_closure_for_method_calls,
+    reason = "o tipo do nó vem de accesskit_consumer, que não é dependência direta"
+)]
+fn foco(harness: &mut Harness<'_, Captura>) -> Option<Foco> {
+    let _ = agi_ui::tela::anel_de_foco(&harness.ctx);
+    harness.step();
+    let anel = agi_ui::tela::anel_de_foco(&harness.ctx).is_some();
+    let raiz = harness.root();
+    std::iter::once(raiz.accesskit_node())
+        .chain(raiz.children_recursive().map(|n| n.accesskit_node()))
+        .find(|n| n.is_focused())
+        .map(|n| Foco {
+            nome: n
+                .label()
+                .filter(|l| !l.is_empty())
+                .or_else(|| n.value())
+                .unwrap_or_default(),
+            papel: format!("{:?}", n.role()),
+            anel,
+        })
+}
+
 fn gravar_json(diretorio: &Path, nos: &[No]) -> Result<(), Falha> {
     let texto = serde_json::to_string_pretty(nos)
         .map_err(|e| Falha::Execucao(format!("falha ao serializar os nós: {e}")))?;
@@ -556,6 +590,7 @@ fn capturar(pedido: &Pedido) -> Result<(), Falha> {
         construtor_wgpu()?,
     );
     executar_roteiro(&mut harness, ultimo)?;
+    let foco = foco(&mut harness);
     let desenhado = tema_desenhado(&harness);
     if desenhado != pedido.tema {
         return Err(Falha::Execucao(format!(
@@ -571,7 +606,12 @@ fn capturar(pedido: &Pedido) -> Result<(), Falha> {
     imagem
         .save(&caminho)
         .map_err(|e| Falha::Execucao(format!("{}: {e}", caminho.display())))?;
-    gravar_json(&pedido.diretorio, &nos(&harness))
+    gravar_json(&pedido.diretorio, &nos(&harness))?;
+    let texto = serde_json::to_string_pretty(&foco)
+        .map_err(|e| Falha::Execucao(format!("falha ao serializar o foco: {e}")))?;
+    let caminho = pedido.diretorio.join("foco.json");
+    std::fs::write(&caminho, texto + "\n")
+        .map_err(|e| Falha::Execucao(format!("{}: {e}", caminho.display())))
 }
 
 fn executar(argumentos: &[String]) -> Result<u8, Falha> {

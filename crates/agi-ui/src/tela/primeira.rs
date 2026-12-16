@@ -658,6 +658,27 @@ fn foco_do_clique(ui: &egui::Ui, resposta: &egui::Response) -> bool {
     resposta.has_focus() && ui.data(|d| d.get_temp::<egui::Id>(chave)) != Some(resposta.id)
 }
 
+/// Chave do último anel de foco pintado; a bancada de paridade a lê (`anel_de_foco`).
+const ANEL_PINTADO: &str = "primeira_anel_pintado";
+
+/// Registra que um anel de foco foi pintado neste quadro (todo anel de foco passa por aqui).
+fn registrar_anel(ui: &egui::Ui, rect: Rect) {
+    ui.data_mut(|d| d.insert_temp(egui::Id::new(ANEL_PINTADO), rect));
+}
+
+/// Retira o retângulo do anel de foco pintado desde a última chamada. A bancada de paridade
+/// (exemplo `paridade`) chama antes e depois de um quadro para saber se o anel aparece,
+/// como `:focus-visible` na régua.
+#[must_use]
+pub fn anel_de_foco(ctx: &egui::Context) -> Option<Rect> {
+    let id = egui::Id::new(ANEL_PINTADO);
+    ctx.data_mut(|d| {
+        let rect = d.get_temp::<Rect>(id);
+        d.remove::<Rect>(id);
+        rect
+    })
+}
+
 /// Marca `id` como focado pelo ponteiro: sem anel até o próximo Tab.
 fn foco_sem_anel(ctx: &egui::Context, id: egui::Id) {
     ctx.data_mut(|d| d.insert_temp(egui::Id::new("primeira_foco_do_clique"), id));
@@ -679,6 +700,7 @@ fn manter_foco_no_esc(ui: &egui::Ui) {
 }
 
 fn anel(ui: &egui::Ui, rect: Rect, raio: f32) {
+    registrar_anel(ui, rect);
     let pintor = ui.painter();
     pintor.rect_stroke(
         rect.shrink(1.),
@@ -924,6 +946,7 @@ impl PrimeiraTela {
             FRACO,
         );
         if resposta.has_focus() {
+            registrar_anel(ui, rect);
             ui.painter().rect_stroke(
                 rect,
                 CornerRadius::same(6),
@@ -1581,6 +1604,7 @@ fn faixa(
         corpo.surrender_focus();
     }
     if resposta.has_focus() {
+        registrar_anel(ui, sem_rect);
         ui.painter().rect_stroke(
             sem_rect,
             CornerRadius::ZERO,
