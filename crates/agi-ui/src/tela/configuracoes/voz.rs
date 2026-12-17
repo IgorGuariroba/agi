@@ -1,3 +1,4 @@
+use super::super::modelo_voz::{Modelo, TAMANHO};
 use super::super::voz::{Leitura, velocidade};
 use super::{Icone, RichText, Ui, egui, grupo, linha, vec2};
 use crate::dispositivo::{LeituraVoz, ProvedorVoz};
@@ -33,7 +34,8 @@ impl PainelVoz {
         self.aberto
     }
 
-    pub fn mostrar(&mut self, ui: &mut Ui, op: &mut LeituraVoz) {
+    pub fn mostrar(&mut self, ui: &mut Ui, op: &mut LeituraVoz, modelo: &mut Modelo) {
+        modelo.acompanhar(ui.ctx());
         if let Some(p) = &mut self.previa
             && let Some(ok) = p.terminou(ui.ctx())
         {
@@ -54,6 +56,9 @@ impl PainelVoz {
             }
             if op.provedor == ProvedorVoz::OpenRouter {
                 opcoes_nuvem(ui, op);
+            }
+            if op.provedor == ProvedorVoz::Piper {
+                modelos_locais(ui, modelo);
             }
             ui.separator();
             linha(
@@ -100,11 +105,16 @@ impl PainelVoz {
                         }
                     } else if ui.button("Reproduzir prévia").clicked() {
                         self.erro = None;
+                        if op.provedor == ProvedorVoz::Piper && !modelo.instalado() {
+                            self.erro = Some("Baixe o modelo de voz antes de reproduzir a prévia.");
+                            return;
+                        }
                         match Leitura::iniciar(
                             agi_protocolo::ThreadId(String::new()),
                             0,
                             "Olá! Esta é uma prévia da leitura em voz alta no AGI.",
                             op,
+                            modelo.pasta(),
                         ) {
                             Ok(p) => self.previa = Some(p),
                             Err(_) => self.erro = Some("Não foi possível iniciar a prévia."),
@@ -134,7 +144,7 @@ impl PainelVoz {
                 }
                 let nome = match atual {
                     ProvedorVoz::Desativado => "Desativado",
-                    ProvedorVoz::Piper => "Piper · Português BR",
+                    ProvedorVoz::Piper => "Modelo local",
                     ProvedorVoz::OpenRouter => "OpenRouter",
                 };
                 let seletor = egui::ComboBox::from_id_salt("provedor_voz")
@@ -143,7 +153,7 @@ impl PainelVoz {
                     .show_ui(ui, |ui| {
                         ui.selectable_value(atual, ProvedorVoz::Desativado, "Desativado");
                         ui.weak("Neste dispositivo");
-                        ui.selectable_value(atual, ProvedorVoz::Piper, "Piper · Português BR");
+                        ui.selectable_value(atual, ProvedorVoz::Piper, "Modelo local");
                         ui.weak("Nuvem via este dispositivo");
                         if ui
                             .selectable_label(*atual == ProvedorVoz::OpenRouter, "OpenRouter")
@@ -255,6 +265,33 @@ impl PainelVoz {
             self.erro =
                 Some("Não foi possível iniciar a conexão. Verifique a instalação do Python 3.");
         }
+    }
+}
+
+/// "Modelos": o Piper baixado uma vez nesta máquina, que lê as respostas sem o texto sair dela.
+fn modelos_locais(ui: &mut Ui, modelo: &mut Modelo) {
+    ui.separator();
+    linha(
+        ui,
+        "Modelos",
+        "Baixado uma vez nesta máquina, que lê as respostas sem o texto sair dela.",
+        false,
+        |_| {},
+    );
+    ui.separator();
+    let descricao =
+        format!("Uma voz em português. Pequeno e rápido em qualquer computador. {TAMANHO}");
+    linha(ui, "Piper", &descricao, false, |ui| {
+        if modelo.instalado() {
+            ui.add_enabled(false, egui::Button::new("Baixado"));
+        } else if modelo.baixando() {
+            ui.add_enabled(false, egui::Button::new("Baixando…"));
+        } else if ui.button("Baixar").clicked() {
+            modelo.baixar(ui.ctx());
+        }
+    });
+    if let Some(erro) = modelo.erro() {
+        ui.colored_label(ui.visuals().error_fg_color, erro);
     }
 }
 

@@ -4,8 +4,10 @@ use super::{Icone, ThreadId, egui};
 use crate::dispositivo::LeituraVoz;
 use std::io::{self, BufRead, Write};
 use std::os::unix::process::CommandExt;
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
+use std::sync::{Arc, Mutex};
 
 #[derive(Debug)]
 pub(super) struct Leitura {
@@ -13,6 +15,8 @@ pub(super) struct Leitura {
     pub numero: u64,
     processo: Child,
     eventos: Receiver<String>,
+    erro: Arc<Mutex<String>>,
+    leitor_erro: Option<std::thread::JoinHandle<()>>,
     palavra: Option<String>,
     velocidade: u16,
     pausada: bool,
@@ -40,12 +44,15 @@ impl Leitura {
         numero: u64,
         texto: &str,
         op: &LeituraVoz,
+        pasta: &Path,
     ) -> io::Result<Self> {
         let mut processo = Command::new("python3")
             .args(["-I", "-c", include_str!("voz.py")])
             .env_remove("OPENROUTER_API_KEY")
+            .env("AGI_VOZ_DIR", pasta)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
             .process_group(0)
             .spawn()?;
         let (tx, eventos) = mpsc::channel();
@@ -60,6 +67,19 @@ impl Leitura {
         let dados = serde_json::to_string(&(op, texto))?;
         writeln!(entrada, "{dados}")?;
         processo.stdin = Some(entrada);
+        let erro = Arc::new(Mutex::new(String::new()));
+        let leitor_erro = processo.stderr.take().map(|stderr| {
+            let erro = Arc::clone(&erro);
+            std::thread::spawn(move || {
+                for linha in io::BufReader::new(stderr).lines().map_while(Result::ok) {
+                    if !linha.trim().is_empty()
+                        && let Ok(mut ultima) = erro.lock()
+                    {
+                        linha.trim().clone_into(&mut ultima);
+                    }
+                }
+            })
+        });
         std::thread::spawn(move || {
             for linha in io::BufReader::new(saida).lines().map_while(Result::ok) {
                 if tx.send(linha).is_err() {
@@ -72,10 +92,24 @@ impl Leitura {
             numero,
             processo,
             eventos,
+            erro,
+            leitor_erro,
             palavra: None,
             velocidade: op.velocidade,
             pausada: false,
         })
+    }
+
+    /// Última linha que o sintetizador escreveu no stderr: o motivo de uma falha.
+    pub fn ultimo_erro(&mut self) -> Option<String> {
+        if let Some(leitor) = self.leitor_erro.take() {
+            let _ = leitor.join();
+        }
+        self.erro
+            .lock()
+            .ok()
+            .map(|e| e.clone())
+            .filter(|e| !e.is_empty())
     }
 
     pub fn terminou(&mut self, ctx: &egui::Context) -> Option<bool> {
