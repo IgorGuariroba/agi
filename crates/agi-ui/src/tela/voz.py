@@ -65,11 +65,20 @@ def sintetizar(texto, chave, op):
         except (OSError, ValueError, KeyError, IndexError):
             pass
 
-    pasta = Path.home() / ".local/share/agi/voz"
-    return subprocess.check_output(
-        [pasta / "venv/bin/piper", "-m", pasta / "pt_BR-faber-medium.onnx", "-f", "-"],
-        input=texto.encode(),
-    ), []
+    pasta = Path(os.environ.get("AGI_VOZ_DIR") or Path.home() / ".local/share/agi/voz")
+    piper = pasta / "venv/bin/piper"
+    modelo = pasta / "pt_BR-faber-medium.onnx"
+    if not piper.exists() or not modelo.exists():
+        sys.exit("Modelo de voz não instalado. Baixe-o em Configurações > Voz")
+    try:
+        return subprocess.check_output(
+            [piper, "-m", modelo, "-f", "-"], input=texto.encode(),
+            stderr=subprocess.PIPE), []
+    except subprocess.CalledProcessError as erro:
+        linhas = erro.stderr.decode(errors="replace").strip().splitlines()
+        sys.exit("O Piper falhou: " + (linhas[-1] if linhas else f"código {erro.returncode}"))
+    except OSError as erro:
+        sys.exit(f"Não foi possível executar o Piper: {erro}")
 
 
 def tocar(audio, palavras, velocidade):
@@ -80,7 +89,11 @@ def tocar(audio, palavras, velocidade):
         fd = servidor.fileno()
         comando = ["mpv", "--no-config", "--no-video", "--really-quiet",
                    f"--speed={velocidade / 100}", f"--input-ipc-client=fd://{fd}", "-"]
-        with subprocess.Popen(comando, stdin=arquivo, pass_fds=(fd,)) as player:
+        try:
+            player = subprocess.Popen(comando, stdin=arquivo, pass_fds=(fd,))
+        except OSError:
+            sys.exit("O mpv não foi encontrado. Instale o mpv")
+        with player:
             servidor.close()
             cliente.sendall(b'{"command":["observe_property",1,"time-pos"]}\n')
             pendente = b""

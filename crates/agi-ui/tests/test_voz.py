@@ -1,6 +1,8 @@
 import importlib.util
 import json
+import os
 from pathlib import Path
+import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -33,10 +35,22 @@ class Leitura(unittest.TestCase):
     def test_preco_nao_confirmado_usa_voz_local(self):
         modelos = [{"id": "fish-audio/s3-pro:free", "pricing": {"prompt": "0", "completion": "1"}},
                    {"id": "heygen/heygen-voice-1-turbo:free"}]
-        with patch.object(voz, "urlopen", return_value=resposta(json.dumps({"data": modelos}))) as abrir, \
-             patch.object(voz.subprocess, "check_output", return_value=b"wav"):
-            self.assertEqual(voz.sintetizar("Olá", "teste", {"modelo": 0, "voz": "", "sincronizar": False})[0], b"wav")
-            abrir.assert_called_once()
+        with tempfile.TemporaryDirectory() as pasta:
+            (Path(pasta) / "venv/bin").mkdir(parents=True)
+            (Path(pasta) / "venv/bin/piper").touch()
+            (Path(pasta) / "pt_BR-faber-medium.onnx").touch()
+            with patch.dict(os.environ, {"AGI_VOZ_DIR": pasta}), \
+                 patch.object(voz, "urlopen", return_value=resposta(json.dumps({"data": modelos}))) as abrir, \
+                 patch.object(voz.subprocess, "check_output", return_value=b"wav"):
+                self.assertEqual(voz.sintetizar("Olá", "teste", {"modelo": 0, "voz": "", "sincronizar": False})[0], b"wav")
+                abrir.assert_called_once()
+
+    def test_voz_local_sem_modelo_avisa_para_baixar(self):
+        with tempfile.TemporaryDirectory() as pasta, \
+             patch.dict(os.environ, {"AGI_VOZ_DIR": pasta}):
+            with self.assertRaises(SystemExit) as erro:
+                voz.sintetizar("Olá", "", {"modelo": 0, "voz": "", "sincronizar": False})
+            self.assertIn("Baixe-o em Configurações > Voz", str(erro.exception))
 
 
 if __name__ == "__main__":
