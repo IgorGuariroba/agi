@@ -166,6 +166,65 @@ class Medicao(unittest.TestCase):
         self.assertIn("y", str(comparar_no(regua, abaixo, [])))
         self.assertEqual(comparar_no(regua, abaixo, [], reflui=["y"]), [])
 
+    def test_vao_entre_botoes_vizinhos(self):
+        from scripts.paridade import vaos_de_botoes, vaos_medidos
+        botao = dict(papel="button", y=300, altura=24)
+        dom = [dict(botao, nome="API key", x=560, largura=57),
+               dict(botao, nome="Use a terminal", x=625, largura=93)]
+        agi = [dict(botao, papel="Button", nome="Chave de API", x=560, largura=89),
+               dict(botao, papel="Button", nome="Usar um terminal", x=661, largura=120)]
+        self.assertIn("8 ≠ 12", str(vaos_de_botoes(dom, agi)))
+        agi[1]["x"] = 657
+        self.assertEqual(vaos_de_botoes(dom, agi), [])
+        pares = [(dict(regua=r["nome"], agi=a["nome"]), r, a) for r, a in zip(dom, agi)]
+        self.assertEqual(vaos_medidos(pares), [])
+        agi[1]["x"] = 662
+        self.assertIn("vão horizontal", str(vaos_medidos(pares)))
+
+    def test_vao_vertical_respeita_reflui(self):
+        from scripts.paridade import vaos_medidos
+        cima = dict(x=0, y=0, largura=100, altura=20)
+        baixo = dict(x=0, y=28, largura=100, altura=20)
+        par = lambda c: [(dict(regua="A", agi="A"), cima, cima),
+                         (c, baixo, dict(baixo, y=36))]
+        self.assertIn("vão vertical", str(vaos_medidos(par(dict(regua="B", agi="B")))))
+        self.assertEqual(vaos_medidos(par(dict(regua="B", agi="B", reflui=["y"]))), [])
+
+    def test_foco_e_anel(self):
+        from scripts.paridade import comparar_foco
+        mapa = {"Turn on: fx": "Ativar: fx"}
+        regua = dict(nome="Turn on: fx", papel="button", anel=True)
+        self.assertEqual(comparar_foco(regua, dict(nome="Ativar: fx", papel="Button", anel=True), mapa), ([], []))
+        self.assertIn("anel", str(comparar_foco(regua, dict(nome="Ativar: fx", papel="Button", anel=False), mapa)[0]))
+        self.assertIn("foco", str(comparar_foco(regua, dict(nome="Ativar: Pi", papel="Button", anel=True), mapa)[0]))
+        self.assertIn("só no lado", str(comparar_foco(regua, dict(nome="", papel="Window", anel=False), mapa)[0]))
+        sem_anel = comparar_foco(dict(regua, anel=False), None, mapa)
+        self.assertEqual(sem_anel[0], [])
+        self.assertTrue(sem_anel[1])
+
+    def test_texto_em_ingles(self):
+        from scripts.paridade import textos_em_ingles
+        dom = [dict(nome="ChatGPT account"), dict(nome="Codex"), dict(nome="Grok Build")]
+        agi = [dict(nome=n, papel="Button") for n in ["ChatGPT account", "Codex", "Grok Build"]]
+        erros = textos_em_ingles(dom, agi)
+        self.assertEqual(len(erros), 1)
+        self.assertIn("ChatGPT account", erros[0])
+        self.assertEqual(textos_em_ingles(dom, agi, ["account"]), [])
+
+    def test_texto_desenhado_fora_da_margem(self):
+        from PIL import Image, ImageDraw
+        from scripts.paridade import texto_na_caixa
+        def imagem(x, y):
+            img = Image.new("RGB", (200, 80))
+            ImageDraw.Draw(img).rectangle((x, y, x + 40, y + 10), fill=(255, 255, 255))
+            return img
+        no = dict(papel="label", x=10, y=10, largura=150, altura=50)
+        controle = dict(regua="OpenAI API key", agi="Chave de API da OpenAI")
+        self.assertEqual(texto_na_caixa(imagem(10, 14), imagem(11, 13), controle, no, no), [])
+        erros = texto_na_caixa(imagem(10, 14), imagem(60, 31), controle, no, dict(no, papel="Label"))
+        self.assertIn("margem esquerda", str(erros))
+        self.assertIn("margem superior", str(erros))
+
     def test_titulo_do_dom_equivale_a_heading(self):
         from scripts.paridade import comparar_no
         regua = dict(x=0, y=0, largura=10, altura=10, papel="h1")

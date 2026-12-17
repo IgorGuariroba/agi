@@ -164,6 +164,8 @@ struct Passo {
     focar_terminal: bool,
     /// Código colado no passo 3 (Antigravity).
     codigo: String,
+    /// Chave de API digitada em "Chave de API" (Codex); só sai daqui pelo "Concluir".
+    chave: String,
     /// Passo 1 (Antigravity): versão lida ou instalador oficial em andamento.
     instalacao: Option<login_agente::Instalacao>,
 }
@@ -266,6 +268,10 @@ enum Metodo {
     Console,
     Sso,
     Terminal,
+    /// "Chave de API": campo de senha e "Concluir" no lugar do link (Codex, casca.20).
+    ChaveApi,
+    /// `ChatGPT account`: volta ao passo de entrada pelo navegador.
+    Conta,
 }
 
 fn principais() -> [Agente; 3] {
@@ -293,7 +299,10 @@ fn principais() -> [Agente; 3] {
             login: "auth.openai.com",
             entrar: &["login"],
             status: &["login", "status"],
-            outras: &[("Usar um terminal", Metodo::Terminal)],
+            outras: &[
+                ("Chave de API", Metodo::ChaveApi),
+                ("Usar um terminal", Metodo::Terminal),
+            ],
             codigo: false,
             conta: None,
             instalador: None,
@@ -502,17 +511,15 @@ pub(super) fn botao_de_largura(
         .on_hover_cursor(egui::CursorIcon::PointingHand);
     resposta.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, ativo, nome));
     let mostrar_anel = foco_do_clique(ui, &resposta);
+    // Desabilitado, o botão não reage ao hover: a régua não troca a cor (casca.22).
+    let hover = ativo && resposta.hovered();
     // Num `Ui` desabilitado o próprio pintor esmaece tudo a `disabled_alpha` (64%).
     let cor = |c: Color32| c;
     let pintor = ui.painter();
     let raio = CornerRadius::same(8);
     let cima = (rect.left() + 8.)..=(rect.right() - 8.);
     if primario {
-        let fundo = if resposta.hovered() {
-            PRIMARIA_HOVER
-        } else {
-            PRIMARIA
-        };
+        let fundo = if hover { PRIMARIA_HOVER } else { PRIMARIA };
         // Desabilitado, a régua tira a sombra (box-shadow none).
         if ativo {
             pintor.hline(
@@ -526,7 +533,7 @@ pub(super) fn botao_de_largura(
             pintor.hline(cima, rect.top() + 1.5, Stroke::new(1_f32, cor(BRILHO)));
         }
     } else {
-        fundo_secundario(pintor, rect, resposta.hovered());
+        fundo_secundario(pintor, rect, hover);
     }
     // A régua esmaece o botão inteiro já composto: o texto branco desabilitado
     // vira #a3a3a3 opaco, e não branco translúcido sobre o azul translúcido.
@@ -651,6 +658,27 @@ fn foco_do_clique(ui: &egui::Ui, resposta: &egui::Response) -> bool {
     resposta.has_focus() && ui.data(|d| d.get_temp::<egui::Id>(chave)) != Some(resposta.id)
 }
 
+/// Chave do último anel de foco pintado; a bancada de paridade a lê (`anel_de_foco`).
+const ANEL_PINTADO: &str = "primeira_anel_pintado";
+
+/// Registra que um anel de foco foi pintado neste quadro (todo anel de foco passa por aqui).
+fn registrar_anel(ui: &egui::Ui, rect: Rect) {
+    ui.data_mut(|d| d.insert_temp(egui::Id::new(ANEL_PINTADO), rect));
+}
+
+/// Retira o retângulo do anel de foco pintado desde a última chamada. A bancada de paridade
+/// (exemplo `paridade`) chama antes e depois de um quadro para saber se o anel aparece,
+/// como `:focus-visible` na régua.
+#[must_use]
+pub fn anel_de_foco(ctx: &egui::Context) -> Option<Rect> {
+    let id = egui::Id::new(ANEL_PINTADO);
+    ctx.data_mut(|d| {
+        let rect = d.get_temp::<Rect>(id);
+        d.remove::<Rect>(id);
+        rect
+    })
+}
+
 /// Marca `id` como focado pelo ponteiro: sem anel até o próximo Tab.
 fn foco_sem_anel(ctx: &egui::Context, id: egui::Id) {
     ctx.data_mut(|d| d.insert_temp(egui::Id::new("primeira_foco_do_clique"), id));
@@ -672,6 +700,7 @@ fn manter_foco_no_esc(ui: &egui::Ui) {
 }
 
 fn anel(ui: &egui::Ui, rect: Rect, raio: f32) {
+    registrar_anel(ui, rect);
     let pintor = ui.painter();
     pintor.rect_stroke(
         rect.shrink(1.),
@@ -855,6 +884,8 @@ impl PrimeiraTela {
         ui.ctx()
             .accesskit_node_builder(id, |n| n.set_expanded(expandido));
         if resposta.clicked() {
+            // Como no navegador, o clique dá o foco ao controle: o Tab segue dele (casca.35).
+            resposta.request_focus();
             self.expandido = !self.expandido;
         }
         let cor = if resposta.hovered() { TEXTO } else { FRACO };
@@ -915,6 +946,7 @@ impl PrimeiraTela {
             FRACO,
         );
         if resposta.has_focus() {
+            registrar_anel(ui, rect);
             ui.painter().rect_stroke(
                 rect,
                 CornerRadius::same(6),
@@ -1069,7 +1101,9 @@ impl PrimeiraTela {
             },
             parado: self.passo.parado,
             outras_abertas: self.passo.outras_abertas,
+            metodo: self.passo.metodo,
         };
+        let chave = (self.passo.metodo == Some(Metodo::ChaveApi)).then_some(&mut self.passo.chave);
         let (acao, mut fim) = passos(
             ui,
             lista + 32.,
@@ -1078,6 +1112,7 @@ impl PrimeiraTela {
             agente,
             versao.as_deref(),
             vista,
+            chave,
         );
         if agente.codigo {
             let campo = colando.then_some(&mut self.passo.codigo);
@@ -1274,17 +1309,27 @@ impl PrimeiraTela {
                 self.passo.parado = false;
             }
             AcaoPasso::Outras => self.passo.outras_abertas = true,
+            AcaoPasso::EnviarChave => {
+                let chave = std::mem::take(&mut self.passo.chave);
+                if !chave.trim().is_empty() {
+                    enviar_chave(self.pasta.as_deref(), agente, chave.trim().to_owned());
+                }
+            }
             AcaoPasso::Metodo(metodo) => {
                 self.passo.outras_abertas = false;
                 self.login = None;
                 match metodo {
-                    Metodo::Console => {
+                    Metodo::Console | Metodo::ChaveApi => {
                         self.passo.metodo = Some(metodo);
                         self.passo.parado = false;
                     }
                     Metodo::Sso => {
                         self.passo.metodo = Some(metodo);
                         self.iniciar_login(ctx, agente, true);
+                    }
+                    Metodo::Conta => {
+                        self.passo.metodo = None;
+                        self.passo.parado = false;
                     }
                     Metodo::Terminal => {
                         self.passo.parado = true;
@@ -1559,6 +1604,7 @@ fn faixa(
         corpo.surrender_focus();
     }
     if resposta.has_focus() {
+        registrar_anel(ui, sem_rect);
         ui.painter().rect_stroke(
             sem_rect,
             CornerRadius::ZERO,
@@ -1985,6 +2031,8 @@ fn grade(
 ) -> (f32, Option<CliqueGrade>) {
     let coluna = (direita - lista - 32.) / 2.;
     let mut clique = None;
+    // Botão desenhado logo antes do atual: para onde o foco vai ao ativar o atual.
+    let mut anterior: Option<egui::Id> = None;
     for (posicao, item) in itens.iter().enumerate() {
         let nome = item.nome.as_str();
         #[expect(clippy::cast_precision_loss, reason = "Poucos itens na grade.")]
@@ -2014,7 +2062,15 @@ fn grade(
         }
         if resposta.clicked() {
             clique = Some(item.clique.clone());
+            if let (CliqueGrade::Ativar(_), Some(id)) = (&item.clique, anterior) {
+                // Ativar troca o botão por um link (outro elemento): na régua o foco se perde
+                // e o Tab seguinte cai no próximo da grade (casca.35). Aqui o foco vai ao anterior,
+                // sem anel, e o Tab segue dele.
+                ui.memory_mut(|m| m.request_focus(id));
+                foco_sem_anel(ui.ctx(), id);
+            }
         }
+        anterior = Some(resposta.id);
     }
     #[expect(clippy::cast_precision_loss, reason = "Seis Agentes.")]
     let y = topo + itens.len().div_ceil(2) as f32 * LINHA_EXTRA;
@@ -2111,6 +2167,8 @@ enum AcaoPasso {
     Outras,
     Recomecar,
     Metodo(Metodo),
+    /// "Concluir" do formulário da chave de API.
+    EnviarChave,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -2220,9 +2278,42 @@ struct Vista<'a> {
     login: &'a str,
     parado: bool,
     outras_abertas: bool,
+    metodo: Option<Metodo>,
 }
 
 fn conteudo_passo(agente: &Agente, vista: Vista<'_>) -> Conteudo {
+    if vista.metodo == Some(Metodo::ChaveApi) {
+        // Como na régua (casca.20): o link "Outras formas de entrar" dá lugar, na mesma linha, a
+        // "ChatGPT account" e "Usar um terminal" quando abertas.
+        let mut metodos = Vec::new();
+        let mut itens = vec![(
+            Tipo::Link,
+            "Outras formas de entrar".to_owned(),
+            AcaoPasso::Outras,
+        )];
+        if vista.outras_abertas {
+            itens.clear();
+            metodos = vec![
+                (
+                    Tipo::Secundario,
+                    "ChatGPT account".to_owned(),
+                    AcaoPasso::Metodo(Metodo::Conta),
+                ),
+                (
+                    Tipo::Secundario,
+                    "Usar um terminal".to_owned(),
+                    AcaoPasso::Metodo(Metodo::Terminal),
+                ),
+            ];
+        }
+        return Conteudo {
+            titulo: format!("Entrar no {}", agente.nome),
+            explicacao: String::new(),
+            itens,
+            metodos,
+            erro: false,
+        };
+    }
     let mut conteudo = if vista.parado {
         interrompido(agente)
     } else {
@@ -2365,6 +2456,7 @@ fn conteudo_fase(agente: &Agente, vista: Vista<'_>) -> Conteudo {
 
 /// Lista numerada do cartão em andamento: instalado e entrar na conta. Devolve a ação pedida
 /// e o fim da lista.
+#[allow(clippy::too_many_arguments)] // espelha a régua: cada argumento é um dado da tela
 fn passos(
     ui: &mut egui::Ui,
     lista: f32,
@@ -2373,6 +2465,7 @@ fn passos(
     agente: &Agente,
     versao: Option<&str>,
     vista: Vista<'_>,
+    chave: Option<&mut String>,
 ) -> (Option<AcaoPasso>, f32) {
     let texto_x = lista + 32.;
     imagem(
@@ -2426,6 +2519,9 @@ fn passos(
         TEXTO,
         20.,
     );
+    if let Some(campo) = chave {
+        return passo_chave(ui, texto_x, passo, direita, campo, &itens, &metodos);
+    }
     // Como na régua, as ações vêm 8 px abaixo do parágrafo, que quebra conforme o idioma.
     let linha_acoes =
         passo + 22. + paragrafo(ui, Pos2::new(texto_x, passo + 22.), largura, explicacao) + 8.;
@@ -2459,6 +2555,110 @@ fn passos(
         fim = fim.max(linha_acoes + 44.);
     }
     (acao, fim)
+}
+
+/// Passo da chave de API (casca.20): rótulo, campo de senha de 518 px com borda branca a 8%,
+/// "Concluir" secundário de 28 px e "Outras formas de entrar" 16 px abaixo, como na régua.
+/// Devolve a ação escolhida e o fim do passo.
+fn passo_chave(
+    ui: &mut egui::Ui,
+    texto_x: f32,
+    passo: f32,
+    direita: f32,
+    campo: &mut String,
+    itens: &[(Tipo, String, AcaoPasso)],
+    metodos: &[(Tipo, String, AcaoPasso)],
+) -> (Option<AcaoPasso>, f32) {
+    const ROTULO: &str = "Chave de API da OpenAI";
+    // O rótulo da régua envolve o campo: caixa de 53 px que começa 28 px abaixo do passo.
+    ui.put(
+        Rect::from_min_size(
+            Pos2::new(texto_x, passo + 28.),
+            vec2(direita - texto_x, 53.),
+        ),
+        egui::Label::new(
+            egui::RichText::new(ROTULO)
+                .font(fonte(14., false))
+                .color(TEXTO),
+        )
+        .selectable(false),
+    );
+    let moldura = Rect::from_min_max(
+        Pos2::new(texto_x + 1., passo + 54.),
+        Pos2::new(direita - 1., passo + 80.),
+    );
+    let resposta = ui.put(
+        moldura.shrink(1.),
+        egui::TextEdit::singleline(campo)
+            .password(true)
+            .frame(false)
+            .margin(vec2(9., 0.))
+            .vertical_align(egui::Align::Center)
+            .font(fonte(14., false))
+            .text_color(TEXTO)
+            .desired_width(f32::INFINITY),
+    );
+    // Borda branca a 8%; com o foco, o anel primário de 2 px, como nos demais controles.
+    let (cor, espessura) = if resposta.has_focus() {
+        (PRIMARIA, 2_f32)
+    } else {
+        (Color32::from_white_alpha(20), 1_f32)
+    };
+    ui.painter().rect_stroke(
+        moldura,
+        CornerRadius::same(8),
+        Stroke::new(espessura, cor),
+        egui::StrokeKind::Inside,
+    );
+    // O nome do campo é distinto do rótulo visível, como em "Campo: Rótulo" (casca.47).
+    let campo_nome = format!("Campo: {ROTULO}");
+    ui.ctx()
+        .accesskit_node_builder(resposta.id, |n| n.set_label(campo_nome.as_str()));
+    let largura_concluir = medir(ui, "Concluir", fonte(14., false)).x + 2. * 9. + 2.;
+    let concluir = botao(
+        ui,
+        texto_x + largura_concluir,
+        passo + 89.,
+        28.,
+        9.,
+        "Concluir",
+        "Concluir",
+        14.,
+        false,
+    );
+    // Uma linha só: o link ou, abertas as formas, os métodos que o substituem.
+    let linha_links = passo + 131.;
+    let fila = if metodos.is_empty() { itens } else { metodos };
+    let mut acao = acoes(ui, texto_x, linha_links, fila, Icone::Copiar);
+    let fim = linha_links + 24.;
+    if concluir.clicked() {
+        acao = Some(AcaoPasso::EnviarChave);
+    }
+    (acao, fim)
+}
+
+/// "Concluir" da chave de API: entrega a chave ao `<executável> login --with-api-key` pela
+/// entrada padrão, numa thread, para a tela não esperar o Agente. A chave não vai na linha de
+/// comando.
+fn enviar_chave(pasta: Option<&std::path::Path>, agente: &Agente, chave: String) {
+    use std::io::Write as _;
+    let executavel = login_agente::executavel(pasta, agente.executavel);
+    let mut argumentos: Vec<String> = agente.entrar.iter().map(|&a| a.to_owned()).collect();
+    argumentos.push("--with-api-key".to_owned());
+    std::thread::spawn(move || {
+        let filho = std::process::Command::new(executavel)
+            .args(&argumentos)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn();
+        if let Ok(mut filho) = filho {
+            if let Some(mut entrada) = filho.stdin.take() {
+                let _ = writeln!(entrada, "{chave}");
+            }
+            let _ = filho.wait();
+        }
+    });
 }
 
 /// Selo branco com o número do passo atual.

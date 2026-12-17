@@ -2184,7 +2184,50 @@
         "Medir o cartão do Claude.",
         "Repetir com Esc no meio do fluxo."
       ],
-      "esperado": "O cartão volta ao estado padrão de casca.4: subtítulo 'Not set up', botão 'Set up' (aria-label 'Set up Claude', 51x24, azul primário) e os cartões abaixo sobem ao lugar original (Codex em y=229). Nada é gravado, a URL continua /welcome e 'Start' segue desabilitado. Esc não cancela o fluxo. Cancelar com 'Set up all' ativo passa para o próximo Agente da fila (casca.22)."
+      "esperado": "O cartão volta ao estado padrão de casca.4: subtítulo 'Not set up', botão 'Set up' (aria-label 'Set up Claude', 51x24, azul primário) e os cartões abaixo sobem ao lugar original (Codex em y=229). Nada é gravado, a URL continua /welcome e 'Start' segue desabilitado. Esc não cancela o fluxo. Cancelar com 'Set up all' ativo passa para o próximo Agente da fila (casca.22).",
+      "cliques": [
+        {
+          "regua": "button[aria-label=\"Set up Claude\"]",
+          "agi": "Configurar Claude"
+        },
+        {
+          "regua": "button[aria-label=\"Cancel setup: Claude\"]",
+          "agi": "Cancelar configuração: Claude"
+        }
+      ],
+      "controles": [
+        {
+          "regua": "Claude",
+          "agi": "Claude",
+          "texto": [
+            "largura"
+          ]
+        },
+        {
+          "regua": "Not set up",
+          "agi": "Não configurado",
+          "texto": [
+            "largura"
+          ],
+          "indice": 0,
+          "indice_agi": 0
+        },
+        {
+          "regua": "Set up Claude",
+          "agi": "Configurar Claude",
+          "texto": [
+            "largura"
+          ],
+          "ancora": "direita"
+        },
+        {
+          "regua": "Codex",
+          "agi": "Codex",
+          "texto": [
+            "largura"
+          ]
+        }
+      ]
     },
     "estados": [
       "em andamento",
@@ -2236,6 +2279,48 @@
             1054,
             193
           ]
+        ],
+        "cliques": 2,
+        "controles": [
+          {
+            "regua": "Claude",
+            "agi": "Claude",
+            "texto": [
+              "largura"
+            ]
+          },
+          {
+            "regua": "Not set up",
+            "agi": "Não configurado",
+            "texto": [
+              "largura"
+            ],
+            "indice": 0,
+            "indice_agi": 0
+          },
+          {
+            "regua": "Set up Claude",
+            "agi": "Configurar Claude",
+            "texto": [
+              "largura"
+            ],
+            "ancora": "direita"
+          },
+          {
+            "regua": "Codex",
+            "agi": "Codex",
+            "texto": [
+              "largura"
+            ]
+          }
+        ],
+        "ignorar_pixels": [
+          [
+            356,
+            844,
+            456,
+            24
+          ]
         ]
       }
     ],
@@ -2267,7 +2352,69 @@
         "Medir o cartão do Codex (y=216..394).",
         "Clicar em 'Other ways to sign in'."
       ],
-      "esperado": "Nos primeiros ~120 ms o passo 2 mostra 'Sign in to Codex' / 'Getting the sign-in page ready…' e logo vira 'Sign in at auth.openai.com' / 'This opens auth.openai.com in a new tab. Sign in with your account, then come back here.' com o botão primário 'Open auth.openai.com' (137x24) e o link 'Other ways to sign in'. O cartão é 'Step 2 of 2' (Installed · 0.177.4), o Claude acima e o Antigravity abaixo ficam em 'Not set up'. 'Other ways to sign in' mostra 2 botões secundários: 'API key' (57x24, x=560) e 'Use a terminal' (93x24, x=625). Esc não faz nada. Open → pop-up bloqueado reproduz casca.17."
+      "esperado": "Nos primeiros ~120 ms o passo 2 mostra 'Sign in to Codex' / 'Getting the sign-in page ready…' e logo vira 'Sign in at auth.openai.com' / 'This opens auth.openai.com in a new tab. Sign in with your account, then come back here.' com o botão primário 'Open auth.openai.com' (137x24) e o link 'Other ways to sign in'. O cartão é 'Step 2 of 2' (Installed · 0.177.4), o Claude acima e o Antigravity abaixo ficam em 'Not set up'. 'Other ways to sign in' mostra 2 botões secundários: 'API key' (57x24, x=560) e 'Use a terminal' (93x24, x=625). Esc não faz nada. Open → pop-up bloqueado reproduz casca.17.",
+      "cliques": [
+        {
+          "regua": "button[aria-label=\"Set up Codex\"]",
+          "agi": "Configurar Codex"
+        },
+        {
+          "regua": "texto=Other ways to sign in",
+          "agi": "Outras formas de entrar"
+        }
+      ],
+      "controles": [
+        {
+          "regua": "Codex",
+          "agi": "Codex",
+          "texto": [
+            "largura"
+          ]
+        },
+        {
+          "regua": "Step 2 of 2",
+          "agi": "Passo 2 de 2",
+          "texto": [
+            "largura"
+          ],
+          "indice": 1
+        },
+        {
+          "regua": "Sign in at auth.openai.com",
+          "agi": "Entrar em auth.openai.com",
+          "texto": [
+            "largura"
+          ]
+        },
+        {
+          "regua": "Open auth.openai.com",
+          "agi": "Abrir auth.openai.com",
+          "texto": [
+            "largura"
+          ],
+          "reflui": [
+            "y"
+          ]
+        },
+        {
+          "regua": "Other ways to sign in",
+          "agi": "Outras formas de entrar",
+          "texto": [
+            "largura"
+          ],
+          "reflui": [
+            "y"
+          ]
+        },
+        {
+          "regua": "Cancel setup: Codex",
+          "agi": "Cancelar configuração: Codex",
+          "texto": [
+            "largura"
+          ],
+          "ancora": "direita"
+        }
+      ]
     },
     "estados": [
       "preparando (Getting the sign-in page ready…)",
@@ -2419,12 +2566,237 @@
         },
         "amostras": [
           [
-            628,
-            382
-          ],
-          [
-            538,
+            531,
             310
+          ],
+          {
+            "regua": "Open auth.openai.com",
+            "agi": "Abrir auth.openai.com",
+            "dx": 4,
+            "dy": 12
+          }
+        ],
+        "cliques": 1,
+        "controles": [
+          {
+            "regua": "Codex",
+            "agi": "Codex",
+            "texto": [
+              "largura"
+            ]
+          },
+          {
+            "regua": "Step 2 of 2",
+            "agi": "Passo 2 de 2",
+            "texto": [
+              "largura"
+            ],
+            "indice": 1
+          },
+          {
+            "regua": "Sign in at auth.openai.com",
+            "agi": "Entrar em auth.openai.com",
+            "texto": [
+              "largura"
+            ]
+          },
+          {
+            "regua": "Open auth.openai.com",
+            "agi": "Abrir auth.openai.com",
+            "texto": [
+              "largura"
+            ],
+            "reflui": [
+              "y"
+            ]
+          }
+        ],
+        "ignorar_pixels": [
+          [
+            356,
+            844,
+            456,
+            24
+          ]
+        ]
+      },
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "valores": {
+          "nome": {
+            "x": 528.0,
+            "y": 220.5,
+            "largura": 486.6,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Codex"
+          },
+          "passo": {
+            "x": 528.0,
+            "y": 240.5,
+            "largura": 100.0,
+            "altura": 19.5,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "400",
+            "altura_linha": "19.5px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Step 2 of 2"
+          },
+          "cancelar": {
+            "x": 1026.6,
+            "y": 228.8,
+            "largura": 53.4,
+            "altura": 24.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#f5f5f5",
+            "fundo": "#121212",
+            "raio": "8px",
+            "padding": "0px 7px",
+            "borda": "1px #1c1c1c",
+            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px",
+            "nome": "Cancel setup: Codex"
+          },
+          "instalado": {
+            "x": 560.0,
+            "y": 268.0,
+            "largura": 520.0,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "400",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Installed · 0.177.4"
+          },
+          "titulo": {
+            "x": 560.0,
+            "y": 300.0,
+            "largura": 520.0,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#f5f5f5",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Sign in at auth.openai.com"
+          },
+          "descricao": {
+            "x": 560.0,
+            "y": 322.0,
+            "largura": 520.0,
+            "altura": 40.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "400",
+            "altura_linha": "20px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "This opens auth.openai.com in a new tab. Sign in with your account, then come back here."
+          },
+          "abrir": {
+            "x": 560.0,
+            "y": 370.0,
+            "largura": 137.4,
+            "altura": 24.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "12px",
+            "peso": "500",
+            "altura_linha": "16px",
+            "cor": "#ffffff",
+            "fundo": "#346bf1",
+            "raio": "8px",
+            "padding": "0px 7px",
+            "borda": "1px #346bf1",
+            "sombra": "oklab(0.999994 0.0000455678 0.0000200868 / 0.16) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0.571 -0.021951 -0.20885 / 0.24) 0px 1px 2px 0px",
+            "nome": "Open auth.openai.com"
+          },
+          "outras": {
+            "x": 709.4,
+            "y": 372.0,
+            "largura": 130.7,
+            "altura": 20.0,
+            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
+            "tamanho": "14px",
+            "peso": "500",
+            "altura_linha": "20px",
+            "cor": "#a1a1a1",
+            "fundo": "#000000",
+            "raio": "0px",
+            "padding": "0px",
+            "borda": "0px",
+            "sombra": "nenhuma",
+            "nome": "Other ways to sign in"
+          }
+        },
+        "amostras": [
+          [
+            531,
+            310
+          ]
+        ],
+        "cliques": 2,
+        "controles": [
+          {
+            "regua": "API key",
+            "agi": "Chave de API",
+            "texto": [
+              "largura"
+            ],
+            "reflui": [
+              "y"
+            ]
+          },
+          {
+            "regua": "Use a terminal",
+            "agi": "Usar um terminal",
+            "texto": [
+              "largura"
+            ],
+            "reflui": [
+              "x",
+              "y"
+            ]
+          }
+        ],
+        "ignorar_pixels": [
+          [
+            356,
+            844,
+            456,
+            24
           ]
         ]
       }
@@ -2470,7 +2842,64 @@
         "Esc.",
         "Clicar em 'Other ways to sign in'."
       ],
-      "esperado": "O passo 2 vira 'Sign in to Codex' com o rótulo 'OpenAI API key' (14px) e um campo de senha (type=password, autocomplete off) de 520x28 (x=560, y=353, borda branca 8%, raio 8px, sem placeholder), seguido do botão secundário 'Finish' (57x28, x=560, y=389). O foco não vai ao campo sozinho (fica em 'Set up all'). Digitar mostra o texto mascarado e 'Finish' continua habilitado; Esc não limpa nem sai. Depois do campo, o link 'Other ways to sign in' (y=433) abre 'ChatGPT account' (111x24) e 'Use a terminal' (93x24). O terminal do Codex mostra 'Sign-in stopped.' e 'Start again' como no Claude e usa `codex login`. Confirmar com 'Finish' grava a chave e não foi exercitado."
+      "esperado": "O passo 2 vira 'Sign in to Codex' com o rótulo 'OpenAI API key' (14px) e um campo de senha (type=password, autocomplete off) de 520x28 (x=560, y=353, borda branca 8%, raio 8px, sem placeholder), seguido do botão secundário 'Finish' (57x28, x=560, y=389). O foco não vai ao campo sozinho (fica em 'Set up all'). Digitar mostra o texto mascarado e 'Finish' continua habilitado; Esc não limpa nem sai. Depois do campo, o link 'Other ways to sign in' (y=433) abre 'ChatGPT account' (111x24) e 'Use a terminal' (93x24). O terminal do Codex mostra 'Sign-in stopped.' e 'Start again' como no Claude e usa `codex login`. Confirmar com 'Finish' grava a chave e não foi exercitado.",
+      "cliques": [
+        {
+          "regua": "button[aria-label=\"Set up Codex\"]",
+          "agi": "Configurar Codex"
+        },
+        {
+          "regua": "texto=Other ways to sign in",
+          "agi": "Outras formas de entrar"
+        },
+        {
+          "regua": "texto=API key",
+          "agi": "Chave de API"
+        },
+        {
+          "regua": "input[type=\"password\"]",
+          "agi": "Campo: Chave de API da OpenAI"
+        },
+        {
+          "regua": "digitar=sk-paridade-teste",
+          "agi": "digitar=sk-paridade-teste"
+        },
+        {
+          "regua": "texto=Other ways to sign in",
+          "agi": "Outras formas de entrar"
+        }
+      ],
+      "controles": [
+        {
+          "regua": "Sign in to Codex",
+          "agi": "Entrar no Codex",
+          "texto": [
+            "largura"
+          ]
+        },
+        {
+          "regua": "OpenAI API key",
+          "agi": "Chave de API da OpenAI",
+          "texto": [
+            "largura"
+          ]
+        },
+        {
+          "regua": "Finish",
+          "agi": "Concluir",
+          "texto": [
+            "largura"
+          ]
+        },
+        {
+          "regua": "Other ways to sign in",
+          "agi": "Outras formas de entrar",
+          "texto": [
+            "largura"
+          ],
+          "indice": 1
+        }
+      ]
     },
     "estados": [
       "campo vazio",
@@ -2482,100 +2911,176 @@
       {
         "largura": 1440,
         "tema": "escuro",
+        "cliques": 3,
+        "controles": [
+          {
+            "regua": "Sign in to Codex",
+            "agi": "Entrar no Codex",
+            "texto": [
+              "largura"
+            ]
+          },
+          {
+            "regua": "OpenAI API key",
+            "agi": "Chave de API da OpenAI",
+            "texto": [
+              "largura"
+            ]
+          },
+          {
+            "regua": "Finish",
+            "agi": "Concluir",
+            "texto": [
+              "largura"
+            ]
+          }
+        ],
         "valores": {
-          "titulo": {
-            "x": 560.0,
-            "y": 300.0,
-            "largura": 520.0,
-            "altura": 20.0,
-            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
-            "tamanho": "14px",
-            "peso": "500",
-            "altura_linha": "20px",
-            "cor": "#f5f5f5",
-            "fundo": "#000000",
-            "raio": "0px",
-            "padding": "0px",
-            "borda": "0px",
-            "sombra": "nenhuma",
-            "nome": "Sign in to Codex"
-          },
-          "rotulo": {
-            "x": 560.0,
-            "y": 328.0,
-            "largura": 520.0,
-            "altura": 53.0,
-            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
-            "tamanho": "14px",
-            "peso": "400",
-            "altura_linha": "21px",
-            "cor": "#f5f5f5",
-            "fundo": "#000000",
-            "raio": "0px",
-            "padding": "0px",
-            "borda": "0px",
-            "sombra": "nenhuma",
-            "nome": "OpenAI API key"
-          },
-          "campo": {
-            "x": 561.0,
-            "y": 354.0,
-            "largura": 518.0,
-            "altura": 26.0,
-            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
-            "tamanho": "14px",
-            "peso": "400",
-            "altura_linha": "26px",
-            "cor": "#f5f5f5",
-            "fundo": "#000000",
-            "raio": "8px",
-            "padding": "0px 9px",
-            "borda": "0px",
-            "sombra": "nenhuma"
-          },
-          "finalizar": {
-            "x": 560.0,
-            "y": 389.0,
-            "largura": 57.4,
-            "altura": 28.0,
-            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
-            "tamanho": "14px",
-            "peso": "500",
-            "altura_linha": "20px",
-            "cor": "#f5f5f5",
-            "fundo": "#121212",
-            "raio": "8px",
-            "padding": "0px 9px",
-            "borda": "1px #1c1c1c",
-            "sombra": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, oklab(0 0 0 / 0.05) 0px 1px 2px 0px",
-            "nome": "Finish"
-          },
-          "outras": {
-            "x": 560.0,
-            "y": 433.0,
-            "largura": 130.7,
-            "altura": 20.0,
-            "fonte": "-apple-system, BlinkMacSystemFont, Inter Variable, Segoe UI, system-ui, sans-serif",
-            "tamanho": "14px",
-            "peso": "500",
-            "altura_linha": "20px",
-            "cor": "#a1a1a1",
-            "fundo": "#000000",
-            "raio": "0px",
-            "padding": "0px",
-            "borda": "0px",
-            "sombra": "nenhuma",
-            "nome": "Other ways to sign in"
+          "marcador": {
+            "nome": "Sign in to Codex",
+            "x": 560,
+            "y": 300,
+            "largura": 520,
+            "altura": 20
           }
         },
-        "amostras": [
+        "ignorar_pixels": [
           [
-            820,
-            367
+            356,
+            844,
+            456,
+            24
           ],
           [
-            588,
-            403
+            560,
+            328,
+            520,
+            21
+          ]
+        ]
+      },
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "cliques": 5,
+        "controles": [
+          {
+            "regua": "Sign in to Codex",
+            "agi": "Entrar no Codex",
+            "texto": [
+              "largura"
+            ]
+          },
+          {
+            "regua": "OpenAI API key",
+            "agi": "Chave de API da OpenAI",
+            "texto": [
+              "largura"
+            ]
+          },
+          {
+            "regua": "Finish",
+            "agi": "Concluir",
+            "texto": [
+              "largura"
+            ]
+          },
+          {
+            "regua": "Other ways to sign in",
+            "agi": "Outras formas de entrar",
+            "texto": [
+              "largura"
+            ],
+            "indice": 1
+          }
+        ],
+        "valores": {
+          "marcador": {
+            "nome": "Sign in to Codex",
+            "x": 560,
+            "y": 300,
+            "largura": 520,
+            "altura": 20
+          }
+        },
+        "ignorar_pixels": [
+          [
+            356,
+            844,
+            456,
+            24
+          ],
+          [
+            560,
+            328,
+            520,
+            21
+          ]
+        ]
+      },
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "cliques": 6,
+        "controles": [
+          {
+            "regua": "Sign in to Codex",
+            "agi": "Entrar no Codex",
+            "texto": [
+              "largura"
+            ]
+          },
+          {
+            "regua": "OpenAI API key",
+            "agi": "Chave de API da OpenAI",
+            "texto": [
+              "largura"
+            ]
+          },
+          {
+            "regua": "Finish",
+            "agi": "Concluir",
+            "texto": [
+              "largura"
+            ]
+          },
+          {
+            "regua": "ChatGPT account",
+            "agi": "ChatGPT account",
+            "texto": [
+              "largura"
+            ]
+          },
+          {
+            "regua": "Use a terminal",
+            "agi": "Usar um terminal",
+            "texto": [
+              "x",
+              "largura"
+            ]
+          }
+        ],
+        "valores": {
+          "marcador": {
+            "nome": "Sign in to Codex",
+            "x": 560,
+            "y": 300,
+            "largura": 520,
+            "altura": 20
+          }
+        },
+        "ignorar_pixels": [
+          [
+            356,
+            844,
+            456,
+            24
+          ],
+          [
+            560,
+            328,
+            520,
+            21
           ]
         ]
       }
@@ -2902,6 +3407,81 @@
             "largura"
           ],
           "ancora": "direita"
+        },
+        {
+          "regua": "Claude",
+          "agi": "Claude",
+          "texto": [
+            "largura"
+          ]
+        },
+        {
+          "regua": "Step 2 of 2",
+          "agi": "Passo 2 de 2",
+          "texto": [
+            "largura"
+          ],
+          "indice": 1
+        },
+        {
+          "regua": "Cancel setup: Claude",
+          "agi": "Cancelar configuração: Claude",
+          "texto": [
+            "largura"
+          ],
+          "ancora": "direita"
+        },
+        {
+          "regua": "Codex",
+          "agi": "Codex",
+          "texto": [
+            "largura"
+          ],
+          "reflui": [
+            "y"
+          ]
+        },
+        {
+          "regua": "Installed · up next",
+          "agi": "Instalado · a seguir",
+          "texto": [
+            "largura"
+          ],
+          "indice": 0,
+          "indice_agi": 0,
+          "reflui": [
+            "y"
+          ]
+        },
+        {
+          "regua": "Installed · up next",
+          "agi": "Instalado · a seguir",
+          "texto": [
+            "largura"
+          ],
+          "indice": 1,
+          "indice_agi": 1,
+          "reflui": [
+            "y"
+          ]
+        }
+      ],
+      "cliques": [
+        {
+          "regua": "texto=Set up all",
+          "agi": "Configurar todos"
+        },
+        {
+          "regua": "button[aria-label=\"Cancel setup: Claude\"]",
+          "agi": "Cancelar configuração: Claude"
+        },
+        {
+          "regua": "tecla=Esc",
+          "agi": "tecla=Esc"
+        },
+        {
+          "regua": "tab=1",
+          "agi": "tab=1"
         }
       ]
     },
@@ -3020,12 +3600,113 @@
         },
         "amostras": [
           [
-            1040,
-            96
-          ],
+            1050,
+            203
+          ]
+        ],
+        "cliques": 1,
+        "controles": [
+          {
+            "regua": "Set up all",
+            "agi": "Configurar todos",
+            "texto": [
+              "largura"
+            ],
+            "ancora": "direita"
+          },
+          {
+            "regua": "Claude",
+            "agi": "Claude",
+            "texto": [
+              "largura"
+            ]
+          },
+          {
+            "regua": "Step 2 of 2",
+            "agi": "Passo 2 de 2",
+            "texto": [
+              "largura"
+            ],
+            "indice": 1
+          },
+          {
+            "regua": "Cancel setup: Claude",
+            "agi": "Cancelar configuração: Claude",
+            "texto": [
+              "largura"
+            ],
+            "ancora": "direita"
+          },
+          {
+            "regua": "Codex",
+            "agi": "Codex",
+            "texto": [
+              "largura"
+            ],
+            "reflui": [
+              "y"
+            ]
+          },
+          {
+            "regua": "Installed · up next",
+            "agi": "Instalado · a seguir",
+            "texto": [
+              "largura"
+            ],
+            "indice": 0,
+            "indice_agi": 0,
+            "reflui": [
+              "y"
+            ]
+          },
+          {
+            "regua": "Installed · up next",
+            "agi": "Instalado · a seguir",
+            "texto": [
+              "largura"
+            ],
+            "indice": 1,
+            "indice_agi": 1,
+            "reflui": [
+              "y"
+            ]
+          }
+        ],
+        "ignorar_pixels": [
           [
-            1054,
-            193
+            356,
+            844,
+            456,
+            24
+          ]
+        ]
+      },
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "cliques": 4,
+        "controles": [
+          {
+            "regua": "Set up all",
+            "agi": "Configurar todos",
+            "texto": [
+              "largura"
+            ],
+            "ancora": "direita"
+          }
+        ],
+        "valores": {
+          "foco": {
+            "nome": "Open auth.openai.com",
+            "anel": true
+          }
+        },
+        "ignorar_pixels": [
+          [
+            356,
+            844,
+            456,
+            24
           ]
         ]
       }
@@ -3059,14 +3740,215 @@
         "Esc.",
         "Abrir o terminal e pressionar Esc."
       ],
-      "esperado": "Com o fluxo do Claude aberto a ordem de Tab é: Set up all, Cancel setup: Claude, Open claude.com, Other ways to sign in, Set up Codex, Set up Antigravity, Add more agents, Start without an agent, privacy policy, corpo da página (depois recomeça). Com o terminal aberto o foco vai ao textarea 'Terminal input' e Esc continua ali. Esc nunca cancela nem recolhe nada no fluxo (Claude, Codex, API key, terminal, fila). O botão 'Cancel' recebe o mesmo anel de foco interno de 3px dos demais botões 'Set up'."
+      "esperado": "Com o fluxo do Claude aberto a ordem de Tab é: Set up all, Cancel setup: Claude, Open claude.com, Other ways to sign in, Set up Codex, Set up Antigravity, Add more agents, Start without an agent, privacy policy, corpo da página (depois recomeça). Com o terminal aberto o foco vai ao textarea 'Terminal input' e Esc continua ali. Esc nunca cancela nem recolhe nada no fluxo (Claude, Codex, API key, terminal, fila). O botão 'Cancel' recebe o mesmo anel de foco interno de 3px dos demais botões 'Set up'.",
+      "cliques": [
+        {
+          "regua": "button[aria-label=\"Set up Claude\"]",
+          "agi": "Configurar Claude"
+        },
+        {
+          "regua": "tab=1",
+          "agi": "tab=1"
+        },
+        {
+          "regua": "tab=1",
+          "agi": "tab=1"
+        },
+        {
+          "regua": "tab=1",
+          "agi": "tab=1"
+        },
+        {
+          "regua": "tab=1",
+          "agi": "tab=1"
+        },
+        {
+          "regua": "tab=1",
+          "agi": "tab=1"
+        },
+        {
+          "regua": "tab=1",
+          "agi": "tab=1"
+        },
+        {
+          "regua": "tab=1",
+          "agi": "tab=1"
+        },
+        {
+          "regua": "tab=1",
+          "agi": "tab=1"
+        },
+        {
+          "regua": "tab=1",
+          "agi": "tab=1"
+        },
+        {
+          "regua": "tecla=Esc",
+          "agi": "tecla=Esc"
+        },
+        {
+          "regua": "texto=Other ways to sign in",
+          "agi": "Outras formas de entrar"
+        },
+        {
+          "regua": "texto=Use a terminal",
+          "agi": "Usar um terminal"
+        },
+        {
+          "regua": "tecla=Esc",
+          "agi": "tecla=Esc"
+        }
+      ],
+      "controles": [
+        {
+          "regua": "Cancel setup: Claude",
+          "agi": "Cancelar configuração: Claude",
+          "texto": [
+            "largura"
+          ],
+          "ancora": "direita"
+        },
+        {
+          "regua": "Set up all",
+          "agi": "Configurar todos",
+          "texto": [
+            "largura"
+          ],
+          "ancora": "direita"
+        }
+      ]
     },
     "estados": [
       "foco por teclado",
       "Esc sem efeito"
     ],
     "comportamento": "Ações do fluxo só respondem a clique/Enter nos botões; nenhum atalho global.",
-    "medidas": [],
+    "medidas": [
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "cliques": 8,
+        "controles": [
+          {
+            "regua": "Cancel setup: Claude",
+            "agi": "Cancelar configuração: Claude",
+            "texto": [
+              "largura"
+            ],
+            "ancora": "direita"
+          }
+        ],
+        "valores": {
+          "marcador": {
+            "nome": "Cancel setup: Claude",
+            "x": 1026.640625,
+            "y": 181.25,
+            "largura": 53.359375,
+            "altura": 24
+          }
+        },
+        "ignorar_pixels": [
+          [
+            356,
+            844,
+            456,
+            24
+          ]
+        ]
+      },
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "cliques": 10,
+        "controles": [
+          {
+            "regua": "Other ways to sign in",
+            "agi": "Outras formas de entrar",
+            "texto": [
+              "largura"
+            ],
+            "reflui": [
+              "x",
+              "y"
+            ]
+          }
+        ],
+        "valores": {
+          "marcador": {
+            "nome": "Other ways to sign in",
+            "x": 682.0625,
+            "y": 324.5,
+            "largura": 130.734375,
+            "altura": 20
+          }
+        },
+        "ignorar_pixels": [
+          [
+            356,
+            844,
+            456,
+            24
+          ]
+        ]
+      },
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "cliques": 11,
+        "controles": [
+          {
+            "regua": "Other ways to sign in",
+            "agi": "Outras formas de entrar",
+            "texto": [
+              "largura"
+            ],
+            "reflui": [
+              "x",
+              "y"
+            ]
+          }
+        ],
+        "valores": {
+          "marcador": {
+            "nome": "Other ways to sign in",
+            "x": 682.0625,
+            "y": 324.5,
+            "largura": 130.734375,
+            "altura": 20
+          }
+        },
+        "ignorar_pixels": [
+          [
+            356,
+            844,
+            456,
+            24
+          ]
+        ]
+      },
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "cliques": 13,
+        "valores": {
+          "marcador": {
+            "nome": "Set up your agents. Install, sign in, paste a code.\nSet up all\nAgents\nClaude\nStep 2 of 2\nCancel\n\nInstalled · 2.1.346\n\n2\n\nSign in at claude.com\n\nThis opens claude.com in a new tab. Sign in with your ac",
+            "x": 0,
+            "y": 0,
+            "largura": 1440,
+            "altura": 900
+          }
+        },
+        "ignorar_pixels": [
+          [
+            356,
+            844,
+            456,
+            24
+          ]
+        ]
+      }
+    ],
     "textos": [
       "Terminal input"
     ],
@@ -4793,7 +5675,67 @@
         "Focar com Tab e ler o anel.",
         "Focar 'Turn on: Grok Build' e pressionar Enter; focar 'Turn on: Pi' e pressionar Espaço."
       ],
-      "esperado": "Padrão: fundo branco a 3,5%, texto #f5f5f5, borda branca a 11%, sombra de 1px; transição de 0,15 s (box-shadow e scale). Hover: fundo branco a 7%, cursor pointer, sem tooltip. Foco por teclado: anel interno de 3px na cor primária (#346bf1) mais uma linha interna preta de 1px, sem outline. Enter e Espaço ativam o botão focado com o mesmo resultado do clique (casca.32 e casca.34); depois da troca, o botão deixa de existir."
+      "esperado": "Padrão: fundo branco a 3,5%, texto #f5f5f5, borda branca a 11%, sombra de 1px; transição de 0,15 s (box-shadow e scale). Hover: fundo branco a 7%, cursor pointer, sem tooltip. Foco por teclado: anel interno de 3px na cor primária (#346bf1) mais uma linha interna preta de 1px, sem outline. Enter e Espaço ativam o botão focado com o mesmo resultado do clique (casca.32 e casca.34); depois da troca, o botão deixa de existir.",
+      "cliques": [
+        {
+          "regua": "texto=Add more agents",
+          "agi": "Adicionar mais Agentes"
+        },
+        {
+          "regua": "passar=button[aria-label=\"Turn on: Kiro\"]",
+          "agi": "passar=Ativar: Kiro"
+        },
+        {
+          "regua": "tab=1",
+          "agi": "tab=1"
+        },
+        {
+          "regua": "tab=1",
+          "agi": "tab=1"
+        },
+        {
+          "regua": "tecla=Enter",
+          "agi": "tecla=Enter"
+        },
+        {
+          "regua": "tab=1",
+          "agi": "tab=1"
+        },
+        {
+          "regua": "tecla=Espaço",
+          "agi": "tecla=Espaço"
+        },
+        {
+          "regua": "tab=1",
+          "agi": "tab=1"
+        },
+        {
+          "regua": "tab=1",
+          "agi": "tab=1"
+        },
+        {
+          "regua": "tab=1",
+          "agi": "tab=1"
+        },
+        {
+          "regua": "tab=1",
+          "agi": "tab=1"
+        },
+        {
+          "regua": "tecla=Espaço",
+          "agi": "tecla=Espaço"
+        }
+      ],
+      "controles": [
+        {
+          "regua": "Turn on: Kiro",
+          "agi": "Ativar: Kiro",
+          "texto": [
+            "largura"
+          ],
+          "ancora": "direita"
+        }
+      ]
     },
     "estados": [
       "padrão",
@@ -4801,7 +5743,206 @@
       "foco por teclado"
     ],
     "comportamento": "Cada 'Turn on' tem aria-label 'Turn on: <Agente>'; o papel de 'Sign in' e 'Set up' depois da troca é link, o de 'Turn on' é botão.",
-    "medidas": [],
+    "medidas": [
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "cliques": 2,
+        "controles": [
+          {
+            "regua": "Turn on: Kiro",
+            "agi": "Ativar: Kiro",
+            "texto": [
+              "largura"
+            ],
+            "ancora": "direita"
+          }
+        ],
+        "valores": {
+          "marcador": {
+            "nome": "Turn on: Kiro",
+            "x": 715.078125,
+            "y": 394,
+            "largura": 56.921875,
+            "altura": 24
+          }
+        },
+        "ignorar_pixels": [
+          [
+            356,
+            844,
+            456,
+            24
+          ]
+        ]
+      },
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "cliques": 5,
+        "controles": [
+          {
+            "regua": "Grok Build",
+            "agi": "Grok Build",
+            "texto": [
+              "largura"
+            ]
+          },
+          {
+            "regua": "Not authenticated",
+            "agi": "Não autenticado",
+            "texto": [
+              "largura"
+            ]
+          }
+        ],
+        "valores": {
+          "marcador": {
+            "nome": "Grok Build",
+            "x": 528,
+            "y": 315.5,
+            "largura": 487.296875,
+            "altura": 20
+          }
+        },
+        "ignorar_pixels": [
+          [
+            356,
+            844,
+            456,
+            24
+          ]
+        ]
+      },
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "cliques": 6,
+        "controles": [
+          {
+            "regua": "Turn on: Kiro",
+            "agi": "Ativar: Kiro",
+            "texto": [
+              "largura"
+            ],
+            "ancora": "direita"
+          }
+        ],
+        "valores": {
+          "marcador": {
+            "nome": "Turn on: Kiro",
+            "x": 1023.078125,
+            "y": 405.5,
+            "largura": 56.921875,
+            "altura": 24
+          }
+        },
+        "ignorar_pixels": [
+          [
+            356,
+            844,
+            456,
+            24
+          ]
+        ]
+      },
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "cliques": 7,
+        "controles": [
+          {
+            "regua": "Set up: Kiro",
+            "agi": "Configurar: Kiro",
+            "texto": [
+              "largura"
+            ],
+            "ancora": "direita"
+          }
+        ],
+        "valores": {
+          "marcador": {
+            "nome": "Set up: Kiro",
+            "x": 1029.296875,
+            "y": 405.5,
+            "largura": 50.703125,
+            "altura": 24
+          }
+        },
+        "ignorar_pixels": [
+          [
+            356,
+            844,
+            456,
+            24
+          ]
+        ]
+      },
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "cliques": 11,
+        "controles": [
+          {
+            "regua": "Turn on: Pi",
+            "agi": "Ativar: Pi",
+            "texto": [
+              "largura"
+            ],
+            "ancora": "direita"
+          }
+        ],
+        "valores": {
+          "marcador": {
+            "nome": "Turn on: Pi",
+            "x": 715.078125,
+            "y": 477.5,
+            "largura": 56.921875,
+            "altura": 24
+          }
+        },
+        "ignorar_pixels": [
+          [
+            356,
+            844,
+            456,
+            24
+          ]
+        ]
+      },
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "cliques": 12,
+        "valores": {
+          "marcador": {
+            "nome": "Set up: Kiro",
+            "x": 1029.296875,
+            "y": 453,
+            "largura": 50.703125,
+            "altura": 24
+          }
+        },
+        "ignorar_pixels": [
+          [
+            356,
+            844,
+            456,
+            24
+          ]
+        ],
+        "controles": [
+          {
+            "regua": "Set up: Kiro",
+            "agi": "Configurar: Kiro",
+            "texto": [
+              "largura"
+            ],
+            "ancora": "direita"
+          }
+        ]
+      }
+    ],
     "textos": [
       "Turn on: Kiro"
     ],
@@ -4815,7 +5956,13 @@
       "target/paridade/explorar/casca/evidencias/15-foco-kiro/dom.json",
       "target/paridade/explorar/casca/evidencias/15-foco-kiro/aria.json",
       "target/paridade/explorar/casca/evidencias/10-hover-turnon/regua.png",
-      "target/paridade/explorar/casca/evidencias/15.json"
+      "target/paridade/explorar/casca/evidencias/15.json",
+      "target/paridade/evidencias/casca.35/1440-escuro-11-cliques-bwoinenq/dom.json",
+      "target/paridade/evidencias/casca.35/1440-escuro-12-cliques-ca3opkp0/dom.json",
+      "target/paridade/evidencias/casca.35/1440-escuro-2-cliques-pcaen9yd/dom.json",
+      "target/paridade/evidencias/casca.35/1440-escuro-5-cliques-a9m859h4/dom.json",
+      "target/paridade/evidencias/casca.35/1440-escuro-6-cliques-44263ezx/dom.json",
+      "target/paridade/evidencias/casca.35/1440-escuro-7-cliques-m6_w4apo/dom.json"
     ]
   },
   {
@@ -4828,14 +5975,140 @@
         "Ativar Grok Build e Kiro.",
         "Encerrar o servidor, subir outro sobre a mesma home e abrir a primeira tela."
       ],
-      "esperado": "Na nova abertura a primeira tela mostra o cartão 'Grok Build / Not authenticated / Sign in' no topo e, com 'Add more agents' expandido, Kiro com o link 'Set up' (os demais continuam 'Turn on'). A lista abre recolhida. Nada se perde ao recarregar a página (F5) com o mesmo servidor."
+      "esperado": "Na nova abertura a primeira tela mostra o cartão 'Grok Build / Not authenticated / Sign in' no topo e, com 'Add more agents' expandido, Kiro com o link 'Set up' (os demais continuam 'Turn on'). A lista abre recolhida. Nada se perde ao recarregar a página (F5) com o mesmo servidor.",
+      "cliques": [
+        {
+          "regua": "texto=Add more agents",
+          "agi": "Adicionar mais Agentes"
+        },
+        {
+          "regua": "button[aria-label=\"Turn on: Grok Build\"]",
+          "agi": "Ativar: Grok Build"
+        },
+        {
+          "regua": "button[aria-label=\"Turn on: Kiro\"]",
+          "agi": "Ativar: Kiro"
+        },
+        {
+          "regua": "reiniciar",
+          "agi": "reiniciar"
+        },
+        {
+          "regua": "texto=Add more agents",
+          "agi": "Adicionar mais Agentes"
+        }
+      ],
+      "controles": [
+        {
+          "regua": "Grok Build",
+          "agi": "Grok Build",
+          "texto": [
+            "largura"
+          ]
+        },
+        {
+          "regua": "Not authenticated",
+          "agi": "Não autenticado",
+          "texto": [
+            "largura"
+          ]
+        },
+        {
+          "regua": "Sign in",
+          "agi": "Entrar",
+          "texto": [
+            "largura"
+          ],
+          "indice": 0,
+          "ancora": "direita"
+        }
+      ]
     },
     "estados": [
       "após recarregar",
       "após reiniciar o servidor"
     ],
     "comportamento": "A ativação é guardada pelo servidor (home), não pelo navegador: localStorage só guarda ids de dispositivo.",
-    "medidas": [],
+    "medidas": [
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "cliques": 4,
+        "controles": [
+          {
+            "regua": "Grok Build",
+            "agi": "Grok Build",
+            "texto": [
+              "largura"
+            ]
+          },
+          {
+            "regua": "Not authenticated",
+            "agi": "Não autenticado",
+            "texto": [
+              "largura"
+            ]
+          }
+        ],
+        "valores": {
+          "marcador": {
+            "nome": "Grok Build",
+            "x": 528,
+            "y": 315.5,
+            "largura": 487.296875,
+            "altura": 20
+          }
+        },
+        "ignorar_pixels": [
+          [
+            356,
+            844,
+            456,
+            24
+          ]
+        ]
+      },
+      {
+        "largura": 1440,
+        "tema": "escuro",
+        "cliques": 5,
+        "controles": [
+          {
+            "regua": "Set up: Kiro",
+            "agi": "Configurar: Kiro",
+            "texto": [
+              "largura"
+            ],
+            "ancora": "direita"
+          },
+          {
+            "regua": "Turn on: Pi",
+            "agi": "Ativar: Pi",
+            "texto": [
+              "largura"
+            ],
+            "ancora": "direita"
+          }
+        ],
+        "valores": {
+          "marcador": {
+            "nome": "Set up: Kiro",
+            "x": 1029.296875,
+            "y": 405.5,
+            "largura": 50.703125,
+            "altura": 24
+          }
+        },
+        "ignorar_pixels": [
+          [
+            356,
+            844,
+            456,
+            24
+          ]
+        ]
+      }
+    ],
     "textos": [
       "Grok Build",
       "Not authenticated",
@@ -4853,7 +6126,9 @@
       "target/paridade/explorar/casca/evidencias/16-nova-abertura-expandido/aria.json",
       "target/paridade/explorar/casca/evidencias/16.json",
       "target/paridade/explorar/casca/evidencias/11-reload/regua.png",
-      "target/paridade/explorar/casca/evidencias/11.json"
+      "target/paridade/explorar/casca/evidencias/11.json",
+      "target/paridade/evidencias/casca.36/1440-escuro-4-cliques-la_y9jjh/dom.json",
+      "target/paridade/evidencias/casca.36/1440-escuro-5-cliques-k9upnzbz/dom.json"
     ]
   },
   {

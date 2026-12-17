@@ -1,7 +1,7 @@
 {
   "$schema": "./docs/roadmap.schema.json",
   "projeto": "agi",
-  "atualizado_em": "2026-12-15",
+  "atualizado_em": "2026-12-17",
   "legenda": {
     "feito": "Concluído e mergeado na master",
     "em_andamento": "Alguém está trabalhando nisso agora",
@@ -78,7 +78,9 @@
         { "id": "D.5", "titulo": "Tarefas agendadas", "status": "a_fazer" },
         { "id": "D.6", "titulo": "Canais + Caixa de entrada (WhatsApp primeiro, via CLI Go/whatsmeow)", "status": "adiado", "refs": ["ADR 0004", "ADR 0007"] },
         { "id": "D.7", "titulo": "Acesso remoto (celular e outra máquina)", "status": "a_fazer" },
-        { "id": "D.8", "titulo": "Registrar tentativas de edição de harness por problema recorrente no daemon", "status": "feito", "refs": ["docs/adr/0011-registro-edicoes-harness.md", "PR #25"], "depende_de": ["M1.2"] }
+        { "id": "D.8", "titulo": "Registrar tentativas de edição de harness por problema recorrente no daemon", "status": "feito", "refs": ["docs/adr/0011-registro-edicoes-harness.md", "PR #25"], "depende_de": ["M1.2"] },
+        { "id": "D.9", "titulo": "CLI agi como cliente do daemon: um comando por ação de domínio da interface", "status": "a_fazer", "refs": ["docs/adr/0014-paridade-cli-interface.md"] },
+        { "id": "D.10", "titulo": "CI reprova mensagem de comando do protocolo sem comando na CLI", "status": "a_fazer", "refs": ["docs/adr/0014-paridade-cli-interface.md"], "depende_de": ["D.9"] }
       ]
     },
     {

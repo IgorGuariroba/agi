@@ -20,7 +20,8 @@
           "esperado": { "$ref": "#/$defs/texto" },
           "cliques": { "type": "array", "items": { "$ref": "#/$defs/par" } },
           "controles": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/par" } },
-          "agi_registro": { "enum": ["nova-stakpak"] }
+          "agi_registro": { "enum": ["nova-stakpak"] },
+          "manter_ingles": { "$ref": "#/$defs/lista" }
         }
       },
       "estados": { "$ref": "#/$defs/lista", "minItems": 1 },
@@ -56,6 +57,14 @@
                 ]
               }
             },
+            "foco": {
+              "description": "Pares régua/AGI extras para comparar o elemento focado (rótulos que não estão nos controles nem nos cliques).",
+              "type": "array", "items": { "$ref": "#/$defs/par" }
+            },
+            "manter_ingles": {
+              "description": "Textos que o AGI mantém em inglês nesta medida, além dos termos do GLOSSARY.md.",
+              "$ref": "#/$defs/lista"
+            },
             "ignorar_pixels": {
               "description": "Retângulos [x, y, largura, altura] fora da diferença de pixels (decisão do usuário, ex.: aviso de telemetria omitido).",
               "type": "array",
@@ -86,6 +95,7 @@
         "texto": { "type": "array", "uniqueItems": true, "items": { "enum": ["x", "y", "largura", "altura"] } },
         "ancora": { "enum": ["esquerda", "direita"] },
         "indice": { "type": "integer", "minimum": 0 },
+        "indice_agi": { "type": "integer", "minimum": 0 },
         "reflui": { "type": "array", "uniqueItems": true, "items": { "enum": ["x", "y"] } }
       }
     },

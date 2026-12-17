@@ -1,6 +1,6 @@
 //! Camada visual em `egui` para M1.5, barra lateral M2.1 e atalhos M2.7.
 
-pub use primeira::InstaladorFalso;
+pub use primeira::{InstaladorFalso, anel_de_foco};
 use std::path::PathBuf;
 mod agentes;
 mod atualizacoes;

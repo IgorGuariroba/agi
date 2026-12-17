@@ -147,3 +147,11 @@ Resultado da avaliação independente de um **Item de paridade** pelo juiz. Pode
 
 **Auditoria cega**:
 Exploração independente da **Régua** em que o juiz só consulta o **Inventário** depois de registrar suas descobertas.
+
+## Termos mantidos em inglês
+
+Nomes que o AGI mostra iguais à **Régua**. O `comparar` de `scripts/paridade.py` aceita estes e avisa de qualquer outro texto em inglês idêntico ao da **Régua**.
+
+- Claude, Claude Code, Codex, Antigravity, Gemini CLI, Grok Build, Kiro, Muse Code, OpenCode, Pi, fx, Nova, Stakpak: nomes de **Agentes**
+- ChatGPT, OpenAI, Anthropic, Anthropic Console, Google: produtos e **Fabricantes**
+- T3 Code: nome da **Régua**
