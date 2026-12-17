@@ -2,6 +2,7 @@
 # configuração; prosa em .md fica de fora para evitar falsos positivos.
 [files]
 extend-exclude = [
+  "capturas-t3code",
   "*.md",
   "docs/**",
   "spikes/**",
@@ -14,6 +15,9 @@ extend-exclude = [
 # Palavras em português usadas em identificadores.
 vai = "vai"
 argumentos = "argumentos"
+termo = "termo"
+registre = "registre"
+envolve = "envolve"
 eles = "eles"
 relevante = "relevante"
 substituto = "substituto"
