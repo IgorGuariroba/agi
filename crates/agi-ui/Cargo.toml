@@ -6,7 +6,7 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-base64 = "0.22"
+base64 = "0.23"
 rustix = { version = "1", features = ["process"] }
 jiff = { version = "1", default-features = false, features = [
   "std",
@@ -34,7 +34,7 @@ ureq = { version = "3", default-features = false, features = [
 url.workspace = true
 tempfile = "3"
 portable-pty = "0.9"
-vt100 = "0.16"
+vt100 = "0.18"
 image = { version = "0.25", default-features = false, features = [
   "png",
   "jpeg",

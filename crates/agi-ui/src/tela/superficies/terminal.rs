@@ -38,10 +38,12 @@ impl Sessao {
         pasta: &Path,
         shell: std::ffi::OsString,
     ) -> Result<Self, String> {
+        let linhas = std::num::NonZeroU16::new(32).ok_or("terminal sem linhas")?;
+        let colunas = std::num::NonZeroU16::new(90).ok_or("terminal sem colunas")?;
         let pty = NativePtySystem::default()
             .openpty(PtySize {
-                rows: 32,
-                cols: 90,
+                rows: linhas.get(),
+                cols: colunas.get(),
                 ..PtySize::default()
             })
             .map_err(|e| e.to_string())?;
@@ -51,7 +53,7 @@ impl Sessao {
         let mut leitor = pty.master.try_clone_reader().map_err(|e| e.to_string())?;
         let entrada = pty.master.take_writer().map_err(|e| e.to_string())?;
         let processo = pty.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
-        let tela = Arc::new(Mutex::new(vt100::Parser::new(32, 90, 1000)));
+        let tela = Arc::new(Mutex::new(vt100::Parser::new(linhas, colunas, 1000)));
         let parser = Arc::clone(&tela);
         let ctx = ctx.clone();
         std::thread::spawn(move || {
