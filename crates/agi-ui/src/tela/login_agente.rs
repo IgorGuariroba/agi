@@ -288,10 +288,12 @@ impl TerminalLogin {
         pasta: Option<&Path>,
     ) -> Result<Self, String> {
         use portable_pty::{CommandBuilder, NativePtySystem, PtySize, PtySystem as _};
+        let linhas = std::num::NonZeroU16::new(LINHAS).ok_or("terminal sem linhas")?;
+        let colunas = std::num::NonZeroU16::new(COLUNAS).ok_or("terminal sem colunas")?;
         let pty = NativePtySystem::default()
             .openpty(PtySize {
-                rows: LINHAS,
-                cols: COLUNAS,
+                rows: linhas.get(),
+                cols: colunas.get(),
                 ..PtySize::default()
             })
             .map_err(|e| e.to_string())?;
@@ -316,7 +318,7 @@ impl TerminalLogin {
             pty.master.take_writer().map_err(|e| e.to_string())?,
         ));
         let processo = pty.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
-        let tela = Arc::new(Mutex::new(vt100::Parser::new(LINHAS, COLUNAS, 0)));
+        let tela = Arc::new(Mutex::new(vt100::Parser::new(linhas, colunas, 0)));
         let (parser, ctx) = (Arc::clone(&tela), ctx.clone());
         let (digitar, mut pendente) = (Arc::clone(&entrada), Some(comando.to_owned()));
         std::thread::spawn(move || {
