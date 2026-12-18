@@ -1207,6 +1207,11 @@ emit({{"type": "result", "subtype": "success", "is_error": False}})
 async fn ui_fechada_notifica_aprovacao_e_ao_reabrir_mostra_uma_unica_pendente() {
     let dir_sinais = DirTemp::novo();
     let notificacoes = dir_sinais.caminho("notificacoes.jsonl");
+    let gravada = dir_sinais.caminho("notificacao-gravada");
+    // O arquivo pode existir antes de notify-send terminar de gravar a linha.
+    tokio::fs::write(&notificacoes, b"")
+        .await
+        .expect("cria log vazio");
     let amb = AmbienteE2e::novo(
         r#"
 ler_handshake()
@@ -1229,8 +1234,9 @@ emit({"type": "result", "subtype": "success", "is_error": False})
     amb.instalar_no_path(
         "notify-send",
         &format!(
-            "import json, sys\nwith open({:?}, 'a') as f:\n    f.write(json.dumps(sys.argv[1:]) + '\\n')\n",
-            notificacoes.display().to_string()
+            "import json, sys\nwith open({:?}, 'a') as f:\n    f.write(json.dumps(sys.argv[1:]) + '\\n')\nopen({:?}, 'w').close()\n",
+            notificacoes.display().to_string(),
+            gravada.display().to_string()
         ),
     );
     let daemon = amb.subir_daemon().await;
@@ -1246,7 +1252,7 @@ emit({"type": "result", "subtype": "success", "is_error": False})
         .await;
     enviar.fechar_sem_sobras().await;
 
-    esperar_arquivo(&notificacoes).await;
+    esperar_arquivo(&gravada).await;
     let avisos = ler_linhas_json(&notificacoes);
     assert_eq!(avisos.len(), 1, "{avisos:?}");
     let args: Vec<&str> = avisos[0]

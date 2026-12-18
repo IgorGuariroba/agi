@@ -317,8 +317,15 @@ enum Operacao {
     Nenhuma,
     /// Nome do Agente e se é download de binário ("Baixando") ou npm ("Preparando").
     Instalando(String, bool),
-    Pronta(Agente),
+    Pronta(Agente, AposInstalacao),
     Falhou(String),
+}
+
+/// O destino é decidido antes de iniciar a tarefa, mesmo se ela terminar imediatamente.
+#[derive(Debug, Clone, Copy)]
+enum AposInstalacao {
+    Identidade,
+    Gravar,
 }
 
 /// Como instalar um Agente: `npx` (npm), `binary` (download) ou `uvx` (sem instalar).
@@ -429,8 +436,6 @@ pub(super) struct Explorar {
     rolar_para: Option<f32>,
     /// Altura do corpo entre os divisores do diálogo, medida a cada quadro (casca.46).
     altura_corpo: f32,
-    /// Concluir instala o agente pendente e grava a instância quando a instalação termina.
-    concluindo: bool,
     /// Toast de "Adicionar instância" feito fora do quadro (instalação em segundo plano).
     concluido: Option<Pedido>,
 }
@@ -461,7 +466,6 @@ impl Default for Explorar {
             icones: Arc::new(Mutex::new(HashMap::new())),
             rolar_para: None,
             altura_corpo: 0.,
-            concluindo: false,
             concluido: None,
         }
     }
@@ -533,8 +537,7 @@ impl Explorar {
             std::mem::take(&mut *op)
         };
         match estado {
-            Operacao::Pronta(agente) if self.concluindo => {
-                self.concluindo = false;
+            Operacao::Pronta(agente, AposInstalacao::Gravar) => {
                 self.novo.pendente = None;
                 self.novo.agente = Some(agente);
                 match self.gravar() {
@@ -547,9 +550,8 @@ impl Explorar {
                     Err(erro) => self.erro = Some(erro),
                 }
             }
-            Operacao::Pronta(agente) => self.receber(agente),
+            Operacao::Pronta(agente, AposInstalacao::Identidade) => self.receber(agente),
             Operacao::Falhou(erro) => {
-                self.concluindo = false;
                 self.erro = Some(erro);
             }
             Operacao::Nenhuma | Operacao::Instalando(..) => {}
@@ -574,7 +576,13 @@ impl Explorar {
     }
 
     /// Instala `entrada` em segundo plano: npx (npm), binary (download) ou uvx (sem instalar).
-    fn instalar(&mut self, ctx: &egui::Context, entrada: &Entrada, sobrescritas: Sobrescritas) {
+    fn instalar(
+        &mut self,
+        ctx: &egui::Context,
+        entrada: &Entrada,
+        sobrescritas: Sobrescritas,
+        apos: AposInstalacao,
+    ) {
         if self.ocupando() {
             return;
         }
@@ -624,7 +632,9 @@ impl Explorar {
             docs: entrada.docs.clone(),
             codigo: entrada.codigo.clone(),
         };
-        std::thread::spawn(move || {
+        // uvx só prepara a linha de comando, sem download nem acesso ao disco.
+        let imediato = matches!(plano, Plano::Uvx(_));
+        let executar = move || {
             let resultado = match &plano {
                 Plano::Npx(pacote) => instalador.npm(&pasta, pacote),
                 Plano::Binario(b) => {
@@ -638,19 +648,27 @@ impl Explorar {
                         Plano::Uvx(pacote) => vec![pacote],
                         _ => Vec::new(),
                     };
-                    Operacao::Pronta(Agente {
-                        executavel: sobrescritas
-                            .executavel
-                            .unwrap_or_else(|| caminho.to_string_lossy().into_owned()),
-                        argumentos,
-                        ..base
-                    })
+                    Operacao::Pronta(
+                        Agente {
+                            executavel: sobrescritas
+                                .executavel
+                                .unwrap_or_else(|| caminho.to_string_lossy().into_owned()),
+                            argumentos,
+                            ..base
+                        },
+                        apos,
+                    )
                 }
                 Err(erro) => Operacao::Falhou(erro),
             };
             *operacao.lock().unwrap_or_else(PoisonError::into_inner) = estado;
             ctx.request_repaint();
-        });
+        };
+        if imediato {
+            executar();
+        } else {
+            std::thread::spawn(executar);
+        }
     }
 
     /// "Próximo" do passo atual.
@@ -698,7 +716,12 @@ impl Explorar {
                 None => self.erro = Some(format!("{nome} não tem driver.")),
             },
             Selecao::Registro(id) => match self.entrada(&id) {
-                Some(entrada) => self.instalar(ctx, &entrada, Sobrescritas::default()),
+                Some(entrada) => self.instalar(
+                    ctx,
+                    &entrada,
+                    Sobrescritas::default(),
+                    AposInstalacao::Identidade,
+                ),
                 None => self.erro = Some("Este agente não está mais no Registro.".to_owned()),
             },
             Selecao::Nenhuma => {
@@ -859,8 +882,7 @@ impl Explorar {
                 return None;
             }
             let sobrescritas = self.novo.sobrescritas.clone();
-            self.instalar(ctx, &entrada, sobrescritas);
-            self.concluindo = self.ocupando();
+            self.instalar(ctx, &entrada, sobrescritas, AposInstalacao::Gravar);
             return None;
         }
         match self.gravar() {
@@ -1697,7 +1719,12 @@ impl Explorar {
             .inner;
         if clicou && !ocupando {
             self.selecao = Selecao::Registro(entrada.id.clone());
-            self.instalar(ctx, entrada, Sobrescritas::default());
+            self.instalar(
+                ctx,
+                entrada,
+                Sobrescritas::default(),
+                AposInstalacao::Identidade,
+            );
         }
         // "Sobre": só o ícone; abre o site (ou o repositório) no navegador.
         let centro_sobre = Pos2::new(esquerda_adicionar - 8. - 12., r.top() + 27.5);
@@ -2695,4 +2722,32 @@ fn campo_em(
     resposta.widget_info(|| {
         egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, format!("Campo: {rotulo}"))
     });
+}
+
+#[test]
+fn instalacao_manual_terminada_antes_do_retorno_grava_instancia() {
+    let pasta = tempfile::tempdir().unwrap();
+    let arquivo = pasta.path().join("agentes.json");
+    let mut dialogo = Explorar {
+        arquivo: Some(arquivo.clone()),
+        ..Explorar::default()
+    };
+    let registro = r#"{
+        "version": "1.0.0",
+        "agents": [{
+            "id": "nova", "name": "Nova", "version": "1.0.0", "description": "Nova",
+            "distribution": {"uvx": {"package": "nova"}}
+        }]
+    }"#;
+    let entrada = compativeis(registro).unwrap().pop().unwrap();
+    dialogo.pendente(entrada, Sobrescritas::default());
+    assert!(dialogo.adicionar(&egui::Context::default()).is_none());
+    assert!(!dialogo.ocupando(), "uvx já terminou ao retornar");
+    dialogo.sincronizar();
+    assert!(matches!(dialogo.concluido, Some(Pedido::Adicionada { .. })));
+    assert!(
+        agentes::ler(&arquivo)
+            .instancias
+            .contains_key("acpRegistry_custom")
+    );
 }
