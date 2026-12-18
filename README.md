@@ -2,7 +2,23 @@
 
 # agi
 
-Created in [T3 Code](https://t3.codes).
+O AGI é um aplicativo desktop para trabalhar com Claude Code e Codex em
+projetos locais. Organize conversas por projeto, revise os pedidos de
+aprovação e confira as alterações no código sem sair da conversa.
+
+## Demonstração
+
+Uma reunião termina às 11h. Outra pode começar às 11h? Neste exemplo, o
+Agente identifica por que a agenda bloqueia esse horário, pede autorização
+para editar o arquivo e mostra a correção.
+
+![Conversa no AGI desde o pedido de correção até a revisão do código alterado](assets/readme/demonstracao.gif)
+
+A demonstração usa a interface real do AGI com uma conversa e resultados de testes simulados.
+
+| Aprovação da edição | Revisão do código |
+| --- | --- |
+| [![Pedido de edição de src/agenda.rs com as opções Aprovar e Recusar](assets/readme/aprovacao.png)](assets/readme/aprovacao.png) | [![Diff do Turno com a condição de conflito antes e depois da correção](assets/readme/diff.png)](assets/readme/diff.png) |
 
 ## Provedor do daemon
 
@@ -190,3 +206,7 @@ modelo pode reproduzir conteúdo e o provedor pode manter seu próprio históric
 
 O AGI é distribuído sob a [licença MIT](LICENSE). Os componentes de terceiros
 mantêm suas respectivas licenças.
+
+---
+
+Created in [T3 Code](https://t3.codes).
