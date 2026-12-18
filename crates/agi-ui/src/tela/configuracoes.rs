@@ -20,6 +20,7 @@ pub(super) struct Painel {
     pub arquivo_atalhos: Option<std::path::PathBuf>,
     editor: atalhos::Editor,
     voz: voz::PainelVoz,
+    modelo_voz: super::modelo_voz::Modelo,
     pagina: &'static str,
     foco: Option<&'static str>,
     restaurar: bool,
@@ -52,6 +53,23 @@ impl Painel {
     /// Pasta dos executáveis dos Agentes no lugar do `PATH` (testes).
     pub fn usar_pasta_de_agentes(&mut self, pasta: std::path::PathBuf) {
         self.provedores.usar_pasta(pasta);
+    }
+
+    /// Pasta do modelo de voz local e, nos testes, a dos executáveis `uv` e `curl`.
+    pub fn usar_voz_local(
+        &mut self,
+        pasta: std::path::PathBuf,
+        executaveis: Option<std::path::PathBuf>,
+    ) {
+        self.modelo_voz.usar(pasta, executaveis);
+    }
+
+    pub fn voz_local_instalada(&self) -> bool {
+        self.modelo_voz.instalado()
+    }
+
+    pub fn pasta_de_voz(&self) -> &std::path::Path {
+        self.modelo_voz.pasta()
     }
 
     pub fn abrir_atalhos(&mut self) {
@@ -236,7 +254,9 @@ impl Painel {
                     &self.escopo,
                 );
             }
-            "Voz" => self.voz.mostrar(ui, &mut app.dispositivo.voz),
+            "Voz" => self
+                .voz
+                .mostrar(ui, &mut app.dispositivo.voz, &mut self.modelo_voz),
             "Threads" => self.conteudo(ui, app, seletor),
             "Geral" => geral::mostrar(ui, app),
             "Aparência" => grupo(ui, "Interface", |ui| {

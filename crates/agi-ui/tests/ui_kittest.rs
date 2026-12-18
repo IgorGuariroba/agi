@@ -111,7 +111,19 @@ fn streaming_mostra_texto_parcial_antes_do_fim_do_turno() {
 
 #[test]
 fn acoes_de_resposta_preservam_a_origem_e_limitam_o_fork() {
-    let mut h = criar_harness();
+    // O botão de ouvir só existe com um provedor de voz ativo.
+    let pasta = tempfile::tempdir().expect("pasta");
+    std::fs::write(
+        pasta.path().join("dispositivo.json"),
+        r#"{"voz":{"provedor":"Piper"}}"#,
+    )
+    .expect("preferências");
+    let app = AppUi::new(
+        TransporteMemoria::new(true),
+        MapaAtalhos::default(),
+        Some(pasta.path().join("atalhos.json")),
+    );
+    let mut h = criar_harness_com_app(app);
     for (i, texto) in ["primeira", "posterior"].into_iter().enumerate() {
         for (j, corpo) in [
             CorpoEvento::TurnoIniciado,

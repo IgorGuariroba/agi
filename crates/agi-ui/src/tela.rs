@@ -11,6 +11,7 @@ mod historico;
 mod login_agente;
 mod lucide;
 mod midia;
+mod modelo_voz;
 mod modelos;
 mod novo_projeto;
 mod paleta;
@@ -96,6 +97,13 @@ impl<T: TransporteDaemon> AppUi<T> {
     #[must_use]
     pub fn com_historico_de_agentes(mut self, home: PathBuf) -> Self {
         self.primeira.usar_historico(home);
+        self
+    }
+
+    /// Guarda o modelo de voz local em `pasta` e procura `uv` e `curl` em `executaveis` (testes).
+    #[must_use]
+    pub fn com_voz_local(mut self, pasta: PathBuf, executaveis: Option<PathBuf>) -> Self {
+        self.configuracoes.usar_voz_local(pasta, executaveis);
         self
     }
 
@@ -1642,10 +1650,12 @@ impl<T: TransporteDaemon> AppUi<T> {
                             );
                         }
                         anterior = Some(turno);
-                        let ouvindo = self
-                            .voz
-                            .as_ref()
-                            .is_some_and(|v| v.thread == thread.id && v.numero == turno.numero);
+                        let ouvindo = botao_ouvir(
+                            self.voz.as_ref(),
+                            self.estado.dispositivo.voz.provedor,
+                            &thread.id,
+                            turno.numero,
+                        );
                         let mut acao = None;
                         desenhar_turno(ui, turno, conectado, decisao_clicada, ouvindo, &mut acao);
                         if let Some(acao) = acao {
@@ -1750,9 +1760,14 @@ impl<T: TransporteDaemon> AppUi<T> {
             && let Some(ok) = leitura.terminou(ctx)
         {
             if !ok {
-                self.estado.registrar_aviso(
-                    "Falha na leitura. Confira o provedor de voz, o texto selecionado e o mpv.",
-                );
+                let aviso = match leitura.ultimo_erro() {
+                    Some(erro) => format!(
+                        "Falha na leitura: {erro}. Confira o provedor em Configurações > Voz e o mpv."
+                    ),
+                    None => "Falha na leitura. Confira o provedor em Configurações > Voz e o mpv."
+                        .to_owned(),
+                };
+                self.estado.registrar_aviso(aviso);
             }
             self.voz = None;
         }
@@ -1793,7 +1808,8 @@ impl<T: TransporteDaemon> AppUi<T> {
             AcaoResposta::Ouvir => {
                 self.voz = None;
                 let provedor = self.estado.dispositivo.voz.provedor;
-                if provedor == ProvedorVoz::Desativado {
+                if provedor == ProvedorVoz::Piper && !self.configuracoes.voz_local_instalada() {
+                    // O modelo ainda não foi baixado: leva ao botão "Baixar".
                     self.configuracoes.abrir_voz();
                     return;
                 }
@@ -1802,6 +1818,7 @@ impl<T: TransporteDaemon> AppUi<T> {
                     turno.numero,
                     &turno.resposta,
                     &self.estado.dispositivo.voz,
+                    self.configuracoes.pasta_de_voz(),
                 ) {
                     Ok(v) => self.voz = Some(v),
                     Err(e) => self
@@ -1914,6 +1931,29 @@ fn cabecalho_turno(ui: &mut egui::Ui, turno: &TurnoUi) {
         }
     }
 }
+/// O botão de ler em voz alta de uma resposta. Sem provedor de voz ativo, não há botão.
+#[derive(Clone, Copy)]
+enum BotaoOuvir {
+    Oculto,
+    Ler,
+    Parar,
+}
+
+fn botao_ouvir(
+    voz: Option<&voz::Leitura>,
+    provedor: ProvedorVoz,
+    thread: &ThreadId,
+    numero: u64,
+) -> BotaoOuvir {
+    if voz.is_some_and(|v| v.thread == *thread && v.numero == numero) {
+        BotaoOuvir::Parar
+    } else if provedor == ProvedorVoz::Desativado {
+        BotaoOuvir::Oculto
+    } else {
+        BotaoOuvir::Ler
+    }
+}
+
 #[derive(Clone, Copy)]
 enum AcaoResposta {
     Fork,
@@ -1934,7 +1974,7 @@ fn citar(destino: &mut String, texto: &str) {
 fn botoes_resposta(
     ui: &mut egui::Ui,
     turno: &TurnoUi,
-    ouvindo: bool,
+    ouvindo: BotaoOuvir,
     acao: &mut Option<AcaoResposta>,
 ) {
     ui.horizontal(|ui| {
@@ -1953,10 +1993,10 @@ fn botoes_resposta(
         {
             *acao = Some(AcaoResposta::Responder);
         }
-        let (icone, nome, comando) = if ouvindo {
-            (Icone::Parar, "Parar leitura", AcaoResposta::Parar)
-        } else {
-            (Icone::Ouvir, "Ler em voz alta", AcaoResposta::Ouvir)
+        let (icone, nome, comando) = match ouvindo {
+            BotaoOuvir::Oculto => return,
+            BotaoOuvir::Parar => (Icone::Parar, "Parar leitura", AcaoResposta::Parar),
+            BotaoOuvir::Ler => (Icone::Ouvir, "Ler em voz alta", AcaoResposta::Ouvir),
         };
         if icone.botao(ui, nome).clicked() {
             *acao = Some(comando);
@@ -1969,7 +2009,7 @@ fn desenhar_turno(
     turno: &TurnoUi,
     conectado: bool,
     decisao_clicada: &mut Option<(AprovacaoId, Decisao)>,
-    ouvindo: bool,
+    ouvindo: BotaoOuvir,
     acao: &mut Option<AcaoResposta>,
 ) {
     ui.push_id(turno.numero, |ui| {
