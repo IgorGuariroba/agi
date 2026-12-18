@@ -301,10 +301,12 @@ impl<T: TransporteDaemon> AppUi<T> {
             .stick_to_bottom(true)
             .show(ui, |ui| {
                 for (indice, turno) in t.turnos.iter().enumerate() {
-                    let ouvindo = self
-                        .voz
-                        .as_ref()
-                        .is_some_and(|v| v.thread == id && v.numero == turno.numero);
+                    let ouvindo = super::botao_ouvir(
+                        self.voz.as_ref(),
+                        self.estado.dispositivo.voz.provedor,
+                        &id,
+                        turno.numero,
+                    );
                     let mut acao = None;
                     super::desenhar_turno(ui, turno, conectado, &mut decisao, ouvindo, &mut acao);
                     if let Some(acao) = acao {
